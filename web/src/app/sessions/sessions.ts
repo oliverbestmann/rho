@@ -26,6 +26,9 @@ import { dir, hue, isRunning } from './list';
   template: `
     <mat-toolbar>
       <span class="title">Sessions</span>
+      <button matIconButton aria-label="Search sessions" (click)="search()">
+        <mat-icon>search</mat-icon>
+      </button>
       <a matIconButton routerLink="/new" aria-label="New session"><mat-icon>add</mat-icon></a>
       <a matIconButton routerLink="/stats" aria-label="Stats"><mat-icon>bar_chart</mat-icon></a>
       <button matIconButton aria-label="Refresh" (click)="sessions.reload()">
@@ -148,6 +151,11 @@ export class Sessions {
 
   /** Sessions with a question for the user. */
   protected readonly waiting = computed(() => new Set(this.acp.asks().map((a) => a.sessionId)));
+
+  /** Opens the Ctrl-K quick switch, which listens on the document. */
+  protected search() {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+  }
 
   protected logout() {
     this.router.navigate(['/login']);
