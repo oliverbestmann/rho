@@ -141,6 +141,14 @@ impl Hub {
         entry
     }
 
+    /// Takes the open session `sid` stands for out of the hub, with its id;
+    /// it ends (`session_end`) when the entry is dropped, outside the lock.
+    pub(super) fn remove(&self, sid: &SessionId) -> Option<(SessionId, Entry)> {
+        let sid = self.resolve(sid);
+        let entry = self.sessions.lock().unwrap().remove(&sid)?;
+        Some((sid, entry))
+    }
+
     /// The session, if `conn` opened it.
     pub(super) fn session(
         &self,

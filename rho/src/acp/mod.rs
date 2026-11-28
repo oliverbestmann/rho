@@ -25,6 +25,7 @@ use crate::provider::{self, Content, ImageSource, NoteType};
 use crate::store::{self, Store};
 
 mod config;
+mod cwd;
 mod dirs;
 mod frontend;
 mod hub;
@@ -300,12 +301,22 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
             async move |req: PromptRequest,
                         responder: Responder<PromptResponse>,
                         cx: ConnectionTo<Client>| {
-                if let Some((join::COMMAND, target)) = slash_command(&req.prompt) {
-                    let (agent, state) = (prompt_state.agent.clone(), prompt_state.clone());
-                    let sid = req.session_id;
-                    return cx.clone().spawn(async move {
-                        join::join(&agent, &state, &cx, sid, target, responder).await
-                    });
+                match slash_command(&req.prompt) {
+                    Some((join::COMMAND, target)) => {
+                        let (agent, state) = (prompt_state.agent.clone(), prompt_state.clone());
+                        let sid = req.session_id;
+                        return cx.clone().spawn(async move {
+                            join::join(&agent, &state, &cx, sid, target, responder).await
+                        });
+                    }
+                    Some((name @ (cwd::CHANGE | cwd::ADD), arg)) => {
+                        let (agent, state) = (prompt_state.agent.clone(), prompt_state.clone());
+                        let (sid, name) = (req.session_id, name.to_string());
+                        return cx.clone().spawn(async move {
+                            cwd::run(&agent, &state, &cx, sid, &name, arg, responder).await
+                        });
+                    }
+                    _ => {}
                 }
                 let conn = prompt_state.conn;
                 let Some((session, frontend, run, registration)) =
@@ -531,8 +542,18 @@ fn commands(agent: &Agent, session: &Session) -> Vec<AvailableCommand> {
         description: "Continue another session here; this one is gone for clients".into(),
         hint: Some("session id or its start, see /sessions:list".into()),
     };
+    let change = crate::extension::SlashCommand {
+        name: crate::extension::CommandName::from_static(cwd::CHANGE),
+        description: "Move the session to another directory, without the additional ones".into(),
+        hint: Some("directory, relative to the current one or ~/...".into()),
+    };
+    let add = crate::extension::SlashCommand {
+        name: crate::extension::CommandName::from_static(cwd::ADD),
+        description: "Give the session one more directory to work in".into(),
+        hint: Some("directory, relative to the current one or ~/...".into()),
+    };
     commands
-        .chain([join])
+        .chain([join, change, add])
         .map(|c| {
             let command = AvailableCommand::new(c.name.to_string(), c.description);
             match c.hint {

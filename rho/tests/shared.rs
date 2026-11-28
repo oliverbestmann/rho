@@ -1794,3 +1794,123 @@ async fn a_session_joins_another_and_stands_for_it() {
         ["user: hi", "agent: One.", "user: more", "agent: Two."]
     );
 }
+
+#[tokio::test]
+async fn cwd_commands_move_a_session_and_add_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (a, b, extra) = (base.join("a"), base.join("b"), base.join("extra"));
+    for d in [&a, &b, &extra] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let provider = Scripted::new(vec![answer("One."), answer("Two.")]);
+    let agent = agent(provider.clone(), &dir.path().join("sessions.db"));
+    let hub = Arc::new(Hub::default());
+
+    let cwd = a.clone();
+    let (sid, listed) = tokio::time::timeout(
+        Duration::from_secs(10),
+        Client.v1().connect_with(
+            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            async move |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let sid = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?
+                    .session_id;
+                let send = |text: &str| cx.send_request(prompt(&sid, text)).block_task();
+                send("hi").await?;
+                assert!(send("/cwd:change missing").await.is_err());
+                send("/cwd:add ../extra").await?;
+                assert!(send("/cwd:add ../extra").await.is_err(), "added twice");
+                send("/cwd:change ../b").await?;
+                // The move cleared it, so it can be added again.
+                send("/cwd:add ../extra").await?;
+                send("more").await?;
+                let listed = cx
+                    .send_request(ListSessionsRequest::new())
+                    .block_task()
+                    .await?;
+                Ok((sid, listed))
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    let info = &listed.sessions[0];
+    assert_eq!(
+        (&info.cwd, &info.additional_directories[..]),
+        (&b, &[extra.clone()][..])
+    );
+    let last = provider.requests.lock().unwrap()[1].clone();
+    assert!(
+        last.system.contains(&*b.to_string_lossy()),
+        "{}",
+        last.system
+    );
+    assert!(
+        last.system.contains(&*extra.to_string_lossy()),
+        "{}",
+        last.system
+    );
+    let messages = format!("{:?}", last.messages);
+    assert!(
+        messages.contains("changed the working directory"),
+        "{messages}"
+    );
+
+    // A client that still knows the old directory loads it where it is
+    // now, and keeps the added directory.
+    let restarted = Arc::new(Hub::default());
+    let replay = load_since(&agent, &restarted, &sid, &a, None).await;
+    let shown = chunks(&note_updates(&replay));
+    assert!(shown.contains(&"user: more".to_string()), "{shown:?}");
+    let ctx = restarted.context(&sid.0).unwrap();
+    assert_eq!(ctx.cwd(), b);
+}
+
+#[tokio::test]
+async fn cwd_commands_wait_for_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().canonicalize().unwrap();
+    let (started, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let provider = Arc::new(Gated {
+        inner: Scripted::new(vec![answer("Done.")]),
+        started: started.clone(),
+        go: go.clone(),
+    });
+    let agent = agent(provider, &dir.path().join("sessions.db"));
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        Client.v1().connect_with(
+            rho::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let sid = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?
+                    .session_id;
+                let pending = cx.send_request(prompt(&sid, "one"));
+                started.notified().await;
+                for command in ["/cwd:add /tmp", "/cwd:change /tmp"] {
+                    let refused = cx.send_request(prompt(&sid, command)).block_task().await;
+                    assert!(refused.is_err(), "{command} ran during a turn");
+                }
+                go.notify_one();
+                pending.block_task().await?;
+                Ok(())
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+}

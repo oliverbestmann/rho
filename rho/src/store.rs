@@ -1193,6 +1193,23 @@ impl Store {
         .await
     }
 
+    /// Moves session `id` to `cwd`, without additional directories
+    /// (`/cwd:change`). Its requests count there in the stats from now on.
+    pub(crate) async fn set_cwd(&self, id: &SessionId, cwd: &Path) -> Result<()> {
+        let (id, cwd) = (id.clone(), path_str(cwd)?.to_string());
+        self.call(move |c| {
+            let n = c.execute(
+                "UPDATE sessions SET cwd = ?2, additional_dirs = '[]' WHERE id = ?1",
+                params![id, cwd],
+            )?;
+            if n == 0 {
+                bail!("unknown session {id}");
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Saves the thinking blocks of an API response under `key`.
     pub(crate) async fn save_api_thinking(&self, key: String, blocks: Vec<Content>) -> Result<()> {
         let blocks = serde_json::to_string(&blocks)?;

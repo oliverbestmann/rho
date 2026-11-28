@@ -313,6 +313,18 @@ describe('Acp prompts', () => {
     expect(user.kind === 'user' && user.text()).toContain('data:image/png;base64,AA');
   });
 
+  it('follows a session that moved to another directory', async () => {
+    const { a, opened } = await setup();
+    const inner = a as unknown as {
+      infos: Map<string, acp.SessionInfo>;
+      update(n: acp.SessionNotification): void;
+    };
+    const moved = { sessionUpdate: 'session_info_update', _meta: { rho: { cwd: '/y' } } } as const;
+    inner.update({ sessionId: 's', update: moved });
+    expect(opened.state.cwd()).toBe('/y');
+    expect(inner.infos.get('s')?.cwd).toBe('/y');
+  });
+
   it('keeps the echo of its own prompt as the prompt', async () => {
     const { a, opened } = await setup();
     const inner = a as unknown as {

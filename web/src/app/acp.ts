@@ -426,6 +426,13 @@ export class Acp {
       this.history.clear(key);
       this.windows.delete(sessionId);
     }
+    // `/cwd:change` moved the session.
+    const cwd = u.sessionUpdate === 'session_info_update' ? rhoMeta(u._meta)?.['cwd'] : undefined;
+    if (typeof cwd === 'string') {
+      opened.state.cwd.set(cwd);
+      const info = this.infos.get(sessionId);
+      if (info) this.infos.set(sessionId, { ...info, cwd });
+    }
     const cursor = cursorOf(params);
     if (cursor) {
       // The echo of our own prompt: kept as the block it stands for.

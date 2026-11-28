@@ -208,6 +208,11 @@ impl Session {
         self.resume
     }
 
+    /// The cwd, then the additional directories.
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
     pub fn info(&self) -> SessionInfo {
         SessionInfo {
             model: Some(self.model.clone()),

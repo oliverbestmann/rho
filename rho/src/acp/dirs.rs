@@ -100,6 +100,29 @@ pub(super) fn mkdir(path: &str, roots: &[PathBuf]) -> Result<PathBuf> {
     Ok(dir)
 }
 
+/// The directory `path` names in a command run in `cwd` (`/cwd:change`):
+/// `~` is `$HOME`, a relative path starts at `cwd`. Canonical, and under
+/// `roots` if given.
+pub(super) fn dir_in(cwd: &Path, path: &str, roots: Option<&[PathBuf]>) -> Result<PathBuf> {
+    if path.is_empty() {
+        bail!("no directory given");
+    }
+    let full = match path.starts_with('~') {
+        true => expand(path)?,
+        false => cwd.join(path),
+    };
+    let dir = match roots {
+        Some(roots) => allowed(&full, roots)?,
+        None => full
+            .canonicalize()
+            .with_context(|| format!("{}", full.display()))?,
+    };
+    if !dir.is_dir() {
+        bail!("{} is not a directory", dir.display());
+    }
+    Ok(dir)
+}
+
 /// `~` is `$HOME`; anything else must be absolute.
 fn expand(path: &str) -> Result<PathBuf> {
     let home = || PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
@@ -166,6 +189,20 @@ mod tests {
         assert!(allowed(Path::new(&format!("{root}/src/../../outside")), &roots).is_err());
         assert!(allowed(Path::new(&format!("{root}/sneaky")), &roots).is_err());
         assert!(allowed(Path::new(&format!("{root}/missing")), &roots).is_err());
+    }
+
+    #[test]
+    fn finds_command_dirs_from_the_cwd() {
+        let (_tmp, roots, root) = setup();
+        let cwd = Path::new(&root).join("src");
+        let up = dir_in(&cwd, "../scratch", Some(&roots)).unwrap();
+        assert_eq!(up, Path::new(&root).join("scratch"));
+        let abs = dir_in(&cwd, &root, None).unwrap();
+        assert_eq!(abs, Path::new(&root));
+        assert!(dir_in(&cwd, "../sneaky", Some(&roots)).is_err());
+        assert!(dir_in(&cwd, "../sneaky", None).is_ok(), "no limits");
+        assert!(dir_in(&cwd, "../some-file", None).is_err());
+        assert!(dir_in(&cwd, "", None).is_err());
     }
 
     #[test]

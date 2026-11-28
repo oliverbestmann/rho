@@ -55,13 +55,20 @@ pub(super) async fn attach<T: JsonRpcResponse>(
     response: impl FnOnce(Vec<SessionConfigOption>) -> T,
 ) -> Result<(), Error> {
     let opened = async {
-        // An alias opens its session where it is, whatever the client says.
-        let (target, cwd, dirs) = match joined(agent, &sid, &cwd).await? {
-            Some(info) => {
+        // A stored session opens where it is, whatever the client says: it
+        // may have moved (`/cwd:change`), or be an alias of another one.
+        let (target, cwd, dirs) = match stored(agent, &sid, &cwd).await? {
+            Some(info) if info.id.as_str() != &*sid.0 => {
                 let target = SessionId::new(info.id.as_str());
                 state.hub.alias(&sid, &target);
                 (target, info.cwd, info.additional_dirs)
             }
+            // None from the client (the web client never sends any) keeps
+            // the ones added with `/cwd:add`.
+            Some(info) if additional_dirs.is_empty() => {
+                (sid.clone(), info.cwd, info.additional_dirs)
+            }
+            Some(info) => (sid.clone(), info.cwd, additional_dirs),
             None => (sid.clone(), cwd, additional_dirs),
         };
         open_stored(agent, state, cx, &target, &sid, cwd, dirs, replay).await
@@ -80,10 +87,11 @@ pub(super) async fn attach<T: JsonRpcResponse>(
     }
 }
 
-/// The stored session `sid` joined, if it did (ADR 0065).
+/// The stored session `sid` stands for: itself, or the one it joined
+/// (ADR 0065).
 /// shortcut: looks in the database of `cwd` only; look in the target's if
 /// `sessions_db` ever splits by cwd.
-async fn joined(
+async fn stored(
     agent: &Agent,
     sid: &SessionId,
     cwd: &Path,
@@ -94,9 +102,12 @@ async fn joined(
     let path = db(cwd);
     let store = tokio::task::spawn_blocking(move || store::Store::open(path)).await??;
     let info = store.session(&store::SessionId::new(&*sid.0)).await?;
-    match info.and_then(|i| i.alias_of) {
-        Some(target) => store.session(&target).await,
-        None => Ok(None),
+    match info {
+        Some(store::SessionInfo {
+            alias_of: Some(target),
+            ..
+        }) => store.session(&target).await,
+        info => Ok(info),
     }
 }
 
