@@ -250,7 +250,7 @@ impl Agent {
                 push_user(&mut messages, vec![Content::text(instructions)]);
                 let mut request = Request {
                     model: session.model.id().clone(),
-                    system: session.system.clone(),
+                    system: session.run_system.clone(),
                     messages,
                     tools: session.tool_specs(),
                     max_tokens: self.max_tokens,

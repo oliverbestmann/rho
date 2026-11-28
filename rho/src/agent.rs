@@ -169,6 +169,9 @@ pub struct Session {
     /// schemas are not regenerated per request.
     specs: Vec<ToolSpec>,
     pub system: String,
+    /// `system` after the last run's `before_prompt` hooks. Compaction
+    /// sends it, so its request matches the run's cached prefix.
+    pub(crate) run_system: String,
     /// Slash commands registered by extensions.
     pub commands: Vec<SlashCommand>,
     pub history: Vec<Message>,
@@ -585,6 +588,7 @@ impl Agent {
             epoch_requests: 0,
             specs: setup.tools.iter().map(|t| t.spec()).collect(),
             tools: setup.tools,
+            run_system: system.clone(),
             system,
             commands: setup.commands,
             history: vec![],
@@ -735,6 +739,7 @@ impl Agent {
         for ext in exts {
             ext.before_prompt(&ctx, &mut setup).await;
         }
+        session.run_system = setup.system;
         if let Some(stop) = stopped(&ctx) {
             return Ok(stop);
         }
@@ -754,7 +759,7 @@ impl Agent {
             session.push_size_note(false);
             let mut request = Request {
                 model: session.model.id().clone(),
-                system: setup.system.clone(),
+                system: session.run_system.clone(),
                 messages: crate::provider::for_model(&session.history),
                 tools: session.tool_specs(),
                 max_tokens: self.max_tokens,

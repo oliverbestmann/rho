@@ -202,10 +202,19 @@ async fn the_compact_tool_does_nothing_below_a_tenth_of_the_context() {
     assert!(history.contains("warm summary"), "{history}");
 }
 
-/// Edits every request, like a context pruning extension.
+/// Edits every request, like a context pruning extension, and the run's
+/// system prompt, like project context files.
 struct Tag;
 
 impl rho::extension::Extension for Tag {
+    async fn before_prompt(
+        &self,
+        _ctx: &rho::extension::Context,
+        p: &mut rho::extension::PromptSetup,
+    ) {
+        p.system.push_str(" +context");
+    }
+
     async fn before_request(&self, _ctx: &rho::extension::Context, r: &mut rho::provider::Request) {
         r.system.push_str(" +tag");
         r.messages[0].content.insert(0, Content::text("[tag]"));
@@ -213,7 +222,7 @@ impl rho::extension::Extension for Tag {
 }
 
 #[tokio::test]
-async fn warm_compaction_runs_before_request_like_the_run() {
+async fn warm_compaction_sends_the_runs_system_and_runs_before_request() {
     let main = Scripted::new(vec![vec![text("done")], vec![text("## Goal\nwarm")]]);
     let mut agent = Agent::new(main.clone(), ModelSpec::new("test", "big"));
     agent.extensions.push(Arc::new(Tag));
@@ -228,6 +237,7 @@ async fn warm_compaction_runs_before_request_like_the_run() {
 
     let reqs = main.requests.lock().unwrap();
     let (run, compact) = (&reqs[0], &reqs[1]);
+    assert!(run.system.ends_with(" +context +tag"), "{}", run.system);
     assert_eq!(compact.system, run.system);
     assert_eq!(compact.messages[..run.messages.len()], run.messages[..]);
 }
