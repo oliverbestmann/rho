@@ -214,6 +214,7 @@ pub async fn run(options: Options) -> Result<()> {
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();
             let token = crate::acp_ws::token(&config_dir)?;
+            tokio::spawn(renew_logins(reqwest::Client::new()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             if agent.api.models.is_empty() {
                 eprintln!("rho proxy: no models offered, set api.models in the config");
@@ -256,9 +257,9 @@ async fn renew_logins(http: reqwest::Client) {
         ];
         for (name, result) in results {
             match result {
-                Ok(true) => eprintln!("rho daemon: renewed the {name} login"),
+                Ok(true) => eprintln!("rho: renewed the {name} login"),
                 Ok(false) => {}
-                Err(e) => eprintln!("rho daemon: {e:#}"),
+                Err(e) => eprintln!("rho: {e:#}"),
             }
         }
     }
