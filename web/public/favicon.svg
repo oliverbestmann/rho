@@ -1,32 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="94 92 1066 1066">
   <defs>
-    <radialGradient id="glowTL" cx="0" cy="0" r="140" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#6a2ae8" stop-opacity="0.8"/>
-      <stop offset="1" stop-color="#6a2ae8" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="glowBR" cx="256" cy="256" r="140" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5a14e6" stop-opacity="0.8"/>
-      <stop offset="1" stop-color="#5a14e6" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="stem" x1="620" y1="340" x2="340" y2="960" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#e262ff"/>
-      <stop offset="0.5" stop-color="#6e08f8"/>
-      <stop offset="1" stop-color="#3a00b4"/>
+    <!-- Material long shadow: 45°, fading from 30% to 0% -->
+    <linearGradient id="fade" x1="400" y1="400" x2="1160" y2="1160" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="bowl" x1="780" y1="380" x2="840" y2="750" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5800ff"/>
-      <stop offset="0.5" stop-color="#a548ff"/>
-      <stop offset="1" stop-color="#f0b4ff"/>
-    </linearGradient>
+    <mask id="fadeMask" maskUnits="userSpaceOnUse" x="0" y="0" width="1254" height="1254">
+      <rect width="1254" height="1254" fill="url(#fade)"/>
+    </mask>
+    <clipPath id="square">
+      <rect x="94" y="92" width="1066" height="1066" rx="235"/>
+    </clipPath>
+    <g id="letters">
+      <path d="M252 770V639A118 118 0 0 1 370 521H455V594H370A45 45 0 0 0 325 639V770Z"/>
+      <path d="M481 770V427H554V533A128 128 0 0 1 737 649V770H664V649A55 55 0 0 0 554 649V770Z"/>
+      <path fill-rule="evenodd" d="M762 648a128 128 0 1 0 256 0a128 128 0 1 0-256 0ZM834 648a56 56 0 1 0 112 0a56 56 0 1 0-112 0Z"/>
+    </g>
   </defs>
 
-  <rect width="256" height="256" rx="56" fill="#07040f"/>
-  <rect width="256" height="256" rx="56" fill="url(#glowTL)"/>
-  <rect width="256" height="256" rx="56" fill="url(#glowBR)"/>
+  <rect x="94" y="92" width="1066" height="1066" rx="235" fill="#6200ea"/>
 
-  <!-- rho in the original trace coordinates, scaled and centered like in the source image -->
-  <g transform="translate(128 128) scale(0.27205) translate(-627.5 -633.5)">
-    <path fill="url(#stem)" d="M317 972C350 840 385 700 410 610C460 440 600 345 800 340C735 345 680 375 652 418C628 455 612 500 600 560L572 745C555 840 470 920 317 972Z"/>
-    <path fill="url(#bowl)" d="M800 340C905 345 965 420 965 520C965 660 855 760 715 760L575 760C700 725 815 630 815 520C815 450 770 410 712 410C690 410 668 412 652 418C680 375 735 345 800 340Z"/>
+  <!-- each letter part swept 1000px down-right -->
+  <g clip-path="url(#square)">
+    <g mask="url(#fadeMask)" opacity="0.3" fill="#2a0070" stroke="#2a0070">
+      <polygon stroke="none" points="252,639 325,639 1325,1639 1325,1770 1252,1770 252,770"/>
+      <path stroke="none" d="M252 639A118 118 0 0 1 370 521L1370 1521V1639H1252Z"/>
+      <polygon stroke="none" points="370,521 455,521 1455,1521 1455,1594 1370,1594 370,594"/>
+      <polygon stroke="none" points="481,427 554,427 1554,1427 1554,1770 1481,1770 481,770"/>
+      <line x1="609" y1="649" x2="1609" y2="1649" stroke-width="256" stroke-linecap="round"/>
+      <polygon stroke="none" points="664,649 737,649 1737,1649 1737,1770 1664,1770 664,770"/>
+      <line x1="890" y1="648" x2="1890" y2="1648" stroke-width="256" stroke-linecap="round"/>
+    </g>
   </g>
+
+  <use href="#letters" fill="#fff"/>
 </svg>
