@@ -87,3 +87,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0077](0077-web-search-via-duckduckgo-html.md) | Web search via DuckDuckGo's HTML page | Accepted |
 | [0078](0078-projects-with-a-shared-text-and-work-log.md) | Projects with a shared text and a work log | Accepted |
 | [0079](0079-change-and-add-session-directories.md) | Commands to change and add session directories | Accepted |
+| [0080](0080-system-bars-of-the-installed-web-app.md) | System bars of the installed web app | Accepted |

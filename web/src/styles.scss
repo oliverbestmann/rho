@@ -87,6 +87,12 @@ app-root {
     min-height: 0;
     overflow-y: auto;
   }
+
+  // viewport-fit=cover draws the page behind the navigation bar. Session and
+  // review pad their footers instead, so the footer colour fills that area.
+  > :last-child:not(app-session, app-review) {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 }
 
 code,
