@@ -12,6 +12,7 @@ use agent_client_protocol::{Client, Error, v1::ConnectionTo, v1::Responder};
 use anyhow::{Context as _, bail};
 
 use crate::agent::{Agent, push_user};
+use crate::extension::ClientMcpServers;
 use crate::provider::{Content, NoteType};
 
 use super::State;
@@ -51,6 +52,7 @@ pub(super) async fn run(
         options,
         commands,
         resume,
+        ..
     } = opened;
     responder.respond(done())?;
     // The client still shows the directory and options from before.
@@ -124,7 +126,7 @@ async fn change(
     arg: &str,
 ) -> anyhow::Result<(Opened, PathBuf, PathBuf)> {
     let session = idle_session(state, sid)?;
-    let (old, new, target) = {
+    let (old, new, target, client_mcps) = {
         let mut session = session.lock().await;
         let old = session.roots()[0].clone();
         let new = dir(state, &old, arg)?;
@@ -137,12 +139,21 @@ async fn change(
         // Under the lock, so no prompt starts on the session that ends.
         let (target, entry) = state.hub.remove(sid).context("unknown session")?;
         drop(entry);
-        (old, new, target)
+        let client_mcps = session
+            .ctx
+            .state::<ClientMcpServers>()
+            .0
+            .lock()
+            .unwrap()
+            .clone();
+        (old, new, target, client_mcps)
     };
     // The last reference: the session ends here.
     drop(session);
     // A client that keeps a cursor (the web client) starts over.
     let replay = Replay::Since(Some(Cursor::default()));
     let opened = open_stored(agent, state, cx, &target, sid, new.clone(), vec![], replay).await?;
+    // The client sent its MCP servers with load or new, not again now.
+    *opened.ctx.state::<ClientMcpServers>().0.lock().unwrap() = client_mcps;
     Ok((opened, old, new))
 }

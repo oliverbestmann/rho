@@ -1,6 +1,6 @@
 # 31. MCP servers over Streamable HTTP, from mcp.json
 
-- Status: Accepted, amended by 0052
+- Status: Accepted, amended by 0052, 0081
 - Date: 2026-10-11
 
 ## Context

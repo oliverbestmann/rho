@@ -723,3 +723,53 @@ async fn grant_commands_widen_the_sandbox_and_tell_the_model() {
     let sent = format!("{:?}", last_user(request).content);
     assert!(sent.contains("granted read-write access"), "{sent}");
 }
+
+/// Swaps itself for `Echo` with `Context::add_tools` and `remove_tools`.
+struct Swap;
+
+impl Tool for Swap {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: ToolName::new("Swap"),
+            description: "swap".into(),
+            input_schema: json!({"type": "object"}),
+        }
+    }
+
+    async fn run(&self, _input: Value, ctx: &Context) -> Result<ToolOutput> {
+        ctx.add_tools([Arc::new(Echo) as _]);
+        ctx.remove_tools([ToolName::new("Swap")]);
+        Ok("swapped".into())
+    }
+}
+
+struct AddsSwap;
+
+impl Extension for AddsSwap {
+    async fn session_start(&self, s: &mut SessionSetup) {
+        s.tools.push(Arc::new(Swap));
+    }
+}
+
+#[tokio::test]
+async fn tools_change_from_the_next_request() {
+    let provider = Scripted::new(vec![
+        vec![tool_use("s", "Swap", json!({}))],
+        vec![tool_use("e", "Echo", json!({"text": "hi"}))],
+        vec![text("done")],
+    ]);
+    let mut agent = Agent::new(provider.clone(), ModelSpec::new("test", "m"));
+    agent.extensions.push(Arc::new(AddsSwap));
+    let (mut session, _log) = common::session(&agent, std::path::Path::new(".")).await;
+    agent
+        .run(&mut session, vec![Content::text("go")])
+        .await
+        .unwrap();
+    let requests = provider.requests.lock().unwrap();
+    let names =
+        |r: &Request| -> Vec<String> { r.tools.iter().map(|t| t.name.to_string()).collect() };
+    assert_eq!(names(&requests[0]), ["Swap"]);
+    assert_eq!(names(&requests[1]), ["Echo"]);
+    let echoed = format!("{:?}", last_user(&requests[2]).content);
+    assert!(echoed.contains("\"hi\""), "{echoed}");
+}

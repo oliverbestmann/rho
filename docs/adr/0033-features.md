@@ -1,6 +1,6 @@
 # 33. Features: switchable bundles of sandbox access and tools
 
-- Status: Accepted
+- Status: Accepted, amended by 0081
 - Date: 2026-10-12
 
 ## Context

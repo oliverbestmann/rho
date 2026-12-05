@@ -32,6 +32,7 @@ pub(super) async fn join(
         options,
         commands,
         resume,
+        ..
     } = match open_joined(agent, state, cx, &sid, &target).await {
         Ok(opened) => opened,
         Err(e) => {

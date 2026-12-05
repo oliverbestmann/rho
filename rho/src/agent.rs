@@ -273,6 +273,25 @@ impl Session {
         }
     }
 
+    /// Applies the tools that extensions added or removed with
+    /// `Context::add_tools` and `remove_tools`.
+    fn apply_tool_changes(&mut self) {
+        for change in self.ctx.take_tool_changes() {
+            let name = match &change {
+                Ok(tool) => tool.spec().name,
+                Err(name) => name.clone(),
+            };
+            if let Some(i) = self.specs.iter().position(|s| s.name == name) {
+                self.specs.remove(i);
+                self.tools.remove(i);
+            }
+            if let Ok(tool) = change {
+                self.specs.push(tool.spec());
+                self.tools.push(tool);
+            }
+        }
+    }
+
     /// Specs of all tools. Every request carries all of them, whatever the
     /// profile, so a profile switch keeps the prompt cache; the model learns
     /// what it may call from `profile::note`.
@@ -751,6 +770,7 @@ impl Agent {
         // No turn limit, like Claude Code and pi; the user cancels runaway runs.
         loop {
             // The history ends with a user message here (prompt or tool results).
+            session.apply_tool_changes();
             if let Some(note) =
                 crate::profile::note(&session.ctx, &mut session.seen, &session.specs)
             {
@@ -947,7 +967,7 @@ impl Agent {
             let ids: Vec<_> = ctx
                 .features()
                 .into_iter()
-                .filter(|f| f.tools.contains(&call.name))
+                .filter(|f| f.lists(&call.name))
                 .map(|f| f.id.to_string())
                 .collect();
             Decision::Block(format!(

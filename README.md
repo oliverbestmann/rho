@@ -21,7 +21,7 @@ A small ACP-native coding agent in Rust. Prototype.
 - Extensions with pi-style hooks, compiled into the binary. The `rho`
   binary brings a git commit/push gate, Go checks and docs, `Grep`, URL
   fetching, local memories, search over a project's past sessions, MCP
-  tools over HTTP, background tasks and image input.
+  tools over HTTP and stdio, background tasks and image input.
 
 ## Limitations
 
@@ -43,8 +43,9 @@ A small ACP-native coding agent in Rust. Prototype.
   database only grows.
 - Builds need `nix develop` (onnxruntime). The first `Memory` or `History`
   use downloads the embedding model.
-- `Mcp`: Streamable HTTP only. No stdio servers, OAuth, SSE transport,
-  resources or prompts. A changed tool list needs a restart.
+- `Mcp`: no OAuth, SSE transport, resources or prompts. A server's changed
+  tool list needs a restart. Tools added during a session are not in the
+  system prompt's `<tools>` list.
 - `History`: needs a `.rho-project-root` file. The first search in a large
   project waits for the index. Vector search is a full scan, and the model
   is weak on code. Only one session database is searched.
@@ -371,7 +372,8 @@ under `"features"` in the config, with paths like in `"sandbox"`:
 }
 ```
 
-`enabled` turns a feature on when a session starts. A tool listed by any
+`enabled` turns a feature on when a session starts. A tool entry that ends
+in `*` matches by prefix, e.g. `mcp__jflow__*`. A tool listed by any
 feature can only be called while one of those features is on; the profile
 still decides first. Paths are added on top of the session's sandbox (still
 read-only in a read-only profile) and removed when the feature is turned off;
@@ -531,9 +533,16 @@ Ports of the other pi extensions:
   text and the last 50 log titles as a reminder after joining, a resume, a
   compaction or `/clear`, and changes it with the `Project` tool. A new
   session gets a hint with the last project used in its directory (ADR 0078).
-- `Mcp` adds the tools of MCP servers over Streamable HTTP from `"mcps"`
-  in the config (by name, servers as in Claude's `mcpServers`, `type: "http"`, headers
-  with `${VAR}` from the environment) as `mcp__<server>__<tool>` (ADR 0031).
+- `Mcp` adds the tools of MCP servers over Streamable HTTP or stdio as
+  `mcp__<server>__<tool>`. Servers are entries as in Claude's `mcpServers`
+  (`url` and `headers`, or `command`, `args` and `env`; `${VAR}` from the
+  environment; stdio servers may add sandbox `paths`). They come from
+  `"mcps"` in the config, the editor's `mcpServers` (ACP), and `/mcp:add
+  [--project | --dir[=PATH]] <name> <url | command args... | {json}>`, which
+  saves a server for the session (default), the current project or a
+  directory in `sessions.db`. `/mcp` lists them, `/mcp:remove <name>`
+  removes one. Stdio servers run once per session under its sandbox (ADR
+  0031, 0081).
 - `Skills` loads [Agent Skills](https://agentskills.io) from `skills` in the
   config dir and `~/.agents/skills`. The system prompt lists them, the
   `ReadSkill` tool reads their files without sandbox access, and

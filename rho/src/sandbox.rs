@@ -99,10 +99,10 @@ impl TryFrom<RawConfig> for Config {
 
 /// `{ "path": "read" | "readwrite" }`, a map so config files can add and
 /// remove (`null`) paths.
-pub(crate) type Paths = BTreeMap<PathBuf, Access>;
+pub type Paths = BTreeMap<PathBuf, Access>;
 
 /// `paths` expanded, split into read and read-write.
-pub(crate) fn split(paths: Paths) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+pub fn split(paths: Paths) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
     let (mut read, mut read_write) = (vec![], vec![]);
     for (mut path, access) in paths {
         expand(std::iter::once(&mut path))?;

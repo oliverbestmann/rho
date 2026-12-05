@@ -1,6 +1,6 @@
 # 66. Config from `config.d`, merged
 
-- Status: Accepted
+- Status: Accepted, amended by 0081
 - Date: 2026-10-28
 - Amends: ADR 0012, 0026, 0027, 0028, 0031, 0033, 0040
 

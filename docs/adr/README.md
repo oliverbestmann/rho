@@ -38,9 +38,9 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0028](0028-preamble-written-to-disk.md) | `PREAMBLE_SYSTEM.md` created with the built-in preamble | Accepted |
 | [0029](0029-project-context-needs-consent.md) | Project context files are read only with the user's consent | Accepted |
 | [0030](0030-local-memory-store.md) | Memories stored locally with embeddings in SQLite | Accepted |
-| [0031](0031-mcp-over-http.md) | MCP servers over Streamable HTTP, from mcp.json | Accepted, amended by 0052 |
+| [0031](0031-mcp-over-http.md) | MCP servers over Streamable HTTP, from mcp.json | Accepted, amended by 0052, 0081 |
 | [0032](0032-project-history-search.md) | Project history search | Accepted, amended by 0049 |
-| [0033](0033-features.md) | Features: switchable bundles of sandbox access and tools | Accepted |
+| [0033](0033-features.md) | Features: switchable bundles of sandbox access and tools | Accepted, amended by 0081 |
 | [0034](0034-secret-redaction.md) | Secrets are masked in two stages with the gitleaks rules | Accepted |
 | [0035](0035-redact-command.md) | `/redact` masks a phrase in every store | Accepted, amended by 0053, 0060 |
 | [0036](0036-skills.md) | Skills as an extension | Accepted, amended by 0052 |
@@ -73,7 +73,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0063](0063-idle-sessions-unload-after-30-minutes.md) | Idle sessions unload after 30 minutes | Accepted |
 | [0064](0064-reconnects-replay-from-a-cursor.md) | Reconnects replay from a cursor | Accepted |
 | [0065](0065-sessions-join-others-through-aliases.md) | Sessions join others through aliases | Accepted |
-| [0066](0066-config-from-config-d-merged.md) | Config from config.d, merged | Accepted |
+| [0066](0066-config-from-config-d-merged.md) | Config from config.d, merged | Accepted, amended by 0081 |
 | [0067](0067-built-in-tools-are-extensions.md) | Built-in tools are extensions | Accepted |
 | [0068](0068-openai-compatible-api-on-the-daemon.md) | OpenAI-compatible API on the daemon | Accepted |
 | [0069](0069-images-shown-only-to-the-user.md) | Images shown only to the user | Accepted |
@@ -88,3 +88,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0078](0078-projects-with-a-shared-text-and-work-log.md) | Projects with a shared text and a work log | Accepted |
 | [0079](0079-change-and-add-session-directories.md) | Commands to change and add session directories | Accepted |
 | [0080](0080-system-bars-of-the-installed-web-app.md) | System bars of the installed web app | Accepted |
+| [0081](0081-mcp-servers-per-session-project-or-directory.md) | MCP servers per session, project or directory, over HTTP and stdio | Accepted |

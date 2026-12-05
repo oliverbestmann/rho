@@ -9,8 +9,8 @@ use agent_client_protocol::v1::schema::{
     CancelNotification, CloseSessionRequest, CloseSessionResponse, ConfigOptionUpdate,
     ContentBlock, ContentChunk, EmbeddedResourceResource, Implementation, InitializeRequest,
     InitializeResponse, ListSessionsRequest, ListSessionsResponse, LoadSessionRequest,
-    LoadSessionResponse, NewSessionRequest, NewSessionResponse, PromptCapabilities, PromptRequest,
-    PromptResponse, ResumeSessionRequest, ResumeSessionResponse,
+    LoadSessionResponse, McpCapabilities, NewSessionRequest, NewSessionResponse,
+    PromptCapabilities, PromptRequest, PromptResponse, ResumeSessionRequest, ResumeSessionResponse,
     SessionAdditionalDirectoriesCapabilities, SessionCapabilities, SessionCloseCapabilities,
     SessionId, SessionInfo as AcpSessionInfo, SessionListCapabilities, SessionNotification,
     SessionResumeCapabilities, SessionUpdate, SetSessionConfigOptionRequest,
@@ -32,6 +32,7 @@ mod hub;
 mod images;
 mod join;
 mod load;
+mod mcp;
 mod queue;
 mod shell;
 mod stats;
@@ -168,6 +169,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         .agent_capabilities(
                             AgentCapabilities::new()
                                 .load_session(saved)
+                                .mcp_capabilities(McpCapabilities::new().http(true))
                                 .prompt_capabilities(
                                     PromptCapabilities::new().image(true).embedded_context(true),
                                 )
@@ -208,6 +210,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         Ok(s) => s,
                         Err(e) => return responder.respond_with_internal_error(format!("{e:#}")),
                     };
+                    mcp::set(&session.ctx, req.mcp_servers);
                     let (options, commands) = (
                         frontend.remember(config_options(&session)),
                         commands(&agent, &session),
@@ -242,8 +245,9 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                     let (sid, cwd, dirs) = (req.session_id, req.cwd, req.additional_directories);
                     let replay = Replay::of_load(req.meta.as_ref());
                     let respond = |o| LoadSessionResponse::new().config_options(o);
+                    let servers = req.mcp_servers;
                     attach(
-                        &agent, &state, &cx, sid, cwd, dirs, replay, responder, respond,
+                        &agent, &state, &cx, sid, cwd, dirs, replay, servers, responder, respond,
                     )
                     .await
                 })
@@ -266,6 +270,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         cwd,
                         dirs,
                         Replay::Nothing,
+                        req.mcp_servers,
                         responder,
                         respond,
                     )

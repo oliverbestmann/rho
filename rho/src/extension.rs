@@ -294,6 +294,13 @@ pub struct SessionSetup {
     pub features: Vec<Feature>,
 }
 
+/// MCP servers the ACP client sent with `session/new`, `session/load` or
+/// `session/resume`: name -> server in the format of the `mcps` config.
+/// The ACP layer sets it in `Context::state` after the session started;
+/// the `Mcp` extension reads it.
+#[derive(Default)]
+pub struct ClientMcpServers(pub Mutex<serde_json::Map<String, Value>>);
+
 crate::id_type! {
     /// A slash command's name without the slash, e.g. `grant-read`.
     pub CommandName
@@ -480,7 +487,13 @@ struct Inner {
     notes: Mutex<Option<Vec<Content>>>,
     /// Live `KeepAlive` guards.
     alive: AtomicUsize,
+    /// Tools to add (`Ok`) or remove (`Err`), in order, see `add_tools`.
+    tool_changes: Mutex<Vec<ToolChange>>,
 }
+
+/// A queued change of the session's tools: a tool to add, or the name of
+/// one to remove.
+pub(crate) type ToolChange = std::result::Result<Arc<dyn DynTool>, ToolName>;
 
 /// Keeps the session loaded while it lives, see `Context::keep_alive`.
 pub struct KeepAlive(Context);
@@ -521,7 +534,27 @@ impl Context {
             tool_call: Mutex::default(),
             notes: Mutex::default(),
             alive: AtomicUsize::new(0),
+            tool_changes: Mutex::default(),
         }))
+    }
+
+    /// Adds tools to the running session, from its next model request on;
+    /// a tool replaces one with the same name. The tool list changes, so
+    /// that request starts with a cold prompt cache. The `<tools>` list in
+    /// the system prompt stays as it is.
+    pub fn add_tools(&self, tools: impl IntoIterator<Item = Arc<dyn DynTool>>) {
+        let mut changes = self.0.tool_changes.lock().unwrap();
+        changes.extend(tools.into_iter().map(Ok));
+    }
+
+    /// Removes tools from the running session, like `add_tools`.
+    pub fn remove_tools(&self, names: impl IntoIterator<Item = ToolName>) {
+        let mut changes = self.0.tool_changes.lock().unwrap();
+        changes.extend(names.into_iter().map(Err));
+    }
+
+    pub(crate) fn take_tool_changes(&self) -> Vec<ToolChange> {
+        std::mem::take(&mut *self.0.tool_changes.lock().unwrap())
     }
 
     /// Keeps the session loaded without a client until the guard is

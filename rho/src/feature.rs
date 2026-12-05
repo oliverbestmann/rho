@@ -34,7 +34,8 @@ pub struct Feature {
     pub enabled: bool,
     pub read: Vec<PathBuf>,
     pub read_write: Vec<PathBuf>,
-    /// Hidden from the model unless a feature listing them is on.
+    /// Hidden from the model unless a feature listing them is on. A
+    /// trailing `*` matches every tool name with that prefix.
     pub tools: Vec<ToolName>,
     /// Told to the model when the feature is turned on.
     pub instructions: Option<String>,
@@ -86,6 +87,16 @@ pub fn load(config: &Value) -> Result<Vec<Feature>> {
 }
 
 impl Feature {
+    /// Whether `tools` lists `tool`, exactly or by a `prefix*` pattern.
+    pub fn lists(&self, tool: &ToolName) -> bool {
+        self.tools
+            .iter()
+            .any(|t| match t.as_str().strip_suffix('*') {
+                Some(prefix) => tool.as_str().starts_with(prefix),
+                None => t == tool,
+            })
+    }
+
     pub(crate) fn allow(&self, policy: &mut Policy) {
         for p in &self.read {
             policy.allow(p, Access::Read);
@@ -165,10 +176,7 @@ impl Feature {
 /// Whether `tool` may be called with the `active` features on: either no
 /// feature gates it, or an active one lists it.
 pub(crate) fn unlocks(features: &[Feature], active: &[FeatureId], tool: &ToolName) -> bool {
-    let mut gating = features
-        .iter()
-        .filter(|f| f.tools.contains(tool))
-        .peekable();
+    let mut gating = features.iter().filter(|f| f.lists(tool)).peekable();
     gating.peek().is_none() || gating.any(|f| active.contains(&f.id))
 }
 
@@ -437,8 +445,12 @@ mod tests {
             tools: tools.iter().map(|t| ToolName::new(*t)).collect(),
             instructions: None,
         };
-        let features = [f("a", &["T"]), f("b", &["T", "U"])];
+        let features = [f("a", &["T"]), f("b", &["T", "U"]), f("m", &["mcp__x__*"])];
         let (t, u, free) = (ToolName::new("T"), ToolName::new("U"), ToolName::new("V"));
+        let mcp = ToolName::new("mcp__x__get");
+        assert!(!unlocks(&features, &[], &mcp));
+        assert!(unlocks(&features, &[FeatureId::new("m")], &mcp));
+        assert!(unlocks(&features, &[], &ToolName::new("mcp__y__get")));
         assert!(unlocks(&features, &[], &free));
         assert!(!unlocks(&features, &[], &t));
         assert!(unlocks(&features, &[FeatureId::new("a")], &t));

@@ -25,9 +25,11 @@ use crate::extension::{Diff, ProfileId};
 use crate::feature::FeatureId;
 use crate::provider::{Content, Message, ModelSpec, Role, Thinking, ToolCallId, Usage};
 
+mod mcps;
 mod projects;
 mod requests;
 mod stats;
+pub use mcps::{McpEntry, McpScope};
 pub use projects::{LogEntry, LogKind, PROJECT_KEY, Project};
 pub use requests::RequestRecord;
 pub use stats::{SessionUsage, Stats};
@@ -222,6 +224,7 @@ CREATE INDEX requests_by_time ON requests (created_at);
 CREATE INDEX requests_by_session ON requests (session_id);
 "#,
     projects::MIGRATION,
+    mcps::MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

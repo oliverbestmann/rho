@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{
-    AvailableCommand, ContentBlock, ContentChunk, SessionConfigOption, SessionId, SessionUpdate,
+    AvailableCommand, ContentBlock, ContentChunk, McpServer, SessionConfigOption, SessionId,
+    SessionUpdate,
 };
 use agent_client_protocol::{Client, Error, JsonRpcResponse, v1::ConnectionTo, v1::Responder};
 
@@ -51,6 +52,7 @@ pub(super) async fn attach<T: JsonRpcResponse>(
     cwd: PathBuf,
     additional_dirs: Vec<PathBuf>,
     replay: Replay,
+    mcp_servers: Vec<McpServer>,
     responder: Responder<T>,
     response: impl FnOnce(Vec<SessionConfigOption>) -> T,
 ) -> Result<(), Error> {
@@ -79,7 +81,9 @@ pub(super) async fn attach<T: JsonRpcResponse>(
             options,
             commands,
             resume,
+            ctx,
         }) => {
+            super::mcp::set(&ctx, mcp_servers);
             responder.respond(response(options))?;
             ready(agent, state, cx, &sid, &frontend, commands, resume)
         }
@@ -140,6 +144,7 @@ pub(super) struct Opened {
     /// For a session that goes on with open tool calls, its context to
     /// start that run with.
     pub(super) resume: Option<Context>,
+    pub(super) ctx: Context,
 }
 
 /// The open session `sid` (also one opened by another connection), or the
@@ -219,6 +224,7 @@ pub(super) async fn open_stored(
             options,
             commands,
             resume: None,
+            ctx,
         });
     };
     if let Some(dirs) = dirs
@@ -231,12 +237,13 @@ pub(super) async fn open_stored(
     session.emit_usage();
     let options = frontend.remember(config_options(&session));
     // Asks again what a restart left open, after the response.
-    let resume = resuming.then_some(ctx);
+    let resume = resuming.then(|| ctx.clone());
     Ok(Opened {
         frontend,
         options,
         commands,
         resume,
+        ctx,
     })
 }
 
