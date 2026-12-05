@@ -63,7 +63,7 @@ Cargo workspace:
 
 - `rho/` - the library: agent loop, providers, tools, ACP, CLI (`rho::run(rho::Options)`). Its only extensions are the built-in tools (`rho::builtin()`), `GrantCommands` and `FeatureCommands`.
 - `agent/` - the `rho` binary: its extensions (`GitGate`,
-  `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `Mcp`, `Memory`, `History`, `SessionTitle`,
+  `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
   `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `PlanMode`, `Projects`, `Ponytail`,
   `Skills`, `ProjectContext`, `Secrets`) and a `main` that calls
   `rho::run` with its `rho::Options`.
@@ -514,6 +514,12 @@ Ports of the other pi extensions:
   `htmd`. The network is not sandboxed.
 - `WebSearch` searches DuckDuckGo's HTML page and lists title, URL and
   snippet per result, at most one search per 10 seconds (ADR 0077).
+- `ImageGen` adds `GenerateImage` if `config.d` has an `images` section,
+  e.g. `{"images": {"provider": "openai"}}` (`model`, default
+  `gpt-image-2.6-flare`; `key`, default `OPENAI_API_KEY`). The model gives
+  a prompt, the output path (.png, .jpg or .webp), up to 4 input images,
+  size, quality, complexity and background, and sees the result with its
+  estimated cost. Each call costs money (ADR 0082).
 - `Memory` (pi's `memory`) stores memories in `memory.db` in the config dir,
   embedded locally with fastembed (all-MiniLM-L6-v2, downloaded on first use
   to `~/.cache/rho/fastembed`) and ranked with sqlite-vec (ADR 0030).

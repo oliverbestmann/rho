@@ -90,7 +90,7 @@ impl Tool for ShowImage {
 }
 
 /// Reads the image at `path` and describes it as "path (type, size)".
-async fn load(ctx: &Context, path: &str) -> Result<(ImageSource, String)> {
+pub async fn load(ctx: &Context, path: &str) -> Result<(ImageSource, String)> {
     use base64::Engine;
     let resolved = resolve(ctx.cwd(), path);
     // The size first, so a huge file is not read for nothing.

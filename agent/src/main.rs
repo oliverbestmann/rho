@@ -10,6 +10,7 @@ mod git_gate;
 mod go_check;
 mod go_doc;
 mod history;
+mod image_gen;
 mod index;
 mod mcp;
 mod memory;
@@ -45,6 +46,7 @@ async fn main() -> anyhow::Result<()> {
                 Arc::new(go_doc::GoDoc),
                 Arc::new(fetch_url::FetchUrl),
                 Arc::new(web_search::WebSearch),
+                Arc::new(image_gen::ImageGen::from_config()),
                 Arc::new(mcp::Mcp::from_config()),
                 Arc::new(memory::Memory::default()),
                 Arc::new(history::History::default()),

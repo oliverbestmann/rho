@@ -29,6 +29,7 @@ mimalloc = "0.1.52"
 rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "transport-async-rw"] }
 shlex = "2.0.1"
 futures = "0.3.34"
+base64 = "0.23.1"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
