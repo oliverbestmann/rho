@@ -73,29 +73,38 @@ impl Copilot {
         Self { http, auth }
     }
 
-    async fn send(self, request: Request, body: Value) -> Result<reqwest::Response> {
+    /// A POST to `path` (e.g. `/chat/completions`) on the account's API
+    /// host, with a fresh token and the VS Code headers.
+    pub async fn post(&self, path: &str) -> Result<reqwest::RequestBuilder> {
         let creds = self
             .auth
             .fresh(async |http, creds| copilot_token(http, &creds.refresh).await)
             .await?;
         let base = base_url(creds.access.expose());
-        let req = match api(&request.model) {
-            Api::Messages => self
-                .http
-                .post(format!("{base}/v1/messages"))
-                .header("anthropic-version", "2023-06-01"),
-            Api::Chat => self.http.post(format!("{base}/chat/completions")),
-            Api::Responses => self.http.post(format!("{base}/responses")),
-        };
-        let mut req = req
-            .json(&body)
-            .bearer_auth(creds.access.expose())
-            .header("accept", "text/event-stream")
-            .header("openai-intent", "conversation-edits")
-            .header("x-initiator", initiator(&request));
+        let mut req = self
+            .http
+            .post(format!("{base}{path}"))
+            .bearer_auth(creds.access.expose());
         for (name, value) in HEADERS {
             req = req.header(name, value);
         }
+        Ok(req)
+    }
+
+    async fn send(self, request: Request, body: Value) -> Result<reqwest::Response> {
+        let req = match api(&request.model) {
+            Api::Messages => self
+                .post("/v1/messages")
+                .await?
+                .header("anthropic-version", "2023-06-01"),
+            Api::Chat => self.post("/chat/completions").await?,
+            Api::Responses => self.post("/responses").await?,
+        };
+        let mut req = req
+            .json(&body)
+            .header("accept", "text/event-stream")
+            .header("openai-intent", "conversation-edits")
+            .header("x-initiator", initiator(&request));
         if has_images(&request) {
             req = req.header("copilot-vision-request", "true");
         }

@@ -2,7 +2,8 @@
 //! images, with a paid image API, and saves it (ADR 0082). Off unless the
 //! config has an `images` section:
 //! `{ "images": { "provider": "openai", "model": "gpt-image-2.6-flare" } }`.
-//! The OpenAI key comes from `key` or `OPENAI_API_KEY`.
+//! The OpenAI key comes from `key` or `OPENAI_API_KEY`. `"provider":
+//! "copilot"` uses the GitHub Copilot login instead (`gpt-image-2.5-flare`).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +24,19 @@ const MAX_INPUTS: usize = 4;
 #[serde(tag = "provider", rename_all = "lowercase")]
 enum Config {
     Openai(OpenAiConfig),
+    Copilot(CopilotConfig),
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct CopilotConfig {
+    /// Copilot serves only this one as of 2026-11.
+    #[serde(default = "copilot_model")]
+    model: String,
+}
+
+fn copilot_model() -> String {
+    "gpt-image-2.5-flare".into()
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -133,14 +147,20 @@ impl ImageGen {
     pub fn from_config() -> Self {
         let config = rho::config::load(&rho::config_dir())
             .and_then(|c| rho::config::section::<Option<Config>>(&c, KEY));
-        let provider = match config {
-            Err(e) => Err(format!("{e:#}")),
-            Ok(None) => Ok(None),
-            Ok(Some(Config::Openai(c))) => OpenAi::new(c, std::env::var("OPENAI_API_KEY").ok())
-                .map(|p| Some(Arc::new(p) as Arc<dyn ImageProvider>))
+        let provider = config.and_then(|c| {
+            Ok(match c {
+                None => None,
+                Some(Config::Openai(c)) => {
+                    Some(OpenAi::new(c, std::env::var("OPENAI_API_KEY").ok())?)
+                }
+                Some(Config::Copilot(c)) => Some(OpenAi::copilot(c)?),
+            })
+        });
+        Self {
+            provider: provider
+                .map(|p| p.map(|p| Arc::new(p) as Arc<dyn ImageProvider>))
                 .map_err(|e| format!("{e:#}")),
-        };
-        Self { provider }
+        }
     }
 }
 
@@ -262,11 +282,20 @@ impl Tool for Generate {
     }
 }
 
+/// OpenAI's image API, directly or through GitHub Copilot.
 struct OpenAi {
     http: reqwest::Client,
-    key: String,
+    auth: Auth,
     model: String,
-    url: String,
+}
+
+enum Auth {
+    Key {
+        url: String,
+        key: String,
+    },
+    /// Billed in AI credits.
+    Copilot(rho::copilot::Copilot),
 }
 
 impl OpenAi {
@@ -275,13 +304,23 @@ impl OpenAi {
             bail!("{KEY}: no OpenAI key; set `key` or OPENAI_API_KEY");
         };
         Ok(Self {
-            // Generation takes up to 2 minutes.
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(300))
-                .build()?,
-            key,
+            http: http()?,
+            auth: Auth::Key { url: c.url, key },
             model: c.model,
-            url: c.url,
+        })
+    }
+
+    fn copilot(c: CopilotConfig) -> Result<Self> {
+        use rho::auth::AuthStore;
+        let http = http()?;
+        let store = AuthStore::new(AuthStore::default_path(), http.clone(), rho::copilot::KEY);
+        if store.load()?.is_none() {
+            bail!("{KEY}: not signed in to GitHub Copilot; run `rho login github-copilot`");
+        }
+        Ok(Self {
+            auth: Auth::Copilot(rho::copilot::Copilot::new(http.clone(), Arc::new(store))),
+            http,
+            model: c.model,
         })
     }
 
@@ -336,10 +375,14 @@ impl OpenAi {
         } else {
             "edits"
         };
-        let res = self
-            .http
-            .post(format!("{}/images/{endpoint}", self.url))
-            .bearer_auth(&self.key)
+        let post = match &self.auth {
+            Auth::Key { url, key } => self
+                .http
+                .post(format!("{url}/images/{endpoint}"))
+                .bearer_auth(key),
+            Auth::Copilot(c) => c.post(&format!("/v1/images/{endpoint}")).await?,
+        };
+        let res = post
             .json(&Body {
                 model: &self.model,
                 prompt: &req.prompt,
@@ -359,11 +402,11 @@ impl OpenAi {
                 .ok()
                 .and_then(|v| Some(v["error"]["message"].as_str()?.to_string()))
                 .unwrap_or(text);
-            bail!("OpenAI image API: {status}: {message}");
+            bail!("image API: {status}: {message}");
         }
-        let res: Response = serde_json::from_str(&text).context("OpenAI image API response")?;
+        let res: Response = serde_json::from_str(&text).context("image API response")?;
         let Some(datum) = res.data.into_iter().next() else {
-            bail!("OpenAI image API returned no image");
+            bail!("image API returned no image");
         };
         let bytes = base64::engine::general_purpose::STANDARD.decode(datum.b64_json)?;
         let mut note = Vec::new();
@@ -376,10 +419,15 @@ impl OpenAi {
                 None => (u.input_tokens, 0),
             };
             // shortcut: Standard prices of the gpt-image models as of 2026-11
-            // (text in $5, image in $8, out $30 per 1M), cache ignored; update when they change.
+            // (text in $5, image in $8, out $30 per 1M; Copilot charges 100 AI
+            // credits per dollar of these), cache ignored; update when they change.
             let cost = (text * 5 + image * 8 + u.output_tokens * 30) as f64 / 1e6;
+            let cost = match self.auth {
+                Auth::Key { .. } => format!("${cost:.3}"),
+                Auth::Copilot(_) => format!("{:.1} AI credits", cost * 100.0),
+            };
             note.push(format!(
-                "{} input and {} output tokens, about ${cost:.3}",
+                "{} input and {} output tokens, about {cost}",
                 u.input_tokens, u.output_tokens
             ));
         }
@@ -388,6 +436,13 @@ impl OpenAi {
             note: note.join("\n"),
         })
     }
+}
+
+fn http() -> Result<reqwest::Client> {
+    // Generation takes up to 2 minutes.
+    Ok(reqwest::Client::builder()
+        .timeout(Duration::from_secs(300))
+        .build()?)
 }
 
 impl ImageProvider for OpenAi {
@@ -436,6 +491,15 @@ mod tests {
         );
         let typo = json!({"provider": "openai", "modle": "x"});
         assert!(serde_json::from_value::<Config>(typo).is_err());
+        let copilot: Config = serde_json::from_value(json!({"provider": "copilot"})).unwrap();
+        assert_eq!(
+            copilot,
+            Config::Copilot(CopilotConfig {
+                model: "gpt-image-2.5-flare".into()
+            })
+        );
+        let key = json!({"provider": "copilot", "key": "k"});
+        assert!(serde_json::from_value::<Config>(key).is_err());
         let other = json!({"provider": "gemini"});
         assert!(serde_json::from_value::<Config>(other).is_err());
         let none: Option<Config> = rho::config::section(&json!({}), KEY).unwrap();

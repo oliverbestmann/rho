@@ -516,7 +516,9 @@ Ports of the other pi extensions:
   snippet per result, at most one search per 10 seconds (ADR 0077).
 - `ImageGen` adds `GenerateImage` if `config.d` has an `images` section,
   e.g. `{"images": {"provider": "openai"}}` (`model`, default
-  `gpt-image-2.6-flare`; `key`, default `OPENAI_API_KEY`). The model gives
+  `gpt-image-2.6-flare`; `key`, default `OPENAI_API_KEY`), or
+  `{"provider": "copilot"}` for the Copilot login (`gpt-image-2.5-flare`,
+  billed in AI credits). The model gives
   a prompt, the output path (.png, .jpg or .webp), up to 4 input images,
   size, quality, complexity and background, and sees the result with its
   estimated cost. Each call costs money (ADR 0082).

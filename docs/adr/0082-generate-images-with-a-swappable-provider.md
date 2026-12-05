@@ -26,6 +26,12 @@ input tokens and $30 per 1M output tokens. A call can take up to 2 minutes.
   `gpt-image-2.6-flare`), `url` (default `https://api.openai.com/v1`) and
   `key` (default `OPENAI_API_KEY`). Without input images it calls
   `/images/generations`, with them `/images/edits` with data URLs.
+- `{"provider": "copilot"}` sends the same requests to the GitHub Copilot
+  API (`/v1/images/...` on the account's host) with the `rho login
+  github-copilot` token and the VS Code headers
+  (`rho::copilot::Copilot::post`). Copilot serves only
+  `gpt-image-2.5-flare` (as of 2026-11, from VS Code's source) and bills it
+  in AI credits at 100 credits per dollar of the OpenAI token prices.
 - The tool refuses in a read-only profile before it calls the API. It
   writes the file under the session's sandbox and creates missing parent
   directories. If the write fails, the tool still returns the image, since
@@ -36,6 +42,8 @@ input tokens and $30 per 1M output tokens. A call can take up to 2 minutes.
 
 ## Consequences
 
+- The Copilot image endpoints are not documented. Generation follows VS
+  Code's tests; the edits path is assumed to match OpenAI's.
 - Every call is paid without a confirmation. The cost estimate uses fixed
   prices and ignores cached tokens; it is wrong for models with other
   prices.
