@@ -78,3 +78,5 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - A run's text is the last assistant text since its prompt. A cancelled API prompt stays in the history, and the next prompt joins it, as for ACP prompts.
 - Cancel aborts only the API run (an abort handle per run), not a person's turn in the same session, and marks the run `cancelled`. A run cancelled while its session still opens never starts its turn. A client's `session/cancel` also stops an API run.
 - The migrations ran on a copy of the live `sessions.db` (1.7 GB, user_version 16 to 20) in 5 ms: 14 projects and 1 tag moved, integrity and foreign key checks pass.
+- The `api_sessions` row is written before the session starts (so it has no foreign key to `sessions`). If writing it fails, no session exists; if the start fails, an unused row stays. Written after the start, a failure would leave a session that a client could later open without its preset.
+- A run's turn runs in its own task. If it panics, the run ends `failed` with "rho failed: ..." and the session takes new runs; a guard in `api_turn` clears the API run mark, so clients can prompt again.

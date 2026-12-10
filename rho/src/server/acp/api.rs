@@ -83,7 +83,7 @@ impl Hub {
         let Some((session, frontend, run, registration)) = self.start_run(&sid, None) else {
             return Some(Err(anyhow::anyhow!("the session is not open")));
         };
-        frontend.set_api_run(true);
+        let marked = ApiRun::mark(&frontend);
         let block = ContentBlock::from(prompt.as_str());
         frontend.echo(
             SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
@@ -103,15 +103,34 @@ impl Hub {
             }
         };
         drop(session);
-        frontend.set_api_run(false);
+        drop(marked);
         let normally = matches!(result, Some(Ok((provider::StopReason::EndTurn, _))));
         next_queued(agent, self, &sid, Some(normally), Some(run));
         result.map(|r| r.map(|(_, text)| text))
     }
 }
 
+/// Marks a run of the API on the frontend until dropped, also when the
+/// turn panics, so clients can prompt again.
+struct ApiRun<'a>(&'a AcpFrontend);
+
+impl<'a> ApiRun<'a> {
+    fn mark(frontend: &'a AcpFrontend) -> Self {
+        frontend.set_api_run(true);
+        Self(frontend)
+    }
+}
+
+impl Drop for ApiRun<'_> {
+    fn drop(&mut self) {
+        self.0.set_api_run(false);
+    }
+}
+
 /// The text of the last answer with text since `history[before]`, or of
 /// any if a compaction shortened the history.
+/// shortcut: after a compaction during the run the text can be from before
+/// the run; count the run's answers if clients need it exact.
 fn last_text(history: &[provider::Message], before: usize) -> String {
     fn texts(m: &provider::Message) -> Vec<&str> {
         let texts = m.content.iter().filter_map(|c| match c {

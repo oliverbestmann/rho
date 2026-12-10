@@ -231,8 +231,10 @@ CREATE TABLE api_users (
 ) STRICT;
 
 -- The user is kept as plain text, so a removed user's sessions keep their tag.
+-- No foreign key: the row is written before the session starts, so no
+-- session of the API exists without it.
 CREATE TABLE api_sessions (
-    session_id TEXT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
+    session_id TEXT PRIMARY KEY,
     user TEXT NOT NULL,
     preset TEXT NOT NULL,
     workdir TEXT NOT NULL,

@@ -38,7 +38,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
     hub: &Arc<Hub>,
 ) -> Option<Router<S>> {
     let db = agent.sessions_db.as_ref()?;
-    // shortcut: users live in the database of `/`; give them their own path if `sessions_db` ever splits by cwd.
+    // Users have no cwd. rho keeps all sessions in one database, so any path finds it.
     let store = match Store::open(db(Path::new("/"))) {
         Ok(store) => store,
         Err(e) => {

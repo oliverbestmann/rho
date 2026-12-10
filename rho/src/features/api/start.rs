@@ -64,6 +64,8 @@ pub(crate) async fn prepare(
             .map_err(|e| Failure::forbidden(format!("{e:#}")))?;
     }
     clean_temp(store, user, &dir).await;
+    // shortcut: if the session start fails later, the empty directory stays
+    // until `clean_temp`; remove it there if empty directories pile up.
     if temp {
         std::fs::create_dir_all(&workdir).map_err(anyhow::Error::from)?;
     }

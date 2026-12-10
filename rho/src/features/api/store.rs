@@ -32,9 +32,10 @@ CREATE TABLE api_users (
 
 pub(crate) const RUNS_MIGRATION: &str = r#"
 -- Sessions of the API. The user is kept as plain text, so a removed user's
--- sessions keep their tag.
+-- sessions keep their tag. No foreign key: the row is written before the
+-- session, so no session of the API is ever without it.
 CREATE TABLE api_sessions (
-    session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL PRIMARY KEY CHECK (session_id <> ''),
     user TEXT NOT NULL,
     preset TEXT NOT NULL,
     workdir TEXT NOT NULL,

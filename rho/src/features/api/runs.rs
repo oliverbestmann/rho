@@ -95,21 +95,23 @@ pub(super) async fn start(
         model: req.model,
     };
     let prepared = start::prepare(&api.agent, &api.store, &user, &presets, &choice).await?;
-    let (id, workdir, temp) = (prepared.id.clone(), prepared.workdir.clone(), prepared.temp);
-    let agent = api.agent.clone();
-    let ctx = (api.hub)
-        .start_api_session(&api.agent, &workdir, move |frontend| async move {
-            prepared.start(&agent, frontend).await
-        })
-        .await?;
+    let id = prepared.id.clone();
+    // Before the session: a session of the API is never without its row,
+    // which locks it to the preset when it opens again (`preset::Restore`).
     let session = ApiSession {
         id: id.clone(),
         user: user.name.clone(),
         preset: choice.preset,
-        workdir,
-        temp,
+        workdir: prepared.workdir.clone(),
+        temp: prepared.temp,
     };
-    api.store.add_api_session(session).await?;
+    api.store.add_api_session(session.clone()).await?;
+    let agent = api.agent.clone();
+    let ctx = (api.hub)
+        .start_api_session(&api.agent, &session.workdir, move |frontend| async move {
+            prepared.start(&agent, frontend).await
+        })
+        .await?;
     if let Some(title) = req
         .title
         .as_deref()
@@ -253,18 +255,14 @@ impl Api {
         let (cancel, registration) = AbortHandle::new_pair();
         let active = Active { finished, cancel };
         self.runs.active.lock().unwrap().insert(run.clone(), active);
-        let api = self.clone();
-        let (run_id, id) = (run.clone(), id.clone());
-        tokio::spawn(async move {
-            (api.execute(run_id, id, prompt, features, registration, done)).await
-        });
+        let (api, run_id, id) = (self.clone(), run.clone(), id.clone());
+        tokio::spawn(api.execute(run_id, id, prompt, features, registration, done));
         Ok(run)
     }
 
-    /// Opens the session if it is not, turns on `features`, runs the turn
-    /// and saves how it ended.
+    /// Runs `turn` and saves how it ended, also if it panicked.
     async fn execute(
-        &self,
+        self: Arc<Self>,
         run: String,
         id: SessionId,
         prompt: String,
@@ -272,30 +270,13 @@ impl Api {
         cancel: AbortRegistration,
         done: watch::Sender<bool>,
     ) {
-        let cancelled = cancel.handle();
-        let turn = async {
-            if cancelled.is_aborted() {
-                return Ok(None);
-            }
-            let info = self
-                .store
-                .session(&id)
-                .await?
-                .context("the session is gone")?;
-            let ctx = self.hub.open_api_session(&self.agent, &info).await?;
-            for f in &features {
-                ctx.set_feature(f, true)?;
-            }
-            if cancelled.is_aborted() {
-                return Ok(None);
-            }
-            let turn = self.hub.api_turn(&self.agent, id.as_str(), prompt, cancel);
-            anyhow::Ok(turn.await)
-        };
+        let api = self.clone();
+        let turn = tokio::spawn(async move { api.turn(&id, prompt, &features, cancel).await });
         let (status, text, error) = match turn.await {
-            Ok(None) => (Status::Cancelled, None, None),
-            Ok(Some(Ok(text))) => (Status::Done, Some(text), None),
-            Ok(Some(Err(e))) | Err(e) => (Status::Failed, None, Some(format!("{e:#}"))),
+            Ok(Ok(None)) => (Status::Cancelled, None, None),
+            Ok(Ok(Some(Ok(text)))) => (Status::Done, Some(text), None),
+            Ok(Ok(Some(Err(e))) | Err(e)) => (Status::Failed, None, Some(format!("{e:#}"))),
+            Err(panic) => (Status::Failed, None, Some(format!("rho failed: {panic}"))),
         };
         let saved = self.store.finish_api_run(&run, status, text, error).await;
         if let Err(e) = saved {
@@ -303,6 +284,31 @@ impl Api {
         }
         self.runs.active.lock().unwrap().remove(&run);
         let _ = done.send(true);
+    }
+
+    /// Opens the session if it is not, turns on `features` and runs the
+    /// turn, unless `cancel` stopped the run first.
+    async fn turn(
+        &self,
+        id: &SessionId,
+        prompt: String,
+        features: &[FeatureId],
+        cancel: AbortRegistration,
+    ) -> anyhow::Result<Option<anyhow::Result<String>>> {
+        let cancelled = cancel.handle();
+        if cancelled.is_aborted() {
+            return Ok(None);
+        }
+        let info = (self.store.session(id).await?).context("the session is gone")?;
+        let ctx = self.hub.open_api_session(&self.agent, &info).await?;
+        for f in features {
+            ctx.set_feature(f, true)?;
+        }
+        if cancelled.is_aborted() {
+            return Ok(None);
+        }
+        let turn = self.hub.api_turn(&self.agent, id.as_str(), prompt, cancel);
+        Ok(turn.await)
     }
 
     /// Answers with run `id` of `user`: `200` if it ended, else `202`.
@@ -417,7 +423,8 @@ mod tests {
     use crate::server::acp::Hub;
     use crate::store::Store;
 
-    /// Answers "ok", or never if the last prompt says "slow".
+    /// Answers "ok", never if the last prompt says "slow", and panics if
+    /// it says "panic".
     struct Gate;
 
     impl Provider for Gate {
@@ -428,6 +435,7 @@ mod tests {
         ) -> BoxStream<'static, anyhow::Result<Event>> {
             // After a cancel the next prompt joins the dangling one.
             let last = req.messages.last().and_then(|m| m.content.last());
+            assert!(!format!("{last:?}").contains("panic"), "a bug in a turn");
             if format!("{last:?}").contains("slow") {
                 return stream::pending().boxed();
             }
@@ -554,6 +562,18 @@ mod tests {
         let (status, next) = post(&runs, "crm", json!({"prompt": "again", "wait": 10})).await;
         assert_eq!((status, next["text"].as_str()), (200, Some("ok")), "{next}");
 
+        // A panic fails the run and leaves the session free for the next.
+        let (status, failed) = post(&runs, "crm", json!({"prompt": "panic", "wait": 10})).await;
+        assert_eq!((status, failed["status"].as_str()), (200, Some("failed")));
+        assert!(
+            failed["error"]
+                .as_str()
+                .unwrap()
+                .contains("a bug in a turn")
+        );
+        let (status, next) = post(&runs, "crm", json!({"prompt": "fine", "wait": 10})).await;
+        assert_eq!((status, next["text"].as_str()), (200, Some("ok")), "{next}");
+
         // A restart: a run left running fails, the session opens again,
         // still locked to its preset.
         let text = json!({"type": "text"});
@@ -580,12 +600,12 @@ mod tests {
         assert!(!ctx.tool_available(&ToolName::new("Bash")), "still locked");
 
         // A run cancelled before its turn starts does not start it.
-        let api = Api {
+        let api = Arc::new(Api {
             store: store.clone(),
             agent: agent.clone(),
             hub: hub.clone(),
             runs: hub.state(),
-        };
+        });
         assert!(
             store
                 .start_api_run("run_early", &id, "crm", &text)
