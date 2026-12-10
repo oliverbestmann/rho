@@ -222,6 +222,7 @@ UPDATE sessions SET project = extension_state ->> '$."project.name"',
 CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
     WHERE project IS NOT NULL;
 "#,
+    crate::features::api::store::MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

@@ -96,6 +96,9 @@ where
     if agent.api.enabled {
         app = app.merge(api_router(agent.clone(), token.as_deref()));
     }
+    if let Some(api) = crate::features::api::router(&agent) {
+        app = app.merge(api);
+    }
     if let Some(dir) = &web {
         // The client's routes (`/session/...`) are its page too, but a missing
         // hashed file (an old chunk after an update) is a 404, not the page.

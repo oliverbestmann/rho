@@ -1,6 +1,7 @@
 //! rho's features beyond the core loop and tools, each an `Extension`. The
 //! order of `extensions` is the hook order.
 
+pub(crate) mod api;
 pub(crate) mod ask_user;
 pub(crate) mod background_task;
 pub(crate) mod clear;

@@ -14,7 +14,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 
 ## API
 
-- [ ] 1. `api_users` table, `rho user` CLI, token check for `/rho/v1`
+- [x] 1. `api_users` table, `rho user` CLI, token check for `/rho/v1` (`features/api/`)
 - [ ] 2. Presets and session setup from a preset
 - [ ] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
 - [ ] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
@@ -47,3 +47,8 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - The project lives on `Context` (in memory, saved with the session) rather than being written by the projects feature directly, because a new session has no row until its first save.
 - `features::project` is `pub(crate)` again, since the tests no longer use `PROJECT_KEY`.
 - Older ADRs keep their old paths. ADR 0084 has a table of where the old paths went, instead of a path amendment in each of the 24 ADRs the plan listed: the ADR README says to add a new ADR rather than rewrite accepted ones.
+- API step 1: `rho user` opens `sessions.db` without the process lock when the daemon holds it (`Store::open_beside_daemon`), and then refuses to run on an older schema instead of migrating under a running daemon.
+- API users live in the database that `sessions_db` gives for `/`, because users have no cwd. Today every cwd maps to one database.
+- The user's model flag is `--allow-model`, since `--model` is the global session model flag. `rho user set` replaces a list only when the flag is given; there is no way to empty a list yet.
+- `GET /rho/v1/user` returns the token's user, to check a token. The preset check of `add` and `set` comes with presets in step 2.
+- The API routes use `route_layer`, so unknown paths stay 404 instead of 401 (a plain `layer` also wrapped the merged router's fallback).

@@ -17,7 +17,7 @@ Presets are the security boundary. An MCP server or a feature path gives the ses
 ### CLI
 
 ```
-rho user add <name> --dir <path> [--preset p]... [--feature f]... [--model pattern]...
+rho user add <name> --dir <path> [--preset p]... [--feature f]... [--allow-model pattern]...
                     [--max-runs n] [--run-timeout secs] [--max-cost usd] [--temp-days n]
 rho user set <name> <same options>   replaces the given settings
 rho user token <name>                new token; the old one stops working
@@ -25,7 +25,7 @@ rho user list                        names, directories, presets, last use
 rho user remove <name>
 ```
 
-`add` and `token` print the token once. A token is `rho_` followed by 32 random bytes in base64url. The prefix makes leaked tokens easy to find with secret scanners. The CLI writes to `sessions.db` (`store::default_path`). The daemon reads the table on each request, so changes take effect without a restart.
+The model flag is `--allow-model`, because `--model` is rho's global flag for the session model. `add` and `token` print the token once. A token is `rho_` followed by 32 random bytes in base64url. The prefix makes leaked tokens easy to find with secret scanners. The CLI writes to `sessions.db` (`store::default_path`). The daemon reads the table on each request, so changes take effect without a restart.
 
 A user name follows the project name rules: ASCII letters, digits, `.`, `_` and `-`, starting with a letter or digit, at most 64 characters.
 
@@ -145,6 +145,8 @@ Only `preset` and `prompt` are required. `output` defaults to the preset's outpu
 `POST /rho/v1/sessions/{session_id}/runs` takes `{prompt, output?, features?, wait?}` and answers like the start. If a run of the session is still active, the answer is `409`.
 
 ### Read and cancel
+
+- **`GET /rho/v1/user`** returns the token's user and settings, so a client can check its token.
 
 - **`GET /rho/v1/runs/{run_id}?wait=30`** returns the run. `wait` holds the request until the run ends or the time runs out, so a client can poll in a loop without sleeping.
 - **`GET /rho/v1/sessions/{session_id}`** returns the session (id, preset, workdir, title, tags) and its runs, newest first.

@@ -67,6 +67,11 @@ enum Command {
     },
     /// Sign in: anthropic (Claude Pro/Max, default) or github-copilot
     Login { provider: Option<String> },
+    /// Manage the users of the HTTP API for other applications (/rho/v1)
+    User {
+        #[command(subcommand)]
+        command: crate::features::api::users::UserCommand,
+    },
     /// Serve only the model API (OpenAI /v1, Ollama /api) on http://ADDR/, with a bearer token
     Proxy {
         #[arg(short, long, value_name = "ADDR")]
@@ -219,6 +224,18 @@ pub async fn run(options: Options) -> Result<()> {
             }
             let tcp = crate::server::acp_ws::serve(agent, hub, listener, Some(token), web);
             tokio::try_join!(unix, tcp).map(|_| ())
+        }
+        Command::User { command } => {
+            let db = options.sessions_db.context("sessions are not saved")?;
+            let path = db(std::path::Path::new("/"));
+            let store =
+                tokio::task::spawn_blocking(move || crate::store::Store::open_beside_daemon(path))
+                    .await??;
+            println!(
+                "{}",
+                crate::features::api::users::run(&store, command).await?
+            );
+            Ok(())
         }
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();

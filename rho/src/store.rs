@@ -306,6 +306,32 @@ impl Store {
         Self::init(conn, path)
     }
 
+    /// `open`, or if another process (the daemon) holds the database, a
+    /// connection without the process lock, for short writes from the CLI.
+    /// SQLite's own locking keeps those safe. That connection does not
+    /// migrate, so the schema must be this build's.
+    pub(crate) fn open_beside_daemon(path: PathBuf) -> Result<Store> {
+        if let Ok(store) = Self::open(&path) {
+            return Ok(store);
+        }
+        let conn =
+            Connection::open(&path).with_context(|| format!("opening {}", path.display()))?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if usize::try_from(version)? != migrations::MIGRATIONS.len() {
+            bail!(
+                "{} has schema version {version}, this rho needs {}: restart the daemon with this build first",
+                path.display(),
+                migrations::MIGRATIONS.len()
+            );
+        }
+        Ok(Store {
+            path,
+            conn: Arc::new(Mutex::new(conn)),
+        })
+    }
+
     /// A private in-memory database, for tests.
     pub fn memory() -> Result<Store> {
         Self::init(Connection::open_in_memory()?, ":memory:".into())
