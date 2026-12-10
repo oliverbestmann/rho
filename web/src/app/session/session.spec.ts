@@ -4,7 +4,12 @@ import { keepShown } from './session';
 import { SessionState } from './session-state';
 
 function opened(loading: boolean): Opened {
-  return { state: new SessionState(), loading: signal(loading), error: signal(undefined) };
+  return {
+    state: new SessionState(),
+    loading: signal(loading),
+    error: signal(undefined),
+    replay: [],
+  };
 }
 
 describe('keepShown', () => {

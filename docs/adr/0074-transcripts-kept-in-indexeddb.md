@@ -49,6 +49,17 @@ rejected keeping the transcript in IndexedDB for these reasons.
 - After a `reset` the replay shows as it arrives, as the kept entries are
   gone.
 
+## Amendment (2026-12-09): replay applied in one step
+
+The view hid the replay behind a spinner only while it showed no entries,
+so the first replayed update made the list visible and every later one
+scrolled by. rho sends the whole replay before it answers `session/load`,
+so the response marks its end. `Acp` now collects a session's updates while
+it loads (`Opened.replay`) and applies them in one step when `session/load`
+answers. IndexedDB still records each update as it arrives. The browser's
+copy stays unchanged until then, also after a `reset`, with a "Loading…"
+indicator below it. Updates after the response apply as they come.
+
 Code: `rho/src/acp/frontend.rs` (`save_transcript`, `restore`),
 `rho/src/acp/hub.rs`, `rho/src/acp/load.rs`, `rho/src/store.rs`,
 `web/src/app/session/history-db.ts`, `web/src/app/acp.ts`.

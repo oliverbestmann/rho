@@ -23,6 +23,8 @@ export interface Opened {
   readonly state: SessionState;
   readonly loading: WritableSignal<boolean>;
   readonly error: WritableSignal<string | undefined>;
+  /** Updates that came while loading: the replay, applied in one step once `session/load` answers. */
+  readonly replay: acp.SessionNotification[];
 }
 
 /** A question from the agent that waits for the user. */
@@ -179,6 +181,7 @@ export class Acp {
       state: kept ?? new SessionState(),
       loading: signal(true),
       error: signal(undefined),
+      replay: [],
     };
     this.opened.set(sessionId, opened);
     void this.load(agent, opened, sessionId, !kept);
@@ -250,7 +253,11 @@ export class Acp {
         if (this.opened.get(sessionId) === opened) this.opened.delete(sessionId);
         opened.error.set(errorText(e));
       })
-      .finally(() => opened.loading.set(false));
+      .finally(() => {
+        // One render instead of each update scrolling by.
+        for (const n of opened.replay.splice(0)) state.receive(n);
+        opened.loading.set(false);
+      });
   }
 
   /** Shows `WINDOW` more of the entries kept in the browser. */
@@ -448,7 +455,8 @@ export class Acp {
     } else {
       this.buffers.get(sessionId)?.push(params);
     }
-    opened.state.receive(params);
+    if (opened.loading()) opened.replay.push(params);
+    else opened.state.receive(params);
   }
 
   /** No connection: rho forgot what we viewed, the next visit loads again. */

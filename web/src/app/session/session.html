@@ -29,7 +29,7 @@
         <p class="error">{{ error }}</p>
       }
 
-      <!-- Hidden until loaded, so the replayed history does not fly by; the browser's copy shows at once. -->
+      <!-- A spinner until loaded (Acp applies the replay in one step); the browser's copy shows at once. -->
       @if (shown()?.loading() && !chunks().length) {
         <mat-spinner class="loading" diameter="40" aria-label="Loading" />
       } @else {
@@ -68,6 +68,9 @@
         <!-- An open question is what the turn waits for, so it shows instead. -->
         @if (reconnecting()) {
           <app-working>{{ acp.reconnectText() }}</app-working>
+        } @else if (shown()?.loading()) {
+          <!-- Below the browser's copy while rho sends what is new. -->
+          <app-working>Loading…</app-working>
         } @else if (running() && !asks().length) {
           <app-working />
         }

@@ -22,6 +22,28 @@ describe('Acp.session', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('applies the replay in one step when session/load answers', async () => {
+    let answer!: (r: unknown) => void;
+    const request = vi.fn(() => new Promise((done) => (answer = done)));
+    const agent = { request } as unknown as acp.ClientContext;
+    const a = TestBed.inject(Acp);
+    TestBed.tick(); // the connecting effect, which starts with an empty cache
+    a.remember({ sessionId: 's', cwd: '/x' });
+    const inner = a as unknown as { update(n: acp.SessionNotification): void };
+
+    const opened = a.session(agent, 's');
+    await vi.waitFor(() => expect(request).toHaveBeenCalled());
+    for (const text of ['a', 'b']) {
+      const content = { type: 'text', text } as const;
+      inner.update({ sessionId: 's', update: { sessionUpdate: 'user_message_chunk', content } });
+    }
+    expect(opened.state.entries()).toHaveLength(0);
+    answer({ configOptions: [] });
+    await vi.waitFor(() => expect(opened.loading()).toBe(false));
+    const entry = opened.state.entries()[0];
+    expect(entry.kind === 'user' && entry.text()).toBe('ab');
+  });
+
   it('loads again after a failed load', async () => {
     const request = vi.fn().mockRejectedValue(new Error('gone'));
     const agent = { request } as unknown as acp.ClientContext;
