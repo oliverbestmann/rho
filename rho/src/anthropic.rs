@@ -12,7 +12,7 @@
 //! reads the previous request's prefix from cache.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
 use futures::stream::BoxStream;
@@ -26,8 +26,9 @@ use crate::provider::{
     ProviderName, Request, Role, StopReason, Thinking, ToolCallId, ToolName, ToolSpec, Usage, sse,
 };
 
-/// Claude Code version we claim to be; keep in sync with pi-ai.
-pub const CLAUDE_CODE_VERSION: &str = "2.1.280";
+/// Claude Code version we claim to be at start; keep in sync with
+/// pi-anthropic-auth. Raised at runtime when Anthropic names a higher floor.
+pub const CLAUDE_CODE_VERSION: &str = "2.1.323";
 /// Name in the registry and the credential file.
 pub const NAME: ProviderName = ProviderName::from_static("anthropic");
 pub const API_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -40,6 +41,8 @@ pub struct Anthropic {
     http: reqwest::Client,
     auth: Arc<AuthStore>,
     url: String,
+    /// Claude Code version sent in the billing header and user agent.
+    version: Arc<Mutex<String>>,
 }
 
 impl Anthropic {
@@ -48,31 +51,58 @@ impl Anthropic {
             http,
             auth,
             url: API_URL.into(),
+            version: Arc::new(Mutex::new(CLAUDE_CODE_VERSION.into())),
         }
     }
 
+    /// Posts `body` with the billing header. If Anthropic rejects the
+    /// Claude Code version and names a higher one, keeps that version for
+    /// later requests and retries once, like pi-anthropic-auth.
     async fn send(self, body: Value) -> Result<reqwest::Response> {
         let token = self.auth.access_token().await?;
-        let resp = self
-            .http
-            .post(&self.url)
-            .bearer_auth(token.expose())
-            .header("anthropic-version", "2023-06-01")
-            .header("anthropic-beta", BETAS)
-            .header("user-agent", format!("claude-cli/{CLAUDE_CODE_VERSION}"))
-            .header("x-app", "cli")
-            .header("accept", "text/event-stream")
-            .json(&body)
-            .send()
-            .await?;
-        if !resp.status().is_success() {
+        let mut retried = false;
+        loop {
+            let version = self.version.lock().unwrap().clone();
+            let mut body = body.clone();
+            add_billing(&mut body, &version);
+            let resp = self
+                .http
+                .post(&self.url)
+                .bearer_auth(token.expose())
+                .header("anthropic-version", "2023-06-01")
+                .header("anthropic-beta", BETAS)
+                .header("user-agent", format!("claude-cli/{version}"))
+                .header("x-app", "cli")
+                .header("accept", "text/event-stream")
+                .json(&body)
+                .send()
+                .await?;
             let status = resp.status();
-            bail!(
-                "anthropic: {status}: {}",
-                resp.text().await.unwrap_or_default()
-            );
+            if status.is_success() {
+                return Ok(resp);
+            }
+            let text = resp.text().await.unwrap_or_default();
+            let Some(required) = (status == 400).then(|| version_floor(&text)).flatten() else {
+                bail!("anthropic: {status}: {text}");
+            };
+            match required {
+                Some(required) if !retried && newer(&required, &version) => {
+                    eprintln!("rho: anthropic requires Claude Code {required}, retrying");
+                    let mut current = self.version.lock().unwrap();
+                    if newer(&required, &current) {
+                        *current = required;
+                    }
+                    retried = true;
+                }
+                _ => bail!(
+                    "anthropic: {status}: {text}\nrho sent Claude Code {version}; \
+                     raise CLAUDE_CODE_VERSION in rho/src/anthropic.rs to {}",
+                    required.as_deref().unwrap_or(
+                        "the current release (npm view @anthropic-ai/claude-code dist-tags)"
+                    )
+                ),
+            }
         }
-        Ok(resp)
     }
 }
 
@@ -84,7 +114,6 @@ impl Provider for Anthropic {
     ) -> BoxStream<'static, Result<Event>> {
         let mut body = serde_json::to_value(build_body(&request)).expect("body is JSON");
         before_send(&mut body);
-        add_billing(&mut body);
         let mut parser = SseParser::default();
         sse::events_with(self.clone().send(body), limits, move |b| parser.feed(b))
     }
@@ -308,16 +337,45 @@ pub fn build_body(request: &Request) -> Body<'_> {
     }
 }
 
+/// For a `claude_code_version_too_old` rejection: the version Anthropic
+/// requires, if its message names one ("... version 2.1.280 or newer is
+/// required."). `None` for any other error.
+fn version_floor(body: &str) -> Option<Option<String>> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    let error = &body["error"];
+    if error["details"]["error_code"] != "claude_code_version_too_old" {
+        return None;
+    }
+    let required = error["message"]
+        .as_str()
+        .and_then(|m| m.split_once(" or newer is required"))
+        .and_then(|(head, _)| head.rsplit_once("version "))
+        .map(|(_, v)| v)
+        .filter(|v| parse_version(v).is_some());
+    Some(required.map(str::to_string))
+}
+
+fn parse_version(v: &str) -> Option<[u32; 3]> {
+    let mut parts = v.split('.').map(|p| p.parse().ok());
+    let version = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(version)
+}
+
+/// Whether version `a` is higher than `b`; unparseable versions never are.
+fn newer(a: &str, b: &str) -> bool {
+    matches!((parse_version(a), parse_version(b)), (Some(a), Some(b)) if a > b)
+}
+
 /// Puts the billing header first in the system blocks of `body`. Derived
 /// from the body, after `before_send`, so it matches what is sent.
-fn add_billing(body: &mut Value) {
+fn add_billing(body: &mut Value, version: &str) {
     let first_user_text = body["messages"]
         .as_array()
         .and_then(|ms| ms.iter().find(|m| m["role"] == "user"))
         .and_then(|m| m["content"].as_array())
         .and_then(|cs| cs.iter().find(|c| c["type"] == "text"))
         .and_then(|c| c["text"].as_str());
-    let Some(billing) = first_user_text.and_then(billing_header) else {
+    let Some(billing) = first_user_text.and_then(|t| billing_header(t, version)) else {
         return;
     };
     if let Some(system) = body["system"].as_array_mut() {
@@ -328,7 +386,7 @@ fn add_billing(body: &mut Value) {
 /// `x-anthropic-billing-header` text derived from the first user message.
 /// Mirrors `buildBillingHeaderValue` in pi-anthropic-auth, including its
 /// UTF-16 indexing.
-pub fn billing_header(first_user_text: &str) -> Option<String> {
+pub fn billing_header(first_user_text: &str, version: &str) -> Option<String> {
     if first_user_text.is_empty() {
         return None;
     }
@@ -348,9 +406,9 @@ pub fn billing_header(first_user_text: &str) -> Option<String> {
         })
         .collect();
     let cch = &hex(first_user_text.as_bytes())[..5];
-    let suffix = &hex(format!("{BILLING_SALT}{sampled}{CLAUDE_CODE_VERSION}").as_bytes())[..3];
+    let suffix = &hex(format!("{BILLING_SALT}{sampled}{version}").as_bytes())[..3];
     Some(format!(
-        "x-anthropic-billing-header: cc_version={CLAUDE_CODE_VERSION}.{suffix}; cc_entrypoint=sdk-cli; cch={cch};"
+        "x-anthropic-billing-header: cc_version={version}.{suffix}; cc_entrypoint=sdk-cli; cch={cch};"
     ))
 }
 
@@ -634,7 +692,7 @@ mod tests {
     /// Wire JSON of the body for `request`, with the billing header it gets in `stream`.
     fn wire(request: &Request) -> Value {
         let mut body = serde_json::to_value(build_body(request)).unwrap();
-        add_billing(&mut body);
+        add_billing(&mut body, CLAUDE_CODE_VERSION);
         body
     }
 
@@ -642,14 +700,47 @@ mod tests {
     fn billing_header_matches_reference() {
         // Reference values computed with pi-anthropic-auth's algorithm.
         assert_eq!(
-            billing_header("Say hello to the rho agent").unwrap(),
+            billing_header("Say hello to the rho agent", "2.1.280").unwrap(),
             "x-anthropic-billing-header: cc_version=2.1.280.632; cc_entrypoint=sdk-cli; cch=192bc;"
         );
         assert_eq!(
-            billing_header("hi").unwrap(),
-            "x-anthropic-billing-header: cc_version=2.1.280.d7b; cc_entrypoint=sdk-cli; cch=8f434;"
+            billing_header("hi", "2.1.323").unwrap(),
+            "x-anthropic-billing-header: cc_version=2.1.323.1a2; cc_entrypoint=sdk-cli; cch=8f434;"
         );
-        assert_eq!(billing_header(""), None);
+        assert_eq!(billing_header("", "2.1.323"), None);
+    }
+
+    #[test]
+    fn version_floor_from_rejection() {
+        // Shaped like Anthropic's 400, as recorded by pi-anthropic-auth.
+        let rejection = |message: &str| {
+            json!({"type": "error", "error": {
+                "type": "invalid_request_error",
+                "message": message,
+                "details": {"error_code": "claude_code_version_too_old"},
+            }})
+            .to_string()
+        };
+        assert_eq!(
+            version_floor(&rejection(
+                "Claude Code 2.1.260 does not support this model; version 2.1.280 or newer is required. Run 'claude update', then try again."
+            )),
+            Some(Some("2.1.280".into()))
+        );
+        assert_eq!(
+            version_floor(&rejection(
+                "Claude Code 2.1.260 does not support this model."
+            )),
+            Some(None)
+        );
+        let other = r#"{"type":"error","error":{"type":"invalid_request_error","message":"version 9.9.9 or newer is required"}}"#;
+        assert_eq!(version_floor(other), None);
+        assert_eq!(version_floor("not json"), None);
+
+        assert!(newer("2.1.400", "2.1.323"));
+        assert!(newer("2.2.0", "2.1.999"));
+        assert!(!newer("2.1.323", "2.1.323"));
+        assert!(!newer("2.1", "2.0.0"));
     }
 
     fn request(model: &str, thinking: Thinking) -> Request {

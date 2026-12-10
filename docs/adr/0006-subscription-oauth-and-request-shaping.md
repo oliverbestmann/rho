@@ -31,13 +31,21 @@ shape requests.
   - system blocks: the `x-anthropic-billing-header` text (derived from the
     first user message, including the reference's UTF-16 indexing), the
     Claude Code identity line, then rho's own prompt.
+- Anthropic rejects new models below a minimum Claude Code version with a
+  400 whose `error.details.error_code` is `claude_code_version_too_old`
+  and whose message names the minimum ("version X.Y.Z or newer is
+  required"). rho then raises its version to that one, rebuilds the billing
+  header and user agent, and retries once. The raised version stays for
+  the rest of the process. If the message names no version, or the retry
+  fails too, the error says which version to put in `CLAUDE_CODE_VERSION`.
 - Built-in tools use Claude Code names and casing (`Read`, `Write`, `Edit`,
   `Bash`).
 
 ## Consequences
 
 - Depends on undocumented behaviour; `CLAUDE_CODE_VERSION` and the billing
-  algorithm have to follow pi-ai. Unit tests pin the billing header against
+  algorithm have to follow pi-anthropic-auth. The retry only covers a
+  version that is too old; the start version still needs updates. Unit tests pin the billing header against
   reference values.
 - The model's system prompt always starts with "You are Claude Code".
 - Live tests use real quota and are `#[ignore]`d.

@@ -36,5 +36,5 @@ Claude Code casing.
 ## Consequences
 
 - When pi changes (e.g. the Claude Code version it claims), rho may need the
-  same change (`CLAUDE_CODE_VERSION` says "keep in sync with pi-ai").
+  same change (`CLAUDE_CODE_VERSION` says "keep in sync with pi-anthropic-auth").
 - Reviewers can compare behaviour against pi instead of a spec.
