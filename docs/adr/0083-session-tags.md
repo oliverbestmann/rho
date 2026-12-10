@@ -37,3 +37,17 @@ scrolling or searching by title.
 - The model cannot tag a session, and the web client cannot edit tags
   except by sending the commands.
 - The Ctrl-K quick switch does not match tags.
+
+## Amendment: search field
+
+The overview has a search field above the tag chips; it replaces the
+toolbar's search button, and Ctrl-K stays. The search runs in the browser
+over what `session/list` returns, not over message contents.
+
+- A session shows when every word of the query is in its title, its cwd or
+  one of its tags, ignoring case. Selected chips must match as well. The
+  words are plain substrings, not the fuzzy match of Ctrl-K, which matches
+  almost anything over this much text.
+- The query also filters the chips: a chip shows when it contains one of the
+  query words. Selected chips always show, so they can be cleared.
+- The query is in the URL as `?q=`, beside `?tag=`.

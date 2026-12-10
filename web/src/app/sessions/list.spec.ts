@@ -1,9 +1,10 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { allTags, tagsOf, withTags } from './list';
+import { allTags, matches, tagsOf, withTags } from './list';
 
-const session = (sessionId: string, tags?: unknown): acp.SessionInfo => ({
+const session = (sessionId: string, tags?: unknown, title?: string): acp.SessionInfo => ({
   sessionId,
-  cwd: '/tmp',
+  cwd: '/home/me/rho',
+  title,
   _meta: tags === undefined ? undefined : { rho: { tags } },
 });
 
@@ -24,6 +25,24 @@ describe('session tags', () => {
   it('lists every tag once, selected ones included', () => {
     expect(allTags(sessions, [])).toEqual(['project:rho', 'web']);
     expect(allTags(sessions, ['gone'])).toEqual(['gone', 'project:rho', 'web']);
+  });
+
+  it('lists only tags with a word of the query, selected ones always', () => {
+    expect(allTags(sessions, [], 'PROJ')).toEqual(['project:rho']);
+    expect(allTags(sessions, [], 'proj we')).toEqual(['project:rho', 'web']);
+    expect(allTags(sessions, ['web'], 'proj')).toEqual(['project:rho', 'web']);
+    expect(allTags(sessions, [], 'nothing')).toEqual([]);
+  });
+
+  it('matches every query word in the title, cwd or tags', () => {
+    const s = session('x', ['web'], 'Fix the Login');
+    expect(matches(s, '')).toBe(true);
+    expect(matches(s, 'login')).toBe(true);
+    expect(matches(s, 'me/rho')).toBe(true);
+    expect(matches(s, 'web')).toBe(true);
+    expect(matches(s, 'web rho FIX')).toBe(true);
+    expect(matches(s, 'web other')).toBe(false);
+    expect(matches(session('y'), 'untitled')).toBe(false);
   });
 
   it('keeps sessions that have every selected tag', () => {

@@ -1,8 +1,9 @@
 import { Component, computed, inject, input, resource } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Params, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatChipListboxChange, MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatListModule } from '@angular/material/list';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -10,7 +11,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
 import { ago } from '../time';
-import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
+import { allTags, dir, hue, isRunning, matches, tagsOf, withTags } from './list';
 
 @Component({
   selector: 'app-sessions',
@@ -19,6 +20,7 @@ import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
     MatButtonModule,
     MatChipsModule,
     MatIconModule,
+    MatInputModule,
     MatListModule,
     MatProgressBarModule,
     MatProgressSpinnerModule,
@@ -28,9 +30,6 @@ import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
   template: `
     <mat-toolbar>
       <span class="title">Sessions</span>
-      <button matIconButton aria-label="Search sessions" (click)="search()">
-        <mat-icon>search</mat-icon>
-      </button>
       <a matIconButton routerLink="/new" aria-label="New session"><mat-icon>add</mat-icon></a>
       <a matIconButton routerLink="/stats" aria-label="Stats"><mat-icon>bar_chart</mat-icon></a>
       <button matIconButton aria-label="Refresh" (click)="sessions.reload()">
@@ -49,6 +48,22 @@ import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
     @if (sessions.error(); as error) {
       <p class="message error">{{ errorText(error) }}</p>
     }
+    <mat-form-field class="search" subscriptSizing="dynamic">
+      <mat-icon matPrefix>search</mat-icon>
+      <input
+        matInput
+        type="search"
+        placeholder="Search sessions and tags"
+        aria-label="Search sessions and tags"
+        [value]="q() ?? ''"
+        (input)="search($any($event.target).value)"
+      />
+      @if (q()) {
+        <button matIconButton matSuffix aria-label="Clear search" (click)="search('')">
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </mat-form-field>
     @if (tags().length) {
       <mat-chip-listbox
         class="tag-filter"
@@ -89,7 +104,7 @@ import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
         @if (sessions.hasValue()) {
           <div class="empty">
             <mat-icon>forum</mat-icon>
-            <p>{{ selected().length ? 'No sessions with these tags.' : 'No sessions yet.' }}</p>
+            <p>{{ q() || selected().length ? 'No matching sessions.' : 'No sessions yet.' }}</p>
           </div>
         }
       }
@@ -102,6 +117,12 @@ import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
     .title {
       flex: 1;
       font: var(--mat-sys-headline-small);
+    }
+    .search {
+      display: block;
+      max-width: 760px;
+      margin: 8px auto;
+      padding: 0 16px;
     }
     .tag-filter {
       display: block;
@@ -179,22 +200,34 @@ export class Sessions {
   /** The `tag` query parameter: the tags to filter by, kept in the URL. */
   readonly tag = input<string | string[]>();
 
+  /** The `q` query parameter: the search text, kept in the URL. */
+  readonly q = input<string>();
+
   protected readonly selected = computed(() => [this.tag() ?? []].flat());
-  protected readonly tags = computed(() => allTags(this.sessions.value() ?? [], this.selected()));
-  protected readonly shown = computed(() => withTags(this.sessions.value() ?? [], this.selected()));
+  protected readonly tags = computed(() =>
+    allTags(this.sessions.value() ?? [], this.selected(), this.q()),
+  );
+  protected readonly shown = computed(() =>
+    withTags(this.sessions.value() ?? [], this.selected()).filter((s) =>
+      matches(s, this.q() ?? ''),
+    ),
+  );
 
   protected filter(change: MatChipListboxChange) {
     const tag = change.value as string[];
-    this.router.navigate([], { queryParams: { tag: tag.length ? tag : null }, replaceUrl: true });
+    this.setParams({ tag: tag.length ? tag : null });
+  }
+
+  protected search(q: string) {
+    this.setParams({ q: q || null });
+  }
+
+  private setParams(queryParams: Params) {
+    this.router.navigate([], { queryParams, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   /** Sessions with a question for the user. */
   protected readonly waiting = computed(() => new Set(this.acp.asks().map((a) => a.sessionId)));
-
-  /** Opens the Ctrl-K quick switch, which listens on the document. */
-  protected search() {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
-  }
 
   protected logout() {
     this.router.navigate(['/login']);

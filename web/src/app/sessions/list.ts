@@ -24,9 +24,25 @@ export function tagsOf(s: acp.SessionInfo): string[] {
   return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
 }
 
-/** Every tag of `sessions`, plus the `selected` ones, sorted. */
-export function allTags(sessions: acp.SessionInfo[], selected: string[]) {
-  return [...new Set([...sessions.flatMap(tagsOf), ...selected])].sort();
+/** The lowercase words of a search query. */
+function words(query: string) {
+  return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The tags of `sessions` that contain a word of `query` (all of them for an
+ * empty query), plus the `selected` ones, sorted.
+ */
+export function allTags(sessions: acp.SessionInfo[], selected: string[], query = '') {
+  const q = words(query);
+  const hit = (t: string) => !q.length || q.some((w) => t.toLowerCase().includes(w));
+  return [...new Set([...sessions.flatMap(tagsOf).filter(hit), ...selected])].sort();
+}
+
+/** Every word of `query` is in the session's title, cwd or one of its tags, ignoring case. */
+export function matches(s: acp.SessionInfo, query: string) {
+  const fields = [s.title ?? '', s.cwd, ...tagsOf(s)].map((f) => f.toLowerCase());
+  return words(query).every((w) => fields.some((f) => f.includes(w)));
 }
 
 /** The sessions that have every `selected` tag. */
