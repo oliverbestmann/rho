@@ -252,7 +252,7 @@ pub(super) async fn open_stored(
 /// of its start. Compaction keeps older epochs in the store; they are not
 /// shown, so they do not fill the clients' memory. A saved transcript that
 /// is still valid is taken instead (ADR 0074).
-async fn record_stored(
+pub(super) async fn record_stored(
     frontend: &AcpFrontend,
     session: &crate::engine::agent::Session,
 ) -> anyhow::Result<()> {

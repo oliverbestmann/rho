@@ -135,7 +135,7 @@ All endpoints are under `/rho/v1` on the daemon's listeners and take and return 
 
 Only `preset` and `prompt` are required. `output` defaults to the preset's output, then to text. `tags` follow the `/tag:add` rules, and the reserved names `api`, `project:*` and `user:*` are refused.
 
-`wait` sets how long the request waits for the result, in seconds, up to 600:
+`wait` sets how long the request waits for the result, in seconds, up to 600 (more is `400`):
 
 - **Without `wait` (async):** the answer is `202` with the run at once.
 - **With `wait` (sync):** the answer is `200` with the finished run, or `202` with the running run if `wait` ran out first.
@@ -255,13 +255,14 @@ CREATE TABLE api_runs (
 ) STRICT;
 CREATE INDEX api_runs_by_session ON api_runs (session_id, created_at);
 CREATE INDEX api_runs_active ON api_runs (user) WHERE status = 'running';
+CREATE UNIQUE INDEX api_runs_one_active ON api_runs (session_id) WHERE status = 'running';
 ```
 
 The settings that are only a value or a short list sit in the user row, so the CLI is the one place to manage users.
 
 `api_runs` holds the run's metadata and result only. The conversation stays in `items` like in every session. Usage and cost come from the `requests` table: the rows of the session between `created_at` and `finished_at`. A session has at most one active run, so that time range belongs to exactly one run.
 
-When the daemon starts, it marks every run still `running` as `failed` with the error "interrupted by a restart".
+Before the first API request after a start, rho marks every run still `running` as `failed` with the error "interrupted by a restart". The unique index `api_runs_one_active` lets the insert of a second active run fail, which is the `409`.
 
 ## Tags and the web UI
 

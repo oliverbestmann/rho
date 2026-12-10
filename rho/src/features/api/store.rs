@@ -1,14 +1,15 @@
-//! API users (`docs/api.md`): one row per user with their settings and the
-//! hash of their token. `rho user` writes them, the daemon reads them on
-//! each request.
+//! The tables of the API (`docs/api.md`). API users: one row per user with
+//! their settings and the hash of their token. `rho user` writes them, the
+//! daemon reads them on each request. Sessions of the API, and their runs.
 
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{ErrorCode, OptionalExtension, Row, params};
 use serde::Serialize;
+use serde_json::Value;
 
-use crate::store::{Store, now_ms, path_str};
+use crate::store::{SessionId, Store, now_ms, path_str};
 
 pub(crate) const MIGRATION: &str = r#"
 -- Users of the HTTP API for other applications (`docs/api.md`).
@@ -27,6 +28,38 @@ CREATE TABLE api_users (
     created_at INTEGER NOT NULL,
     last_used_at INTEGER
 ) STRICT;
+"#;
+
+pub(crate) const RUNS_MIGRATION: &str = r#"
+-- Sessions of the API. The user is kept as plain text, so a removed user's
+-- sessions keep their tag.
+CREATE TABLE api_sessions (
+    session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
+    user TEXT NOT NULL,
+    preset TEXT NOT NULL,
+    workdir TEXT NOT NULL,
+    temp INTEGER NOT NULL CHECK (temp IN (0, 1))
+) STRICT;
+CREATE INDEX api_sessions_by_user ON api_sessions (user);
+
+-- A prompt of the API and its result. Usage and cost are in `requests`.
+CREATE TABLE api_runs (
+    id TEXT NOT NULL PRIMARY KEY CHECK (id <> ''),
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    user TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed', 'cancelled')),
+    output TEXT NOT NULL CHECK (json_valid(output)),
+    result TEXT CHECK (result IS NULL OR json_valid(result)),
+    text TEXT,
+    error TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER
+) STRICT;
+CREATE INDEX api_runs_by_session ON api_runs (session_id, created_at);
+CREATE INDEX api_runs_active ON api_runs (user) WHERE status = 'running';
+-- At most one active run per session: a second one is a conflict.
+CREATE UNIQUE INDEX api_runs_one_active ON api_runs (session_id) WHERE status = 'running';
 "#;
 
 /// An API user and their settings.
@@ -219,9 +252,302 @@ impl Store {
     }
 }
 
+/// A session of the API.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ApiSession {
+    pub id: SessionId,
+    pub user: String,
+    pub preset: String,
+    pub workdir: PathBuf,
+    /// `workdir` is a temporary directory.
+    pub temp: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Running => "running",
+            Status::Done => "done",
+            Status::Failed => "failed",
+            Status::Cancelled => "cancelled",
+        }
+    }
+
+    fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "running" => Status::Running,
+            "done" => Status::Done,
+            "failed" => Status::Failed,
+            "cancelled" => Status::Cancelled,
+            _ => bail!("unknown run status {s}"),
+        })
+    }
+}
+
+/// A run of the API, with the usage of the session's requests while it ran.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ApiRun {
+    pub id: String,
+    pub session_id: SessionId,
+    pub user: String,
+    pub status: Status,
+    pub output: Value,
+    pub result: Option<Value>,
+    pub text: Option<String>,
+    pub error: Option<String>,
+    pub attempts: u32,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+    /// Input, output, cache read and cache write tokens.
+    pub tokens: [i64; 4],
+    pub cost: f64,
+}
+
+/// Every request of the session from the run's start to its end (or now).
+const RUN_COLUMNS: &str = "r.id, r.session_id, r.user, r.status, r.output, r.result, r.text,
+    r.error, r.attempts, r.created_at, r.finished_at,
+    coalesce(sum(q.input_tokens), 0), coalesce(sum(q.output_tokens), 0),
+    coalesce(sum(q.cache_read_tokens), 0), coalesce(sum(q.cache_write_tokens), 0),
+    coalesce(sum(q.cost), 0.0)
+    FROM api_runs r LEFT JOIN requests q ON q.session_id = r.session_id
+        AND q.created_at >= r.created_at AND q.created_at <= coalesce(r.finished_at, ?1)";
+
+fn read_run(r: &Row) -> rusqlite::Result<Result<ApiRun>> {
+    let (status, output, result): (String, String, Option<String>) =
+        (r.get(3)?, r.get(4)?, r.get(5)?);
+    let run = ApiRun {
+        id: r.get(0)?,
+        session_id: r.get(1)?,
+        user: r.get(2)?,
+        status: Status::Running,
+        output: Value::Null,
+        result: None,
+        text: r.get(6)?,
+        error: r.get(7)?,
+        attempts: r.get(8)?,
+        created_at: r.get(9)?,
+        finished_at: r.get(10)?,
+        tokens: [r.get(11)?, r.get(12)?, r.get(13)?, r.get(14)?],
+        cost: r.get(15)?,
+    };
+    Ok((|| {
+        Ok(ApiRun {
+            status: Status::parse(&status)?,
+            output: serde_json::from_str(&output)?,
+            result: result.map(|r| serde_json::from_str(&r)).transpose()?,
+            ..run
+        })
+    })())
+}
+
+impl Store {
+    pub(crate) async fn add_api_session(&self, s: ApiSession) -> Result<()> {
+        self.call(move |c| {
+            c.execute(
+                "INSERT INTO api_sessions (session_id, user, preset, workdir, temp)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![s.id, s.user, s.preset, path_str(&s.workdir)?, s.temp],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// `None` if `id` is not a session of the API.
+    pub(crate) async fn api_session(&self, id: &SessionId) -> Result<Option<ApiSession>> {
+        let id = id.clone();
+        self.call(move |c| {
+            let row = c.query_row(
+                "SELECT user, preset, workdir, temp FROM api_sessions WHERE session_id = ?1",
+                [&id],
+                |r| {
+                    Ok(ApiSession {
+                        id: id.clone(),
+                        user: r.get(0)?,
+                        preset: r.get(1)?,
+                        workdir: PathBuf::from(r.get::<_, String>(2)?),
+                        temp: r.get(3)?,
+                    })
+                },
+            );
+            Ok(row.optional()?)
+        })
+        .await
+    }
+
+    /// Adds run `id` of `user` in `session` as running; `false` if the
+    /// session has an active run already.
+    pub(crate) async fn start_api_run(
+        &self,
+        id: &str,
+        session: &SessionId,
+        user: &str,
+        output: &Value,
+    ) -> Result<bool> {
+        let (id, session, user) = (id.to_string(), session.clone(), user.to_string());
+        let output = serde_json::to_string(output)?;
+        self.call(move |c| {
+            let inserted = c.execute(
+                "INSERT INTO api_runs (id, session_id, user, status, output, created_at)
+                 VALUES (?1, ?2, ?3, 'running', ?4, ?5)",
+                params![id, session, user, output, now_ms()],
+            );
+            match inserted {
+                Ok(_) => Ok(true),
+                Err(rusqlite::Error::SqliteFailure(e, _))
+                    if e.code == ErrorCode::ConstraintViolation =>
+                {
+                    Ok(false)
+                }
+                Err(e) => Err(e.into()),
+            }
+        })
+        .await
+    }
+
+    /// Ends the running run `id`; `false` if it is not running (any more).
+    pub(crate) async fn finish_api_run(
+        &self,
+        id: &str,
+        status: Status,
+        text: Option<String>,
+        error: Option<String>,
+    ) -> Result<bool> {
+        let id = id.to_string();
+        self.call(move |c| {
+            let n = c.execute(
+                "UPDATE api_runs SET status = ?2, text = ?3, error = ?4, finished_at = ?5
+                 WHERE id = ?1 AND status = 'running'",
+                params![id, status.as_str(), text, error, now_ms()],
+            )?;
+            Ok(n > 0)
+        })
+        .await
+    }
+
+    pub(crate) async fn api_run(&self, id: &str) -> Result<Option<ApiRun>> {
+        let id = id.to_string();
+        self.call(move |c| {
+            let sql = format!("SELECT {RUN_COLUMNS} WHERE r.id = ?2 GROUP BY r.id");
+            let run = c.query_row(&sql, params![now_ms(), id], read_run);
+            run.optional()?.transpose()
+        })
+        .await
+    }
+
+    /// The runs of `session`, newest first.
+    pub(crate) async fn api_runs(&self, session: &SessionId) -> Result<Vec<ApiRun>> {
+        let session = session.clone();
+        self.call(move |c| {
+            let sql = format!(
+                "SELECT {RUN_COLUMNS} WHERE r.session_id = ?2 GROUP BY r.id
+                 ORDER BY r.created_at DESC, r.rowid DESC"
+            );
+            let mut stmt = c.prepare(&sql)?;
+            let rows = stmt.query_map(params![now_ms(), session], read_run)?;
+            rows.map(|r| r?).collect()
+        })
+        .await
+    }
+
+    /// Marks the runs a restart cut off as failed; returns how many.
+    pub(crate) async fn fail_running_api_runs(&self) -> Result<usize> {
+        self.call(|c| {
+            let n = c.execute(
+                "UPDATE api_runs SET status = 'failed', error = 'interrupted by a restart',
+                     finished_at = ?1
+                 WHERE status = 'running'",
+                [now_ms()],
+            )?;
+            Ok(n)
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn runs_round_trip() {
+        let store = Store::memory().unwrap();
+        let id = SessionId::new("s1");
+        store
+            .call(|c| {
+                c.execute_batch(
+                    "INSERT INTO sessions (id, cwd, model, thinking, created_at, updated_at)
+                     VALUES ('s1', '/w', 'anthropic/claude-x', 'off', 0, 0)",
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let session = ApiSession {
+            id: id.clone(),
+            user: "crm".into(),
+            preset: "t".into(),
+            workdir: "/w".into(),
+            temp: false,
+        };
+        store.add_api_session(session.clone()).await.unwrap();
+        assert_eq!(store.api_session(&id).await.unwrap(), Some(session));
+
+        let text = serde_json::json!({"type": "text"});
+        assert!(store.start_api_run("r1", &id, "crm", &text).await.unwrap());
+        assert!(
+            !store.start_api_run("r2", &id, "crm", &text).await.unwrap(),
+            "one active run per session"
+        );
+        // A request of the run counts, one before it does not.
+        store
+            .call(|c| {
+                c.execute_batch(&format!(
+                    "INSERT INTO requests (created_at, session_id, provider, model, input_tokens,
+                         output_tokens, cache_read_tokens, cache_write_tokens, cost)
+                     VALUES ({}, 's1', 'p', 'm', 10, 2, 3, 4, 0.5),
+                            (0, 's1', 'p', 'm', 99, 99, 99, 99, 9.0)",
+                    now_ms()
+                ))?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let run = store.api_run("r1").await.unwrap().unwrap();
+        assert_eq!(
+            (run.status, run.tokens, run.cost),
+            (Status::Running, [10, 2, 3, 4], 0.5)
+        );
+
+        let done = Some("ok".to_string());
+        assert!(
+            store
+                .finish_api_run("r1", Status::Done, done.clone(), None)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !store
+                .finish_api_run("r1", Status::Failed, None, None)
+                .await
+                .unwrap()
+        );
+        assert!(store.start_api_run("r2", &id, "crm", &text).await.unwrap());
+        assert_eq!(store.fail_running_api_runs().await.unwrap(), 1);
+        let runs = store.api_runs(&id).await.unwrap();
+        let summary: Vec<_> = runs.iter().map(|r| (r.id.as_str(), r.status)).collect();
+        assert_eq!(summary, [("r2", Status::Failed), ("r1", Status::Done)]);
+        assert_eq!(runs[0].error.as_deref(), Some("interrupted by a restart"));
+        assert_eq!((runs[1].text.clone(), runs[1].output.clone()), (done, text));
+    }
 
     #[tokio::test]
     async fn users_round_trip() {

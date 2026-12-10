@@ -34,7 +34,12 @@ use crate::engine::extension::DynExtension;
 /// The built-in tools and every feature, in hook order.
 pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
     let secrets = secrets::Secrets::new();
+    let restore = api::preset::Restore {
+        config_dir: crate::config_dir(),
+    };
     [
+        // First, so every hook sees the preset of a resumed API session.
+        vec![Arc::new(restore) as Arc<dyn DynExtension>],
         crate::builtin(),
         vec![
             Arc::new(crate::engine::sandbox::GrantCommands),

@@ -223,6 +223,7 @@ CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
     WHERE project IS NOT NULL;
 "#,
     crate::features::api::store::MIGRATION,
+    crate::features::api::store::RUNS_MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

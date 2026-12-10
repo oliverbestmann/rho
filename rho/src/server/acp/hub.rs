@@ -1,5 +1,6 @@
 //! The open sessions, shared by connections.
 
+use std::any::{Any, TypeId};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
@@ -72,6 +73,8 @@ pub struct Hub {
     idle_timeout: Duration,
     /// Signs `ShareFile` links for the web client, see `with_share_key`.
     pub(super) share_key: Option<[u8; 32]>,
+    /// See `state`.
+    states: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
 }
 
 impl Default for Hub {
@@ -84,6 +87,7 @@ impl Default for Hub {
             opening: tokio::sync::Mutex::default(),
             idle_timeout: Duration::from_secs(30 * 60),
             share_key: None,
+            states: Mutex::default(),
         }
     }
 }
@@ -108,6 +112,16 @@ impl Hub {
 
     pub fn share_key(&self) -> Option<&[u8; 32]> {
         self.share_key.as_ref()
+    }
+
+    /// The hub's value of type `T`, created on first use, like
+    /// `Context::state`: for state that all listeners of a daemon share.
+    pub(crate) fn state<T: Default + Send + Sync + 'static>(&self) -> Arc<T> {
+        let mut states = self.states.lock().unwrap();
+        let state = states
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Arc::new(T::default()));
+        state.clone().downcast().expect("slots are keyed by type")
     }
 
     /// The open session `sid`'s context, e.g. for its sandbox.
@@ -295,9 +309,14 @@ impl Hub {
 
     /// Aborts the session's runs, if `conn` opened it.
     pub(super) fn cancel(&self, sid: &SessionId, conn: ConnId) {
+        self.abort_if(sid, |e| e.frontend.viewing(conn));
+    }
+
+    /// Aborts the session's runs and holds its queue, if `pred` allows.
+    pub(super) fn abort_if(&self, sid: &SessionId, pred: impl FnOnce(&Entry) -> bool) {
         let sid = &self.resolve(sid);
         if let Some(entry) = self.sessions.lock().unwrap().get_mut(sid)
-            && entry.frontend.viewing(conn)
+            && pred(entry)
         {
             entry.held = true;
             for (_, abort) in entry.running.drain(..) {

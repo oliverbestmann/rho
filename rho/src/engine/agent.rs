@@ -26,6 +26,7 @@ mod persist;
 mod usage;
 
 use crate::engine::tools::{DynTool, ToolKind};
+pub(crate) use commands::valid_tag;
 use persist::Persist;
 pub(crate) use usage::count;
 use usage::turn_report;

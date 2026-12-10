@@ -3,8 +3,7 @@
 //! does not open it, and API tokens open nothing else.
 
 pub(crate) mod preset;
-// Until the endpoints of `docs/api.md` step 4 use it.
-#[allow(dead_code)]
+mod runs;
 pub(crate) mod start;
 pub(crate) mod store;
 pub(crate) mod users;
@@ -16,19 +15,28 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Router};
 
 use crate::engine::agent::Agent;
+use crate::server::acp::Hub;
 use crate::store::Store;
 use store::ApiUser;
 
 struct Api {
     store: Store,
+    agent: Arc<Agent>,
+    /// Sessions of the API open here, like the clients'.
+    hub: Arc<Hub>,
+    runs: Arc<runs::Runs>,
 }
 
-/// The `/rho/v1` routes, or `None` if sessions are not saved.
-pub(crate) fn router<S: Clone + Send + Sync + 'static>(agent: &Agent) -> Option<Router<S>> {
+/// The `/rho/v1` routes, or `None` if sessions are not saved. Listeners
+/// that share `hub` share the runs.
+pub(crate) fn router<S: Clone + Send + Sync + 'static>(
+    agent: &Arc<Agent>,
+    hub: &Arc<Hub>,
+) -> Option<Router<S>> {
     let db = agent.sessions_db.as_ref()?;
     // shortcut: users live in the database of `/`; give them their own path if `sessions_db` ever splits by cwd.
     let store = match Store::open(db(Path::new("/"))) {
@@ -38,16 +46,33 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(agent: &Agent) -> Option<
             return None;
         }
     };
-    let api = Arc::new(Api { store });
+    let api = Arc::new(Api {
+        store,
+        agent: agent.clone(),
+        hub: hub.clone(),
+        runs: hub.state(),
+    });
     let routes = Router::new()
         .route("/rho/v1/user", get(user))
+        .route("/rho/v1/sessions", post(runs::start))
+        .route("/rho/v1/sessions/{id}", get(runs::session))
+        .route("/rho/v1/sessions/{id}/runs", post(runs::follow_up))
+        .route("/rho/v1/runs/{id}", get(runs::run))
+        .route("/rho/v1/runs/{id}/cancel", post(runs::cancel))
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
         .with_state(api);
     Some(routes)
 }
 
-/// Finds the user of the bearer token and hands them to the handler.
+/// Finds the user of the bearer token and hands them to the handler. The
+/// first request after a start marks the runs a restart cut off as failed.
 async fn authenticate(State(api): State<Arc<Api>>, mut req: Request, next: Next) -> Response {
+    let cleaned = api.runs.cleaned.get_or_init(async || {
+        if let Err(e) = api.store.fail_running_api_runs().await {
+            eprintln!("rho: interrupted API runs not marked: {e:#}");
+        }
+    });
+    cleaned.await;
     let token = req
         .headers()
         .get(header::AUTHORIZATION)
@@ -104,6 +129,11 @@ impl Failure {
     fn forbidden(message: impl Into<String>) -> Self {
         Self(StatusCode::FORBIDDEN, "forbidden", message.into())
     }
+
+    /// Also for another user's ids, so they cannot be probed.
+    fn not_found() -> Self {
+        Self(StatusCode::NOT_FOUND, "not_found", "no such id".into())
+    }
 }
 
 impl From<anyhow::Error> for Failure {
@@ -153,7 +183,7 @@ mod tests {
         let mut agent = Agent::new(Arc::new(Echo), ModelSpec::new("test", "m"));
         let path = db.clone();
         agent.sessions_db = Some(Arc::new(move |_| path.clone()));
-        let app: Router = router(&agent).unwrap();
+        let app: Router = router(&Arc::new(agent), &Arc::default()).unwrap();
         let token = "rho_secret";
         let store = Store::open(&db).unwrap();
         let user = ApiUser::new("crm", "/".into());

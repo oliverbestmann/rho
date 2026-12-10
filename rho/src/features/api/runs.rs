@@ -1,0 +1,559 @@
+//! The sessions and runs of the API (`docs/api.md`, "HTTP API"): a run is
+//! a turn of a session in the hub, started by a request and finished in
+//! the background; requests can wait for it.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::Context as _;
+use axum::Extension;
+use axum::body::Bytes;
+use axum::extract::{Path, RawQuery, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::sync::watch;
+
+use super::preset::Preset;
+use super::start::{self, Choice};
+use super::store::{ApiRun, ApiSession, ApiUser, Status};
+use super::{Api, Failure, json};
+use crate::engine::feature::FeatureId;
+use crate::provider::ModelSpec;
+use crate::server::acp::rfc3339;
+use crate::store::SessionId;
+
+/// The longest `wait`, in seconds.
+const MAX_WAIT: u64 = 600;
+
+/// The runs of this process, shared by the daemon's listeners
+/// (`Hub::state`).
+#[derive(Default)]
+pub(crate) struct Runs {
+    /// To wait for a run: `true` once it finished.
+    active: Mutex<HashMap<String, watch::Receiver<bool>>>,
+    /// Set once the runs a restart cut off are marked failed.
+    pub(super) cleaned: tokio::sync::OnceCell<()>,
+}
+
+/// `POST /rho/v1/sessions`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {
+    preset: String,
+    prompt: String,
+    output: Option<Value>,
+    workdir: Option<String>,
+    #[serde(default)]
+    features: Vec<FeatureId>,
+    model: Option<ModelSpec>,
+    title: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    wait: Option<u64>,
+}
+
+/// `POST /rho/v1/sessions/{id}/runs`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FollowUp {
+    prompt: String,
+    output: Option<Value>,
+    #[serde(default)]
+    features: Vec<FeatureId>,
+    wait: Option<u64>,
+}
+
+/// Starts a session from a preset with its first run.
+pub(super) async fn start(
+    State(api): State<Arc<Api>>,
+    Extension(user): Extension<Arc<ApiUser>>,
+    body: Bytes,
+) -> Result<Response, Failure> {
+    let req: Start = parse(&body)?;
+    let wait = wait(req.wait)?;
+    check_prompt(&req.prompt)?;
+    check_tags(&req.tags)?;
+    let presets = api.presets()?;
+    let output = output(req.output, presets.get(&req.preset))?;
+    let choice = Choice {
+        preset: req.preset,
+        workdir: req.workdir,
+        features: req.features,
+        model: req.model,
+    };
+    let prepared = start::prepare(&api.agent, &api.store, &user, &presets, &choice).await?;
+    let (id, workdir, temp) = (prepared.id.clone(), prepared.workdir.clone(), prepared.temp);
+    let agent = api.agent.clone();
+    let ctx = (api.hub)
+        .start_api_session(&api.agent, &workdir, move |frontend| async move {
+            prepared.start(&agent, frontend).await
+        })
+        .await?;
+    let session = ApiSession {
+        id: id.clone(),
+        user: user.name.clone(),
+        preset: choice.preset,
+        workdir,
+        temp,
+    };
+    api.store.add_api_session(session).await?;
+    if let Some(title) = req
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+    {
+        ctx.set_title(title);
+    }
+    if !req.tags.is_empty() {
+        api.store.set_tags(&id, req.tags).await?;
+    }
+    let run = api.launch(&user, &id, req.prompt, output, vec![]).await?;
+    api.answer(&user, &run, wait).await
+}
+
+/// Continues a session of the user with a new run.
+pub(super) async fn follow_up(
+    State(api): State<Arc<Api>>,
+    Extension(user): Extension<Arc<ApiUser>>,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Result<Response, Failure> {
+    let req: FollowUp = parse(&body)?;
+    let wait = wait(req.wait)?;
+    let id = SessionId::new(id);
+    let session = api.own_session(&user, &id).await?;
+    check_prompt(&req.prompt)?;
+    start::check_features(&api.agent, &user, &req.features)?;
+    let presets = api.presets()?;
+    let output = output(req.output, presets.get(&session.preset))?;
+    let run = api
+        .launch(&user, &id, req.prompt, output, req.features)
+        .await?;
+    api.answer(&user, &run, wait).await
+}
+
+/// `GET /rho/v1/runs/{id}?wait=secs`.
+pub(super) async fn run(
+    State(api): State<Arc<Api>>,
+    Extension(user): Extension<Arc<ApiUser>>,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, Failure> {
+    let secs = (query.iter().flat_map(|q| q.split('&')))
+        .find_map(|p| p.strip_prefix("wait="))
+        .map(|s| s.parse())
+        .transpose()
+        .map_err(|_| Failure::bad_request("wait must be a number of seconds"))?;
+    api.answer(&user, &id, wait(secs)?).await
+}
+
+/// `GET /rho/v1/sessions/{id}`: the session and its runs, newest first.
+pub(super) async fn session(
+    State(api): State<Arc<Api>>,
+    Extension(user): Extension<Arc<ApiUser>>,
+    Path(id): Path<String>,
+) -> Result<Response, Failure> {
+    let id = SessionId::new(id);
+    let session = api.own_session(&user, &id).await?;
+    let title = api.store.session(&id).await?.and_then(|s| s.title);
+    let mut tags = api.store.tags(std::slice::from_ref(&id)).await?;
+    let runs = api.store.api_runs(&id).await?;
+    let body = json!({
+        "id": id.as_str(),
+        "preset": session.preset,
+        "workdir": session.workdir,
+        "title": title,
+        "tags": tags.remove(&id).unwrap_or_default(),
+        "runs": runs.iter().map(run_json).collect::<Vec<_>>(),
+    });
+    Ok(json(StatusCode::OK, &body))
+}
+
+/// `POST /rho/v1/runs/{id}/cancel`.
+pub(super) async fn cancel(
+    State(api): State<Arc<Api>>,
+    Extension(user): Extension<Arc<ApiUser>>,
+    Path(id): Path<String>,
+) -> Result<Response, Failure> {
+    let run = api.own_run(&user, &id).await?;
+    if run.status == Status::Running {
+        api.hub.abort(run.session_id.as_str());
+        // The run's own end then finds it ended.
+        api.store
+            .finish_api_run(&id, Status::Cancelled, None, None)
+            .await?;
+    }
+    api.answer(&user, &id, None).await
+}
+
+impl Api {
+    /// The presets in the config, read on each request like the users.
+    fn presets(&self) -> Result<std::collections::BTreeMap<String, Preset>, Failure> {
+        let dir = self
+            .agent
+            .config_dir
+            .clone()
+            .unwrap_or_else(crate::config_dir);
+        Ok(super::preset::from_dir(&dir)?)
+    }
+
+    /// Session `id`, if it is one of `user`'s.
+    async fn own_session(&self, user: &ApiUser, id: &SessionId) -> Result<ApiSession, Failure> {
+        let session = self.store.api_session(id).await?;
+        (session.filter(|s| s.user == user.name)).ok_or_else(Failure::not_found)
+    }
+
+    /// Run `id`, if it is one of `user`'s.
+    async fn own_run(&self, user: &ApiUser, id: &str) -> Result<ApiRun, Failure> {
+        let run = self.store.api_run(id).await?;
+        (run.filter(|r| r.user == user.name)).ok_or_else(Failure::not_found)
+    }
+
+    /// Adds a run of `prompt` in session `id` and starts it in the
+    /// background; `409` if the session has an active run.
+    async fn launch(
+        self: &Arc<Self>,
+        user: &ApiUser,
+        id: &SessionId,
+        prompt: String,
+        output: Value,
+        features: Vec<FeatureId>,
+    ) -> Result<String, Failure> {
+        let random = getrandom::u64().map_err(|e| anyhow::anyhow!("getrandom: {e}"))?;
+        let run = format!("run_{random:016x}");
+        if !self
+            .store
+            .start_api_run(&run, id, &user.name, &output)
+            .await?
+        {
+            return Err(Failure(
+                StatusCode::CONFLICT,
+                "conflict",
+                "the session has an active run".into(),
+            ));
+        }
+        let (done, finished) = watch::channel(false);
+        self.runs
+            .active
+            .lock()
+            .unwrap()
+            .insert(run.clone(), finished);
+        let api = self.clone();
+        let (run_id, id) = (run.clone(), id.clone());
+        tokio::spawn(async move { api.execute(run_id, id, prompt, features, done).await });
+        Ok(run)
+    }
+
+    /// Opens the session if it is not, turns on `features`, runs the turn
+    /// and saves how it ended.
+    async fn execute(
+        &self,
+        run: String,
+        id: SessionId,
+        prompt: String,
+        features: Vec<FeatureId>,
+        done: watch::Sender<bool>,
+    ) {
+        let turn = async {
+            let info = self
+                .store
+                .session(&id)
+                .await?
+                .context("the session is gone")?;
+            let ctx = self.hub.open_api_session(&self.agent, &info).await?;
+            for f in &features {
+                ctx.set_feature(f, true)?;
+            }
+            anyhow::Ok(self.hub.api_turn(&self.agent, id.as_str(), prompt).await)
+        };
+        let (status, text, error) = match turn.await {
+            Ok(None) => (Status::Cancelled, None, None),
+            Ok(Some(Ok(text))) => (Status::Done, Some(text), None),
+            Ok(Some(Err(e))) | Err(e) => (Status::Failed, None, Some(format!("{e:#}"))),
+        };
+        let saved = self.store.finish_api_run(&run, status, text, error).await;
+        if let Err(e) = saved {
+            eprintln!("rho: API run {run} not saved: {e:#}");
+        }
+        self.runs.active.lock().unwrap().remove(&run);
+        let _ = done.send(true);
+    }
+
+    /// Answers with run `id` of `user`: `200` if it ended, else `202`.
+    /// With `wait`, a running run gets that long to end first.
+    async fn answer(
+        &self,
+        user: &ApiUser,
+        id: &str,
+        wait: Option<Duration>,
+    ) -> Result<Response, Failure> {
+        let mut run = self.own_run(user, id).await?;
+        let finished = self.runs.active.lock().unwrap().get(id).cloned();
+        if let (Some(wait), Some(mut finished), Status::Running) = (wait, finished, run.status) {
+            let ended = async move { finished.wait_for(|done| *done).await.map(drop) };
+            let _ = tokio::time::timeout(wait, ended).await;
+            run = self.own_run(user, id).await?;
+        }
+        let status = match run.status {
+            Status::Running => StatusCode::ACCEPTED,
+            _ => StatusCode::OK,
+        };
+        Ok(json(status, &run_json(&run)))
+    }
+}
+
+fn run_json(run: &ApiRun) -> Value {
+    let [input, output, cache_read, cache_write] = run.tokens;
+    json!({
+        "id": run.id,
+        "session_id": run.session_id.as_str(),
+        "status": run.status.as_str(),
+        "result": run.result,
+        "text": run.text,
+        "attempts": run.attempts,
+        "error": run.error,
+        "usage": {
+            "input_tokens": input,
+            "output_tokens": output,
+            "cache_read_tokens": cache_read,
+            "cache_write_tokens": cache_write,
+        },
+        "cost": run.cost,
+        "created_at": rfc3339(run.created_at),
+        "finished_at": run.finished_at.map(rfc3339),
+    })
+}
+
+fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Failure> {
+    serde_json::from_slice(body).map_err(|e| Failure::bad_request(format!("body: {e}")))
+}
+
+fn wait(secs: Option<u64>) -> Result<Option<Duration>, Failure> {
+    match secs {
+        Some(s) if s > MAX_WAIT => Err(Failure::bad_request(format!(
+            "wait is at most {MAX_WAIT} seconds"
+        ))),
+        s => Ok(s.map(Duration::from_secs)),
+    }
+}
+
+fn check_prompt(prompt: &str) -> Result<(), Failure> {
+    if prompt.trim().is_empty() {
+        return Err(Failure::bad_request("prompt is empty"));
+    }
+    Ok(())
+}
+
+/// Tags of a request follow the `/tag:add` rules; the derived ones are
+/// reserved.
+fn check_tags(tags: &[String]) -> Result<(), Failure> {
+    for tag in tags {
+        if tag == "api" || tag.starts_with("project:") || tag.starts_with("user:") {
+            return Err(Failure::bad_request(format!("tag {tag} is reserved")));
+        }
+        if !crate::engine::agent::valid_tag(tag) {
+            return Err(Failure::bad_request(format!(
+                "tag {tag}: a tag has letters, digits, `.`, `_`, `-` and `:`, \
+                 starts with a letter or digit, at most 64"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The run's output: the request's, else the preset's, else text.
+fn output(asked: Option<Value>, preset: Option<&Preset>) -> Result<Value, Failure> {
+    let text = json!({"type": "text"});
+    let output = (asked.or_else(|| preset?.output.clone())).unwrap_or_else(|| text.clone());
+    // shortcut: text only; JSON output comes with `docs/api.md` step 5.
+    if output != text {
+        return Err(Failure::bad_request(
+            "output must be {\"type\": \"text\"}; JSON output is not supported yet",
+        ));
+    }
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::StreamExt as _;
+    use futures::stream::{self, BoxStream};
+    use reqwest::Method;
+
+    use super::*;
+    use crate::engine::agent::Agent;
+    use crate::engine::extension::DynExtension;
+    use crate::features::api::preset::{Lock, Restore};
+    use crate::features::api::{router, users};
+    use crate::provider::{Event, Provider, Request, StopReason, ToolName};
+    use crate::server::acp::Hub;
+    use crate::store::Store;
+
+    /// Answers "ok", or never if the last prompt says "slow".
+    struct Gate;
+
+    impl Provider for Gate {
+        fn stream(
+            &self,
+            req: Request,
+            _: &dyn Fn(&mut Value),
+        ) -> BoxStream<'static, anyhow::Result<Event>> {
+            // After a cancel the next prompt joins the dangling one.
+            let last = req.messages.last().and_then(|m| m.content.last());
+            if format!("{last:?}").contains("slow") {
+                return stream::pending().boxed();
+            }
+            let events = [
+                Event::TextDelta("ok".into()),
+                Event::Done(StopReason::EndTurn),
+            ];
+            stream::iter(events.map(Ok)).boxed()
+        }
+    }
+
+    async fn serve(agent: &Arc<Agent>, hub: &Arc<Hub>) -> String {
+        let app: axum::Router = router(agent, hub).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/rho/v1", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        url
+    }
+
+    async fn call(method: Method, url: &str, token: &str, body: Option<Value>) -> (u16, Value) {
+        let mut req = reqwest::Client::new().request(method, url);
+        req = req.bearer_auth(format!("{}{token}", users::TOKEN_PREFIX));
+        if let Some(body) = body {
+            req = req.json(&body);
+        }
+        let res = req.send().await.unwrap();
+        (res.status().as_u16(), res.json().await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn sessions_and_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap();
+        let config = dir.join("config");
+        std::fs::create_dir_all(config.join(crate::config::DIR)).unwrap();
+        let presets = json!({"presets": {"t": {"tools": ["Read"]}}});
+        let file = config.join(crate::config::DIR).join("p.json");
+        std::fs::write(file, presets.to_string()).unwrap();
+        let db = dir.join("sessions.db");
+        let mut agent = Agent::new(Arc::new(Gate), ModelSpec::new("test", "m"));
+        let path = db.clone();
+        agent.sessions_db = Some(Arc::new(move |_| path.clone()));
+        agent.config_dir = Some(config.clone());
+        let restore: Arc<dyn DynExtension> = Arc::new(Restore { config_dir: config });
+        agent.extensions = [vec![restore], crate::builtin(), vec![Arc::new(Lock)]].concat();
+        let agent = Arc::new(agent);
+        let store = Store::open(&db).unwrap();
+        for name in ["crm", "other"] {
+            let mut user = ApiUser::new(name, dir.clone());
+            user.presets = vec!["t".into()];
+            let token = format!("{}{name}", users::TOKEN_PREFIX);
+            store.add_api_user(user, users::hash(&token)).await.unwrap();
+        }
+        let hub = Arc::new(Hub::default());
+        let url = serve(&agent, &hub).await;
+        let post = |path: &str, token: &'static str, body: Value| {
+            let url = format!("{url}{path}");
+            async move { call(Method::POST, &url, token, Some(body)).await }
+        };
+        let get = |path: &str, token: &'static str| {
+            let url = format!("{url}{path}");
+            async move { call(Method::GET, &url, token, None).await }
+        };
+
+        let start = json!({"preset": "t", "prompt": "hi", "wait": 10,
+            "title": "Ticket 1", "tags": ["ticket"]});
+        let (status, run) = post("/sessions", "crm", start).await;
+        assert_eq!(
+            (status, run["status"].as_str()),
+            (200, Some("done")),
+            "{run}"
+        );
+        assert_eq!(run["text"], "ok");
+        let sid = run["session_id"].as_str().unwrap().to_string();
+        for (body, code) in [
+            (json!({"preset": "t", "prompt": "hi", "tags": ["api"]}), 400),
+            (json!({"preset": "t", "prompt": " "}), 400),
+            (json!({"preset": "t", "prompt": "hi", "wait": 601}), 400),
+            (json!({"preset": "t", "prompt": "hi", "tools": []}), 400),
+            (json!({"preset": "x", "prompt": "hi"}), 403),
+        ] {
+            assert_eq!(
+                post("/sessions", "crm", body.clone()).await.0,
+                code,
+                "{body}"
+            );
+        }
+
+        let session = format!("/sessions/{sid}");
+        assert_eq!(get(&session, "other").await.0, 404);
+        let (status, info) = get(&session, "crm").await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            (info["title"].as_str(), info["preset"].as_str()),
+            (Some("Ticket 1"), Some("t"))
+        );
+        assert_eq!(info["tags"], json!(["ticket"]));
+        assert_eq!(info["runs"].as_array().unwrap().len(), 1);
+
+        // A slow run: a second one conflicts until it is cancelled.
+        let runs = format!("{session}/runs");
+        let (status, slow) = post(&runs, "crm", json!({"prompt": "slow"})).await;
+        assert_eq!((status, slow["status"].as_str()), (202, Some("running")));
+        assert!(
+            hub.context(&sid)
+                .unwrap()
+                .tool_available(&ToolName::new("Read"))
+        );
+        assert_eq!(post(&runs, "other", json!({"prompt": "hi"})).await.0, 404);
+        assert_eq!(post(&runs, "crm", json!({"prompt": "hi"})).await.0, 409);
+        let slow_url = format!("/runs/{}", slow["id"].as_str().unwrap());
+        assert_eq!(get(&format!("{slow_url}?wait=1"), "crm").await.0, 202);
+        assert_eq!(
+            post(&format!("{slow_url}/cancel"), "other", json!({}))
+                .await
+                .0,
+            404
+        );
+        let (status, cancelled) = post(&format!("{slow_url}/cancel"), "crm", json!({})).await;
+        assert_eq!(
+            (status, cancelled["status"].as_str()),
+            (200, Some("cancelled"))
+        );
+        let (status, next) = post(&runs, "crm", json!({"prompt": "again", "wait": 10})).await;
+        assert_eq!((status, next["text"].as_str()), (200, Some("ok")), "{next}");
+
+        // A restart: a run left running fails, the session opens again,
+        // still locked to its preset.
+        let text = json!({"type": "text"});
+        let id = SessionId::new(sid.clone());
+        assert!(
+            store
+                .start_api_run("run_cut", &id, "crm", &text)
+                .await
+                .unwrap()
+        );
+        let hub = Arc::new(Hub::default());
+        let url = serve(&agent, &hub).await;
+        let (_, cut) = call(Method::GET, &format!("{url}/runs/run_cut"), "crm", None).await;
+        assert_eq!(cut["status"], "failed");
+        assert_eq!(cut["error"], "interrupted by a restart");
+        let body = json!({"prompt": "after", "wait": 10});
+        let (status, after) = call(Method::POST, &format!("{url}{runs}"), "crm", Some(body)).await;
+        assert_eq!(
+            (status, after["text"].as_str()),
+            (200, Some("ok")),
+            "{after}"
+        );
+        let ctx = hub.context(&sid).unwrap();
+        assert!(!ctx.tool_available(&ToolName::new("Bash")), "still locked");
+    }
+}

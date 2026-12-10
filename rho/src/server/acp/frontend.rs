@@ -322,7 +322,6 @@ impl AcpFrontend {
 
     /// Marks a run of the API as active or over, and tells all viewers, as
     /// `_meta.rho.api_run`.
-    #[allow(dead_code)] // until the endpoints of `docs/api.md` step 4
     pub(super) fn set_api_run(&self, on: bool) {
         self.api_run.store(on, Ordering::Relaxed);
         self.send_update(api_run_update(on), To::All);

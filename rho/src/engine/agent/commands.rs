@@ -246,7 +246,7 @@ async fn change_tags(session: &mut Session, add: bool, args: &str) -> Result<()>
     Ok(())
 }
 
-fn valid_tag(name: &str) -> bool {
+pub(crate) fn valid_tag(name: &str) -> bool {
     name.len() <= 64
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name

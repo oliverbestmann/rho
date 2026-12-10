@@ -4,6 +4,7 @@
 //! and MCP features can read it; `Lock` then locks the session to it.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Result, bail};
@@ -44,7 +45,6 @@ pub(crate) struct Preset {
     /// Appended to the system prompt.
     pub system: Option<String>,
     /// The default output (`docs/api.md`, "Results").
-    #[allow(dead_code)] // until API step 5
     pub output: Option<Value>,
 }
 
@@ -62,7 +62,12 @@ pub(crate) fn load(config: &Value) -> Result<BTreeMap<String, Preset>> {
 
 /// The presets in `config.d`.
 pub(crate) fn from_config() -> Result<BTreeMap<String, Preset>> {
-    load(&crate::config::load(&crate::config_dir())?)
+    from_dir(&crate::config_dir())
+}
+
+/// The presets in `config.d` of the config dir `dir`.
+pub(crate) fn from_dir(dir: &Path) -> Result<BTreeMap<String, Preset>> {
+    load(&crate::config::load(dir)?)
 }
 
 /// Tools nobody can answer or approve in a session without a user.
@@ -107,6 +112,38 @@ impl Active {
     /// The session's preset, `None` if it is not a session of the API.
     pub fn of(ctx: &Context) -> Option<Arc<Preset>> {
         ctx.state::<Active>().0.get().cloned()
+    }
+}
+
+/// Gives a resumed session of the API its preset, read again from the
+/// config in `config_dir`. Runs before the hooks that read `Active`, so
+/// also a session a client opens stays locked. If the preset is gone from
+/// the config, or the store fails, the session gets an empty one: no tools.
+pub(crate) struct Restore {
+    pub config_dir: PathBuf,
+}
+
+impl Extension for Restore {
+    async fn session_start(&self, session: &mut SessionSetup) {
+        let Some(store) = session.ctx.store().filter(|_| session.resumed) else {
+            return;
+        };
+        let preset = match store.api_session(session.ctx.session_id()).await {
+            Ok(None) => return,
+            Ok(Some(s)) => from_dir(&self.config_dir)
+                .map_err(|e| eprintln!("rho: presets: {e:#}"))
+                .ok()
+                .and_then(|mut presets| presets.remove(&s.preset))
+                .unwrap_or(Preset {
+                    name: s.preset,
+                    ..Preset::default()
+                }),
+            Err(e) => {
+                eprintln!("rho: session of the API not read: {e:#}");
+                Preset::default()
+            }
+        };
+        Active::set(&session.ctx, Arc::new(preset));
     }
 }
 

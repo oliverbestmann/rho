@@ -33,16 +33,25 @@ pub(crate) struct Choice {
     pub model: Option<ModelSpec>,
 }
 
-/// Starts a session of `user` from `choice`. Deletes the user's old
-/// temporary directories first.
-pub(crate) async fn start(
+/// A session that passed the checks, ready to start.
+pub(crate) struct Prepared {
+    pub id: SessionId,
+    pub workdir: PathBuf,
+    /// `workdir` is a new temporary directory.
+    pub temp: bool,
+    preset: Arc<Preset>,
+    model: Option<ModelSpec>,
+}
+
+/// Checks `choice` for a new session of `user` and creates its
+/// directory. Deletes the user's old temporary directories first.
+pub(crate) async fn prepare(
     agent: &Agent,
     store: &Store,
     user: &ApiUser,
     presets: &BTreeMap<String, Preset>,
     choice: &Choice,
-    frontend: Arc<dyn Frontend>,
-) -> Result<Session, Failure> {
+) -> Result<Prepared, Failure> {
     let (preset, model) = check(agent, user, presets, choice)?;
     let dir = user.dir.canonicalize().map_err(|e| {
         anyhow::Error::from(e).context(format!("the user's dir {}", user.dir.display()))
@@ -58,18 +67,36 @@ pub(crate) async fn start(
     if temp {
         std::fs::create_dir_all(&workdir).map_err(anyhow::Error::from)?;
     }
-    let preset = Arc::new(preset);
-    let set = preset.clone();
-    let mut session = agent
-        .start_session_with(id, workdir, vec![], frontend, |ctx| Active::set(ctx, set))
-        .await?;
-    if let Some(m) = &model {
-        agent.set_model(&mut session, m)?;
+    Ok(Prepared {
+        id,
+        workdir,
+        temp,
+        preset: Arc::new(preset),
+        model,
+    })
+}
+
+impl Prepared {
+    /// Starts the session, locked to the preset.
+    pub(crate) async fn start(
+        self,
+        agent: &Agent,
+        frontend: Arc<dyn Frontend>,
+    ) -> anyhow::Result<Session> {
+        let set = self.preset.clone();
+        let mut session = agent
+            .start_session_with(self.id, self.workdir, vec![], frontend, |ctx| {
+                Active::set(ctx, set)
+            })
+            .await?;
+        if let Some(m) = &self.model {
+            agent.set_model(&mut session, m)?;
+        }
+        if let Some(t) = self.preset.thinking {
+            session.thinking = t;
+        }
+        Ok(session)
     }
-    if let Some(t) = preset.thinking {
-        session.thinking = t;
-    }
-    Ok(session)
 }
 
 /// The preset with the request's features added, and the model, if the
@@ -91,14 +118,7 @@ fn check(
             preset.features.push(f.clone());
         }
     }
-    for f in &preset.features {
-        if !user.features.iter().any(|u| u == f.as_str()) {
-            return Err(Failure::forbidden(format!("feature {f} is not allowed")));
-        }
-        if !agent.features.iter().any(|a| a.id == *f) {
-            return Err(Failure::bad_request(format!("there is no feature {f}")));
-        }
-    }
+    check_features(agent, user, &preset.features)?;
     let Some(model) = &choice.model else {
         return Ok((preset.clone(), preset.model));
     };
@@ -109,6 +129,23 @@ fn check(
         return Err(Failure::forbidden(format!("model {model} is not allowed")));
     }
     Ok((preset, Some(model.clone())))
+}
+
+/// `features` exist, and `user` may turn them on.
+pub(crate) fn check_features(
+    agent: &Agent,
+    user: &ApiUser,
+    features: &[FeatureId],
+) -> Result<(), Failure> {
+    for f in features {
+        if !user.features.iter().any(|u| u == f.as_str()) {
+            return Err(Failure::forbidden(format!("feature {f} is not allowed")));
+        }
+        if !agent.features.iter().any(|a| a.id == *f) {
+            return Err(Failure::bad_request(format!("there is no feature {f}")));
+        }
+    }
+    Ok(())
 }
 
 /// The session's directory in the user's canonical `dir`, and whether it
@@ -225,7 +262,10 @@ mod tests {
         user.features = vec!["git".into()];
         let start = |c: Choice| {
             let (agent, store, user, presets) = (&agent, &store, &user, &presets);
-            async move { start(agent, store, user, presets, &c, Arc::new(NoFrontend)).await }
+            async move {
+                let prepared = prepare(agent, store, user, presets, &c).await?;
+                Ok::<_, Failure>(prepared.start(agent, Arc::new(NoFrontend)).await?)
+            }
         };
         let choice = |preset: &str, workdir: Option<&str>| Choice {
             preset: preset.into(),

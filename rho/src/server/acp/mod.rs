@@ -24,6 +24,7 @@ use crate::engine::extension::{Context, ProfileId};
 use crate::provider::{self, Content, ImageSource, NoteType};
 use crate::store::{self, Store};
 
+mod api;
 mod config;
 mod cwd;
 mod dirs;
@@ -795,13 +796,13 @@ async fn turn(
     }
 }
 
-/// The turn ended normally; a stopped or failed one holds the queue.
 /// For prompts while a run of the API is active, so they cannot change
 /// its result.
 fn api_run_error() -> Error {
     Error::invalid_params().data("An API run is in progress; wait until it ends.")
 }
 
+/// The turn ended normally; a stopped or failed one holds the queue.
 fn ended_normally(result: &Option<anyhow::Result<provider::StopReason>>) -> bool {
     matches!(result, Some(Ok(provider::StopReason::EndTurn)))
 }

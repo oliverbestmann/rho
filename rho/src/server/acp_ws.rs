@@ -96,7 +96,7 @@ where
     if agent.api.enabled {
         app = app.merge(api_router(agent.clone(), token.as_deref()));
     }
-    if let Some(api) = crate::features::api::router(&agent) {
+    if let Some(api) = crate::features::api::router(&agent, &hub) {
         app = app.merge(api);
     }
     if let Some(dir) = &web {
