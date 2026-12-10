@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { rhoRunning } from '../session/session-state';
+import { rhoMeta, rhoRunning } from '../session/session-state';
 
 /** All sessions, most recently updated first. */
 export async function listSessions(agent: acp.ClientContext) {
@@ -16,6 +16,22 @@ export async function listSessions(agent: acp.ClientContext) {
 /** A turn runs in the session. */
 export function isRunning(s: acp.SessionInfo) {
   return rhoRunning(s._meta) === true;
+}
+
+/** `_meta.rho.tags`: the session's tags (ADR 0083), sorted. */
+export function tagsOf(s: acp.SessionInfo): string[] {
+  const tags = rhoMeta(s._meta)?.['tags'];
+  return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
+}
+
+/** Every tag of `sessions`, plus the `selected` ones, sorted. */
+export function allTags(sessions: acp.SessionInfo[], selected: string[]) {
+  return [...new Set([...sessions.flatMap(tagsOf), ...selected])].sort();
+}
+
+/** The sessions that have every `selected` tag. */
+export function withTags(sessions: acp.SessionInfo[], selected: string[]) {
+  return sessions.filter((s) => selected.every((t) => tagsOf(s).includes(t)));
 }
 
 /** A hue (0-359) from the working directory, so sessions of one directory share a color. */

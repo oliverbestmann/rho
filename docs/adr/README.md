@@ -90,3 +90,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0080](0080-system-bars-of-the-installed-web-app.md) | System bars of the installed web app | Accepted |
 | [0081](0081-mcp-servers-per-session-project-or-directory.md) | MCP servers per session, project or directory, over HTTP and stdio | Accepted |
 | [0082](0082-generate-images-with-a-swappable-provider.md) | Generate images with a swappable provider | Accepted |
+| [0083](0083-session-tags.md) | Session tags | Accepted |

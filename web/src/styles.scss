@@ -67,6 +67,17 @@ html {
   bottom: anchor(--composer top, 0px);
 }
 
+// The session list's tag filter is one row that scrolls sideways.
+.tag-filter .mdc-evolution-chip-set__chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  > * {
+    flex-shrink: 0;
+  }
+}
+
 body {
   background-color: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);

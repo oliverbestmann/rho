@@ -1198,6 +1198,47 @@ async fn clear_starts_an_empty_epoch() {
 }
 
 #[tokio::test]
+async fn tag_commands_change_the_stored_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let (db, cwd) = (dir.path().join("sessions.db"), dir.path().to_path_buf());
+    let agent = agent(Scripted::new(vec![]), &db);
+    let mut session = agent
+        .start_session(SessionId::new("s1"), &cwd, vec![], Arc::new(NoFrontend))
+        .await
+        .unwrap();
+    session.ctx.set_stored(rho::store::PROJECT_KEY, "rho");
+    let mut run = async |name: &str, args: &str| {
+        agent
+            .slash_command(&mut session, name, args)
+            .await
+            .unwrap()
+            .is_ok()
+    };
+    assert!(run("tag:add", "web ui area:x").await);
+    assert!(run("tag:add", "web").await, "adding twice is fine");
+    for bad in ["", "ok bad!", "-x", "project:other"] {
+        assert!(!run("tag:add", bad).await, "added {bad:?}");
+    }
+    assert!(run("tag:remove", "ui").await);
+    for bad in ["nope", "area:x nope", "project:rho"] {
+        assert!(!run("tag:remove", bad).await, "removed {bad:?}");
+    }
+    assert!(run("tags:list", "").await);
+
+    let store = session.ctx.store().unwrap().clone();
+    let saved = store.session(&SessionId::new("s1")).await.unwrap().unwrap();
+    assert_eq!(
+        rho::store::tags(&saved.extension_state),
+        ["area:x", "project:rho", "web"]
+    );
+    let replies = format!("{:?}", session.history);
+    assert!(
+        replies.contains("Tags: area:x, project:rho, web"),
+        "{replies}"
+    );
+}
+
+#[tokio::test]
 async fn fork_copies_the_session_with_a_new_title() {
     let dir = tempfile::tempdir().unwrap();
     let (db, cwd) = (dir.path().join("sessions.db"), dir.path().to_path_buf());

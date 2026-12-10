@@ -1,0 +1,39 @@
+# 83. Session tags
+
+- Status: Accepted
+- Date: 2026-12-10
+
+## Context
+
+The web session overview lists every session by time. With many sessions
+across projects and topics, finding the ones that belong together means
+scrolling or searching by title.
+
+## Decision
+
+- A session has zero or more tags. Its own tags are a sorted JSON array
+  under the `tags` key (`store::TAGS_KEY`) of `extension_state`, next to
+  the project name. No migration was needed.
+- `project:<name>` is a tag while the session belongs to a project (ADR
+  0078). It is derived from the project, never stored, so it changes with
+  `/project`. `store::tags` returns the own tags plus the project tag,
+  sorted.
+- `/tag:add <tags>`, `/tag:remove <tags>` and `/tags:list` are rho's own
+  slash commands (`rho/src/agent/commands.rs`), so only the user can tag. A
+  tag has ASCII letters, digits, `.`, `_`, `-` and `:`, starts with a letter
+  or digit, and has at most 64 characters. Both commands refuse `project:`
+  tags, and `/tag:remove` refuses a tag the session does not have. A command
+  with one bad tag changes nothing.
+- `session/list` sends the tags in `_meta.rho.tags`, beside `running`.
+- The web overview shows a row of tag chips above the list that scrolls
+  sideways. Selected chips filter the list to sessions that have all of
+  them. The selection is in the URL (`?tag=a&tag=b`), so it survives opening
+  a session and going back. Each row shows its tags after the directory.
+
+## Consequences
+
+- Tags live in the session's database, so the filter only sees sessions
+  that `session/list` returns.
+- The model cannot tag a session, and the web client cannot edit tags
+  except by sending the commands.
+- The Ctrl-K quick switch does not match tags.

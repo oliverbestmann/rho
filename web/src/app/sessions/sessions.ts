@@ -1,6 +1,7 @@
-import { Component, computed, inject, resource } from '@angular/core';
+import { Component, computed, inject, input, resource } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
+import { MatChipListboxChange, MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
 import { MatListModule } from '@angular/material/list';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -9,13 +10,14 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
 import { ago } from '../time';
-import { dir, hue, isRunning } from './list';
+import { allTags, dir, hue, isRunning, tagsOf, withTags } from './list';
 
 @Component({
   selector: 'app-sessions',
   imports: [
     RouterLink,
     MatButtonModule,
+    MatChipsModule,
     MatIconModule,
     MatListModule,
     MatProgressBarModule,
@@ -47,8 +49,21 @@ import { dir, hue, isRunning } from './list';
     @if (sessions.error(); as error) {
       <p class="message error">{{ errorText(error) }}</p>
     }
+    @if (tags().length) {
+      <mat-chip-listbox
+        class="tag-filter"
+        multiple
+        aria-label="Filter by tags"
+        (change)="filter($event)"
+      >
+        @for (t of tags(); track t) {
+          <mat-chip-option [value]="t" [selected]="selected().includes(t)">{{ t }}</mat-chip-option>
+        }
+      </mat-chip-listbox>
+    }
     <mat-nav-list>
-      @for (s of sessions.value(); track s.sessionId) {
+      @for (s of shown(); track s.sessionId) {
+        @let sTags = tagsOf(s);
         <a mat-list-item [routerLink]="['/session', s.sessionId]" [style.--hue]="hue(s.cwd)">
           @if (waiting().has(s.sessionId)) {
             <span matListItemAvatar class="avatar waiting" aria-label="Waiting for an answer">
@@ -62,14 +77,19 @@ import { dir, hue, isRunning } from './list';
             <span matListItemAvatar class="avatar"><mat-icon>chat_bubble</mat-icon></span>
           }
           <span matListItemTitle>{{ s.title || 'Untitled' }}</span>
-          <span matListItemLine [title]="s.cwd">{{ dir(s.cwd) }}</span>
+          <span matListItemLine [title]="s.cwd"
+            >{{ dir(s.cwd) }}
+            @if (sTags.length) {
+              · {{ sTags.join(', ') }}
+            }
+          </span>
           <span matListItemMeta class="time">{{ ago(s.updatedAt) }}</span>
         </a>
       } @empty {
         @if (sessions.hasValue()) {
           <div class="empty">
             <mat-icon>forum</mat-icon>
-            <p>No sessions yet.</p>
+            <p>{{ selected().length ? 'No sessions with these tags.' : 'No sessions yet.' }}</p>
           </div>
         }
       }
@@ -82,6 +102,12 @@ import { dir, hue, isRunning } from './list';
     .title {
       flex: 1;
       font: var(--mat-sys-headline-small);
+    }
+    .tag-filter {
+      display: block;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 0 16px;
     }
     mat-nav-list {
       display: flex;
@@ -142,12 +168,25 @@ export class Sessions {
   protected readonly dir = dir;
   protected readonly hue = hue;
   protected readonly isRunning = isRunning;
+  protected readonly tagsOf = tagsOf;
   protected readonly errorText = errorText;
 
   protected readonly sessions = resource({
     params: () => this.acp.agent(),
     loader: ({ params: agent }) => this.acp.listSessions(agent),
   });
+
+  /** The `tag` query parameter: the tags to filter by, kept in the URL. */
+  readonly tag = input<string | string[]>();
+
+  protected readonly selected = computed(() => [this.tag() ?? []].flat());
+  protected readonly tags = computed(() => allTags(this.sessions.value() ?? [], this.selected()));
+  protected readonly shown = computed(() => withTags(this.sessions.value() ?? [], this.selected()));
+
+  protected filter(change: MatChipListboxChange) {
+    const tag = change.value as string[];
+    this.router.navigate([], { queryParams: { tag: tag.length ? tag : null }, replaceUrl: true });
+  }
 
   /** Sessions with a question for the user. */
   protected readonly waiting = computed(() => new Set(this.acp.asks().map((a) => a.sessionId)));

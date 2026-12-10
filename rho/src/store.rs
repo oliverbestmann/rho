@@ -277,6 +277,26 @@ pub struct SessionInfo {
     pub alias_of: Option<SessionId>,
 }
 
+/// The `extension_state` key of a session's own tags (ADR 0083), a sorted
+/// array set by `/tag:add` and `/tag:remove`.
+pub const TAGS_KEY: &str = "tags";
+
+/// A session's tags from its `extension_state`: its own plus
+/// `project:<name>` while it belongs to a project, sorted.
+pub fn tags(state: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
+    let own = state.get(TAGS_KEY).and_then(|v| v.as_array());
+    let mut tags: Vec<String> = own
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.as_str().map(Into::into))
+        .collect();
+    if let Some(project) = state.get(PROJECT_KEY).and_then(|v| v.as_str()) {
+        tags.push(format!("project:{project}"));
+    }
+    tags.sort();
+    tags
+}
+
 /// The ACP frontend's transcript, see `Store::save_transcript`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SavedTranscript {

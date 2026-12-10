@@ -1829,6 +1829,7 @@ async fn cwd_commands_move_a_session_and_add_directories() {
                 send("/cwd:change ../b").await?;
                 // The move cleared it, so it can be added again.
                 send("/cwd:add ../extra").await?;
+                send("/tag:add web").await?;
                 send("more").await?;
                 let listed = cx
                     .send_request(ListSessionsRequest::new())
@@ -1847,6 +1848,8 @@ async fn cwd_commands_move_a_session_and_add_directories() {
         (&info.cwd, &info.additional_directories[..]),
         (&b, &[extra.clone()][..])
     );
+    let tags = info.meta.as_ref().map(|m| m["rho"]["tags"].clone());
+    assert_eq!(tags, Some(serde_json::json!(["web"])));
     let last = provider.requests.lock().unwrap()[1].clone();
     assert!(
         last.system.contains(&*b.to_string_lossy()),

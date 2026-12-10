@@ -654,15 +654,23 @@ async fn list_sessions(
         .filter(|s| s.alias_of.is_none())
         .map(|s| {
             let sid = SessionId::new(s.id.to_string());
-            let info = AcpSessionInfo::new(sid.clone(), s.cwd)
+            let mut rho = serde_json::Map::new();
+            // Like `AcpFrontend::set_busy`.
+            if hub.busy(&sid) {
+                rho.insert("running".into(), true.into());
+            }
+            let tags = crate::store::tags(&s.extension_state);
+            if !tags.is_empty() {
+                rho.insert("tags".into(), tags.into());
+            }
+            let info = AcpSessionInfo::new(sid, s.cwd)
                 .additional_directories(s.additional_dirs)
                 .title(s.title)
                 .updated_at(rfc3339(s.updated_at));
-            // Like `AcpFrontend::set_busy`.
-            if hub.busy(&sid) {
-                info.meta(meta(serde_json::json!({ "rho": { "running": true } })))
-            } else {
+            if rho.is_empty() {
                 info
+            } else {
+                info.meta(meta(serde_json::json!({ "rho": rho })))
             }
         })
         .collect();
