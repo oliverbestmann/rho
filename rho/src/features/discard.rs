@@ -10,11 +10,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::compact::CACHE_TTL;
+use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::provider::{Content, ImageSource, Request, ToolCallId, ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Result, bail};
-use rho::compact::CACHE_TTL;
-use rho::extension::{Context, Extension, SessionSetup, ToolOutput};
-use rho::provider::{Content, ImageSource, Request, ToolCallId, ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -165,15 +165,15 @@ impl Tool for Discard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::provider::{Message, Role};
-    use rho::store::SessionId;
+    use crate::provider::{Message, Role};
+    use crate::store::SessionId;
     use serde_json::json;
 
     fn ctx() -> Context {
         Context::new(
             SessionId::new("s"),
             std::path::Path::new("."),
-            Arc::new(rho::extension::NoFrontend),
+            Arc::new(crate::extension::NoFrontend),
             Default::default(),
         )
     }
@@ -190,7 +190,7 @@ mod tests {
 
     fn request(results: Vec<Content>) -> Request {
         Request {
-            model: rho::provider::ModelId::new("m"),
+            model: crate::provider::ModelId::new("m"),
             system: String::new(),
             messages: vec![Message {
                 role: Role::User,

@@ -6,13 +6,13 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
-use rho::extension::{
+use crate::extension::{
     Choice, ChoiceValue, Context, Extension, Field, FieldKey, FieldKind, Form, FormReply,
     SessionSetup, ToolOutput,
 };
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse};
+use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -220,7 +220,7 @@ fn form(questions: &[Question]) -> Form {
 /// The user's answer to question `i` as a line for the model: the picked
 /// options (with the preview of a single pick) and any typed text. Text alone
 /// is the answer; text next to a pick is a note on it.
-fn answer(q: &Question, i: usize, answers: &rho::extension::Answers) -> String {
+fn answer(q: &Question, i: usize, answers: &crate::extension::Answers) -> String {
     let text = answers
         .get(&text_key(i))
         .and_then(|v| v.first())
@@ -280,9 +280,9 @@ fn markdown(questions: &[Question]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::agent::AgentEvent;
-    use rho::extension::{Answers, BoxFuture, Frontend};
-    use rho::store::SessionId;
+    use crate::agent::AgentEvent;
+    use crate::extension::{Answers, BoxFuture, Frontend};
+    use crate::store::SessionId;
     use serde_json::json;
     use std::sync::Mutex;
 

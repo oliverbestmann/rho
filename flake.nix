@@ -64,7 +64,7 @@
               # Git dependencies (not on crates.io).
               outputHashes."gitleaks-rs-0.1.0" = "sha256-yfl3w3STqaTWpetVkDJnvH+46aKI4yUBbOgBfyRNlZE=";
             };
-            cargoBuildFlags = [ "-p" "rho-agent" ];
+            cargoBuildFlags = [ "-p" "rho" ];
             # Memory/History embeddings: link onnxruntime from nixpkgs; the ld wrapper adds it to the rpath.
             # aws-lc: nixpkgs' cargo setup hook sets AWS_LC_SYS_USE_SYSTEM=1.
             # oniguruma, sqlite: the -sys crates link them when pkg-config is present.

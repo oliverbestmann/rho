@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
-use rho::extension::{
+use crate::extension::{
     Context, Decision, Extension, Profile, ProfileId, SessionSetup, ToolCall, ToolOutput,
 };
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse};
+use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -33,7 +33,7 @@ impl Extension for PlanMode {
             id: PLAN,
             name: "Plan".into(),
             description: "Read-only: explore and plan, no changes".into(),
-            hidden_tools: vec![rho::tools::WRITE, rho::tools::EDIT, ENTER],
+            hidden_tools: vec![crate::tools::WRITE, crate::tools::EDIT, ENTER],
             read_only: true,
             instructions: Some(INSTRUCTIONS.into()),
         });
@@ -72,8 +72,8 @@ struct EnterInput {}
 struct EnterPlanMode;
 
 impl Tool for EnterPlanMode {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::SwitchMode
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::SwitchMode
     }
 
     fn spec(&self) -> ToolSpec {
@@ -107,8 +107,8 @@ impl Tool for PresentPlan {
         true
     }
 
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::SwitchMode
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::SwitchMode
     }
 
     fn spec(&self) -> ToolSpec {
@@ -142,10 +142,10 @@ impl Tool for PresentPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::agent::AgentEvent;
-    use rho::extension::{BoxFuture, Frontend};
-    use rho::provider::ToolCallId;
-    use rho::store::SessionId;
+    use crate::agent::AgentEvent;
+    use crate::extension::{BoxFuture, Frontend};
+    use crate::provider::ToolCallId;
+    use crate::store::SessionId;
     use serde_json::json;
     use std::sync::Mutex;
 
@@ -219,15 +219,17 @@ mod tests {
         let [write, plan] = &setup.profiles[..] else {
             panic!("two profiles");
         };
-        assert!(write.shows(&PRESENT) && write.shows(&ENTER) && write.shows(&rho::tools::EDIT));
+        assert!(write.shows(&PRESENT) && write.shows(&ENTER) && write.shows(&crate::tools::EDIT));
         assert!(plan.read_only);
         assert!(
-            !plan.shows(&rho::tools::WRITE)
-                && !plan.shows(&rho::tools::EDIT)
+            !plan.shows(&crate::tools::WRITE)
+                && !plan.shows(&crate::tools::EDIT)
                 && !plan.shows(&ENTER)
         );
         assert!(
-            plan.shows(&PRESENT) && plan.shows(&rho::tools::READ) && plan.shows(&rho::tools::BASH)
+            plan.shows(&PRESENT)
+                && plan.shows(&crate::tools::READ)
+                && plan.shows(&crate::tools::BASH)
         );
     }
 

@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::extension::{Context, Extension, NoteType, SessionSetup, ToolOutput};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Context as _, Result, bail};
-use rho::extension::{Context, Extension, NoteType, SessionSetup, ToolOutput};
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -21,7 +21,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 pub const BACKGROUND_TASK: ToolName = ToolName::from_static("BackgroundTask");
 const TAIL_LINES: usize = 10;
 
-rho::id_type! {
+crate::id_type! {
     /// A background task's id, unique within its session.
     pub TaskId
 }
@@ -82,8 +82,8 @@ struct StartInput {
 struct Start;
 
 impl Tool for Start {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Execute
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::Execute
     }
 
     fn titled(&self) -> bool {
@@ -280,9 +280,9 @@ impl Tool for Cancel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::agent::AgentEvent;
-    use rho::extension::Frontend;
-    use rho::store::SessionId;
+    use crate::agent::AgentEvent;
+    use crate::extension::Frontend;
+    use crate::store::SessionId;
     use serde_json::json;
 
     /// Records notices.

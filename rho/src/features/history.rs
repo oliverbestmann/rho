@@ -18,20 +18,20 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
-use rho::extension::{
+use crate::extension::{
     CommandName, Context, Extension, NoteType, RunEnd, SessionSetup, SlashCommand, ToolOutput,
 };
-use rho::provider::{Content, Message, Role, ToolName, ToolSpec};
-use rho::store::{SessionId, SessionInfo, Store, StoredMessage};
-use rho::tools::{Tool, input_schema, parse, truncate};
+use crate::provider::{Content, Message, Role, ToolName, ToolSpec};
+use crate::store::{SessionId, SessionInfo, Store, StoredMessage};
+use crate::tools::{Tool, input_schema, parse, truncate};
+use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::index;
+use crate::features::index;
 
 pub const MARKER: &str = ".rho-project-root";
 /// `/history <query>`: the user searches; the results are not shown to the model.
@@ -131,7 +131,7 @@ impl Scope {
     fn of(ctx: &Context) -> Scope {
         Scope {
             root: project_root(ctx.cwd()),
-            project: ctx.stored(rho::store::PROJECT_KEY),
+            project: ctx.stored(crate::store::PROJECT_KEY),
         }
     }
 
@@ -139,7 +139,7 @@ impl Scope {
         s.cwd.starts_with(&self.root)
             || self.project.is_some()
                 && s.extension_state
-                    .get(rho::store::PROJECT_KEY)
+                    .get(crate::store::PROJECT_KEY)
                     .and_then(Value::as_str)
                     == self.project.as_deref()
     }
@@ -263,8 +263,8 @@ struct HistoryTool {
 }
 
 impl Tool for HistoryTool {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Search
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::Search
     }
 
     fn titled(&self) -> bool {
@@ -280,7 +280,7 @@ impl Tool for HistoryTool {
                  Search matches by meaning and by keywords; overlapping hits are merged. `summarizeOver` gets a short answer with citations instead of many results. `read` shows the {READ} messages from a result's session and message number on. \
                  Output is cut at {kb}KB.",
                 root = self.root.display(),
-                kb = rho::tools::MAX_OUTPUT / 1024
+                kb = crate::tools::MAX_OUTPUT / 1024
             ),
             input_schema: input_schema::<Input>(),
         }
@@ -643,7 +643,7 @@ impl Inner {
     }
 }
 
-rho::id_type! {
+crate::id_type! {
     /// SHA-256 of a chunk's embedded text; chunks with the same hash reuse the embedding.
     ChunkHash
 }
@@ -875,11 +875,11 @@ fn overlap_start(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::Agent;
+    use crate::extension::NoFrontend;
+    use crate::provider::{Event, Provider, Request as ModelRequest, StopReason};
+    use crate::provider::{ModelSpec, ProviderName};
     use futures::stream::{self, BoxStream, StreamExt};
-    use rho::agent::Agent;
-    use rho::extension::NoFrontend;
-    use rho::provider::{Event, Provider, Request as ModelRequest, StopReason};
-    use rho::provider::{ModelSpec, ProviderName};
     use serde_json::json;
 
     #[test]
@@ -1037,7 +1037,7 @@ mod tests {
                 .await
                 .unwrap();
             if id == "out" {
-                s.ctx.set_stored(rho::store::PROJECT_KEY, "rho");
+                s.ctx.set_stored(crate::store::PROJECT_KEY, "rho");
             }
             agent
                 .run(&mut s, vec![Content::text(prompt)])
@@ -1098,7 +1098,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().starts_with("no session out in"), "{err}");
         // Unless it is in the same project.
-        session.ctx.set_stored(rho::store::PROJECT_KEY, "rho");
+        session.ctx.set_stored(crate::store::PROJECT_KEY, "rho");
         let out = run(json!({"action": "read", "session": "out", "seq": 0}))
             .await
             .unwrap();
@@ -1108,7 +1108,9 @@ mod tests {
             .unwrap();
         assert!(out.contains("/foo/bar and project rho."), "{out}");
         assert!(out.contains("session out"), "{out}");
-        session.ctx.set_stored(rho::store::PROJECT_KEY, Value::Null);
+        session
+            .ctx
+            .set_stored(crate::store::PROJECT_KEY, Value::Null);
 
         // Without a marker, the root is the cwd.
         let above = agent
@@ -1180,6 +1182,6 @@ mod tests {
             .unwrap()
             .output;
         assert!(!out.contains("zebra"), "{out}");
-        assert!(out.contains(rho::store::MASK), "{out}");
+        assert!(out.contains(crate::store::MASK), "{out}");
     }
 }

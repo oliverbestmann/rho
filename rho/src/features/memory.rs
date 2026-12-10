@@ -7,17 +7,17 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
-use rho::extension::{Context, Extension, SessionSetup, ToolOutput};
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse, truncate};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::index::{blob, embed, open, purge};
+use crate::features::index::{blob, embed, open, purge};
 
 /// Stores refuse content this similar to an existing memory, unless a
 /// conversation id is given.
@@ -58,7 +58,7 @@ struct Inner {
 impl Default for Memory {
     fn default() -> Self {
         Memory::new(
-            rho::config_dir().join("memory.db"),
+            crate::config_dir().join("memory.db"),
             Box::new(|text| Ok(embed(&[text.to_string()])?.remove(0))),
         )
     }
@@ -143,17 +143,17 @@ struct Input {
     description: Option<String>,
 }
 
-rho::id_type! {
+crate::id_type! {
     /// A memory's id: the SHA-256 of its content, in hex.
     MemoryHash
 }
 
-rho::id_type! {
+crate::id_type! {
     /// Groups memories from one conversation (`store`).
     ConversationId
 }
 
-rho::id_type! {
+crate::id_type! {
     /// The agent a memory came from, kept as an `agent:<id>` tag.
     AgentId
 }
@@ -173,7 +173,7 @@ impl Tool for MemoryTool {
                  Search is semantic (embeddings): it matches by meaning, so the query need not share words with the memory. Output is cut at {}KB.\n\
                  Use memory search at the start of a task for relevant decisions, conventions, errors, and unfinished work.\n\
                  Use memory store after substantial work to preserve reusable decisions and learnings, never secrets or transient progress.",
-                rho::tools::MAX_OUTPUT / 1024
+                crate::tools::MAX_OUTPUT / 1024
             ),
             input_schema: input_schema::<Input>(),
         }
@@ -476,8 +476,8 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::extension::NoFrontend;
-    use rho::store::SessionId;
+    use crate::extension::NoFrontend;
+    use crate::store::SessionId;
     use serde_json::json;
 
     /// Letter counts: texts sharing letters are similar.

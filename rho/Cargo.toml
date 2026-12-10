@@ -3,6 +3,10 @@ name = "rho"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "rho"
+path = "src/main.rs"
+
 [dependencies]
 agent-client-protocol = { version = "5.6", features = ["stdio", "unstable_end_turn_token_usage"] }
 anyhow = "1.0.104"
@@ -26,9 +30,21 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower-http = { version = "0.7", features = ["fs"] }
 
+htmd = "0.6.1"
+sqlite-vec = "0.1.9"
+fastembed = { version = "7.8.0", default-features = false, features = ["onnx", "hf-hub-rustls-tls", "onig"] }
+serde_norway = "0.9.42"
+# Not on crates.io.
+gitleaks-rs = { git = "https://github.com/TeamCadenceAI/gitleaks-rs", rev = "b05165c8de20c97f6b2d62e748f772c6e3bfac4e" }
+mimalloc = "0.1.52"
+rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "transport-async-rw"] }
+shlex = "2.0.1"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 nono = { version = "0.82", default-features = false }
 
 [dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 tempfile = "3.27.0"
 tokio-tungstenite = "0.30"
+tungstenite = "0.30"

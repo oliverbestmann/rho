@@ -5,10 +5,10 @@
 use std::process::Stdio;
 use std::sync::Arc;
 
+use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
-use rho::extension::{Context, Extension, SessionSetup, ToolOutput};
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, input_schema, parse, truncate};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -78,8 +78,8 @@ struct GlobInput {
 struct Grep;
 
 impl Tool for Grep {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Search
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::Search
     }
 
     fn titled(&self) -> bool {
@@ -109,8 +109,8 @@ impl Tool for Grep {
 struct Glob;
 
 impl Tool for Glob {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Search
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::Search
     }
 
     fn titled(&self) -> bool {
@@ -217,8 +217,8 @@ fn limit(stdout: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::extension::NoFrontend;
-    use rho::store::SessionId;
+    use crate::extension::NoFrontend;
+    use crate::store::SessionId;
     use serde_json::json;
 
     fn args_of(input: Value) -> Vec<String> {

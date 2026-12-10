@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use rho::extension::{
+use crate::extension::{
     Choice, ChoiceValue, Context, Extension, Field, FieldKey, FieldKind, Form, FormReply,
     PromptSetup,
 };
@@ -26,7 +26,7 @@ struct Section(OnceLock<String>);
 impl Default for ProjectContext {
     fn default() -> Self {
         Self {
-            prefs: rho::config_dir().join("project_context.json"),
+            prefs: crate::config_dir().join("project_context.json"),
         }
     }
 }
@@ -51,7 +51,7 @@ impl ProjectContext {
         dirs.reverse();
         let found: Vec<_> = dirs
             .into_iter()
-            .filter_map(|d| Some((d.display().to_string(), rho::prompt::context_file(d)?)))
+            .filter_map(|d| Some((d.display().to_string(), crate::prompt::context_file(d)?)))
             .collect();
         let prefs = self.load();
         let unknown: Vec<_> = found
@@ -143,7 +143,7 @@ impl Extension for ProjectContext {
                 } else {
                     format!(
                         "\n\n<project_context>\n{}\n</project_context>",
-                        rho::prompt::context_text(&files)
+                        crate::prompt::context_text(&files)
                     )
                 };
                 state.0.get_or_init(|| section)
@@ -158,8 +158,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use rho::extension::NoFrontend;
-    use rho::store::SessionId;
+    use crate::extension::NoFrontend;
+    use crate::store::SessionId;
 
     #[tokio::test]
     async fn reads_only_approved_directories() {

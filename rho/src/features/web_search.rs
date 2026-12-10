@@ -9,10 +9,10 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
+use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::provider::{ToolName, ToolSpec};
+use crate::tools::{Tool, ToolKind, input_schema, parse};
 use anyhow::{Result, bail};
-use rho::extension::{Context, Extension, SessionSetup, ToolOutput};
-use rho::provider::{ToolName, ToolSpec};
-use rho::tools::{Tool, ToolKind, input_schema, parse};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -142,8 +142,8 @@ fn text(html: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::extension::NoFrontend;
-    use rho::store::SessionId;
+    use crate::extension::NoFrontend;
+    use crate::store::SessionId;
     use serde_json::json;
 
     const PAGE: &str = r#"

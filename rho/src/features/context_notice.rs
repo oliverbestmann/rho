@@ -2,7 +2,7 @@
 //! quarter of the window. Once per crossing, so a resumed session that is
 //! already above it stays quiet.
 
-use rho::extension::{Context, Extension, NoteType, RunEnd, SessionInfo};
+use crate::extension::{Context, Extension, NoteType, RunEnd, SessionInfo};
 
 const PERCENT: u64 = 25;
 
@@ -33,7 +33,7 @@ fn below(info: &SessionInfo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::provider::Usage;
+    use crate::provider::Usage;
 
     #[test]
     fn below_a_quarter() {

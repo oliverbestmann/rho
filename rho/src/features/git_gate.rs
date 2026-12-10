@@ -4,12 +4,12 @@
 //! titled with the call's `description`, else the command. One approval,
 //! or `/git:allow`, allows all git mutations for the rest of the session.
 
-use rho::extension::{
+use crate::extension::{
     CommandName, Context, Decision, Extension, SessionSetup, SlashCommand, ToolCall,
 };
-use rho::provider::ToolName;
+use crate::provider::ToolName;
 
-use crate::background_task::BACKGROUND_TASK;
+use crate::features::background_task::BACKGROUND_TASK;
 
 pub struct GitGate;
 
@@ -19,7 +19,7 @@ const ALLOW: CommandName = CommandName::from_static("git:allow");
 const ALLOWED: &str = "git-gate.allowed";
 
 /// Tools whose `command` input runs in a shell.
-pub(crate) const SHELL_TOOLS: [ToolName; 2] = [rho::tools::BASH, BACKGROUND_TASK];
+pub(crate) const SHELL_TOOLS: [ToolName; 2] = [crate::tools::BASH, BACKGROUND_TASK];
 const MUTATIONS: [&str; 3] = ["commit", "push", "tag"];
 /// Options of `git` itself that take the next word as value (lowercased).
 const VALUE_OPTIONS: [&str; 5] = [
@@ -110,12 +110,12 @@ impl Extension for GitGate {
 
 #[cfg(test)]
 mod tests {
-    use rho::provider::ToolCallId;
+    use crate::provider::ToolCallId;
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use rho::extension::{BoxFuture, Frontend, NoFrontend};
-    use rho::store::SessionId;
+    use crate::extension::{BoxFuture, Frontend, NoFrontend};
+    use crate::store::SessionId;
     use serde_json::json;
 
     #[test]
@@ -152,7 +152,7 @@ mod tests {
     struct Approve(Mutex<Vec<String>>);
 
     impl Frontend for Approve {
-        fn event(&self, _: rho::agent::AgentEvent<'_>) {}
+        fn event(&self, _: crate::agent::AgentEvent<'_>) {}
 
         fn confirm<'a>(
             &'a self,

@@ -11,13 +11,13 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context as _, Result, bail};
-use rho::extension::{
+use crate::extension::{
     CommandName, Context, Extension, NoteType, SessionSetup, SlashCommand, ToolOutput,
 };
-use rho::provider::{Content, Request, ToolName, ToolSpec};
-use rho::sandbox::Access;
-use rho::tools::{REQUEST_ACCESS, Tool, input_schema, parse, truncate};
+use crate::provider::{Content, Request, ToolName, ToolSpec};
+use crate::sandbox::Access;
+use crate::tools::{REQUEST_ACCESS, Tool, input_schema, parse, truncate};
+use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -77,7 +77,7 @@ impl Skills {
     pub fn from_config() -> Self {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
         Self::load(&[
-            rho::config_dir().join("skills"),
+            crate::config_dir().join("skills"),
             home.join(".agents/skills"),
         ])
     }
@@ -295,8 +295,8 @@ struct ReadSkill {
 }
 
 impl Tool for ReadSkill {
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Read
+    fn kind(&self) -> crate::tools::ToolKind {
+        crate::tools::ToolKind::Read
     }
 
     fn spec(&self) -> ToolSpec {
@@ -348,9 +348,9 @@ impl Tool for ReadSkill {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::extension::{NoFrontend, Profile};
-    use rho::provider::{Message, Role, Thinking};
-    use rho::store::SessionId;
+    use crate::extension::{NoFrontend, Profile};
+    use crate::provider::{Message, Role, Thinking};
+    use crate::store::SessionId;
     use serde_json::json;
 
     fn write(path: &Path, text: &str) {
@@ -484,7 +484,7 @@ mod tests {
 
         // The model saw it: the next invocation leaves it out.
         let mut request = Request {
-            model: rho::provider::ModelId::new("m"),
+            model: crate::provider::ModelId::new("m"),
             system: String::new(),
             messages: vec![Message {
                 role: Role::User,

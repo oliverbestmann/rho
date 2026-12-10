@@ -1,0 +1,35 @@
+# Progress: restructure and API
+
+Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one or more small commits. Assumptions made along the way are listed at the end.
+
+## Restructure
+
+- [x] 1. Merge `agent` into `rho`: features in `rho/src/features/`, `features::extensions()` holds the hook order, `main.rs` only sets the allocator and calls `rho::run`
+- [ ] 2. Group the modules (`engine/`, `server/`, `features/`)
+- [ ] 3. Narrow visibility, delete dead code
+- [ ] 4. Extract `crates/provider`
+- [ ] 5. Tags in `session_tags`
+- [ ] 6. Project as `sessions.project`
+- [ ] Docs: ADR "One application crate", ADR amendments, README
+
+## API
+
+- [ ] 1. `api_users` table, `rho user` CLI, token check for `/rho/v1`
+- [ ] 2. Presets and session setup from a preset
+- [ ] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
+- [ ] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
+- [ ] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections
+- [ ] 6. Limits: `max_runs`, `run_timeout`, `max_cost`
+- [ ] 7. Derived tags `api` and `user:<name>`, `tagKind` chips
+- [ ] 8. ADR and README section
+
+## Measurements
+
+Incremental `cargo test --workspace --no-run` before the merge (2026-12-10): 17 s after touching `rho/src/lib.rs`, 10 s after touching `agent/src/project.rs`.
+
+After the merge: 33 s after touching `rho/src/lib.rs`, 23 s after touching a feature. A full `cargo test --workspace` takes 53 s. The extra time is compiling one larger crate, not linking ONNX Runtime, so an `embeddings` cargo feature would not help. Extracting the providers (step 4) takes some code out of the rebuild.
+
+## Assumptions
+
+- The feature modules are `pub(crate)`; only `features::extensions()` is public, for `main.rs`.
+- `id_type!` allows unused constructors, because id types inside the crate no longer count as public API.

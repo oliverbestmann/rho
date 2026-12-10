@@ -61,12 +61,10 @@ The reasons behind these are in [docs/adr](docs/adr/README.md).
 
 Cargo workspace:
 
-- `rho/` - the library: agent loop, providers, tools, ACP, CLI (`rho::run(rho::Options)`). Its only extensions are the built-in tools (`rho::builtin()`), `GrantCommands` and `FeatureCommands`.
-- `agent/` - the `rho` binary: its extensions (`GitGate`,
+- `rho/` - the `rho` crate: library (agent loop, providers, tools, ACP, CLI) and the `rho` binary (`src/main.rs`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
   `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
   `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `PlanMode`, `Projects`, `Ponytail`,
-  `Skills`, `ProjectContext`, `Secrets`) and a `main` that calls
-  `rho::run` with its `rho::Options`.
+  `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order.
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
 
 - `rho/src/provider.rs` - `Provider` trait (streamed `Event`s) and a `provider/model` registry
@@ -386,8 +384,8 @@ tool.
 
 ## Extensions
 
-Implement `rho::extension::Extension` (all hooks optional) in a binary crate
-and pass it to `rho::run`, like `agent/src/main.rs`. `rho::Options` also
+Implement `rho::extension::Extension` (all hooks optional) in a module of
+`rho/src/features/` and add it to `features::extensions()`. `rho::Options` also
 sets providers, the default model and the compaction model; its
 `Default` is anthropic and github-copilot + `rho::builtin()`, the built-in
 tools, each its own extension. Tools come only from extensions
@@ -499,7 +497,7 @@ Ports of the other pi extensions:
 - `GitGate` asks the user before `Bash` or `BackgroundTask` runs `git commit`,
   `git push` or `git tag`, titled with the call's `description` (else the
   command); without a UI (CLI) they are blocked.
-- `Secrets` masks secrets with the gitleaks rules (`agent/src/gitleaks.toml`,
+- `Secrets` masks secrets with the gitleaks rules (`rho/src/features/gitleaks.toml`,
   copied from gitleaks' `config/gitleaks.toml`) as `REDACTED`: prompts, the
   system prompt and tool output, then every request body again
   (`before_send`, with a notice on a hit). Write/Edit calls that would put
@@ -558,7 +556,7 @@ Ports of the other pi extensions:
   skill to the model (ADR 0036).
 
 `Ponytail` adds the [ponytail](https://github.com/DietrichGebert/ponytail)
-skill ("full" level, vendored in `agent/src/ponytail.md`) to the system prompt.
+skill ("full" level, vendored in `rho/src/features/ponytail.md`) to the system prompt.
 
 pi's `exit` extension is not ported: rho has no interactive TUI.
 

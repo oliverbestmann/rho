@@ -6,18 +6,18 @@
 
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Context as _, Result, bail};
-use rho::extension::{
+use crate::extension::{
     CommandName, Context, Extension, PromptSetup, SessionSetup, SlashCommand, ToolCall, ToolOutput,
 };
-use rho::provider::{Content, NoteType, ToolName, ToolSpec};
-use rho::store::{LogEntry, LogKind, PROJECT_KEY, Project, Store};
-use rho::tools::{Tool, input_schema, parse, share_file::PRESENT_DIFF};
+use crate::provider::{Content, NoteType, ToolName, ToolSpec};
+use crate::store::{LogEntry, LogKind, PROJECT_KEY, Project, Store};
+use crate::tools::{Tool, input_schema, parse, share_file::PRESENT_DIFF};
+use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::git_gate::{SHELL_TOOLS, runs_git};
+use crate::features::git_gate::{SHELL_TOOLS, runs_git};
 
 const NAME: ToolName = ToolName::from_static("Project");
 const JOIN: CommandName = CommandName::from_static("project");
@@ -147,7 +147,7 @@ impl Extension for Projects {
             return;
         }
         let finished = call.name == PRESENT_DIFF
-            || call.name == crate::plan_mode::PRESENT
+            || call.name == crate::features::plan_mode::PRESENT
             || (SHELL_TOOLS.contains(&call.name)
                 && runs_git(
                     call.input["command"].as_str().unwrap_or_default(),
@@ -161,7 +161,7 @@ impl Extension for Projects {
     async fn redact(&self, ctx: &Context, phrase: &str) -> Option<String> {
         let store = ctx.store()?;
         Some(
-            match store.redact_projects(phrase, rho::store::MASK).await {
+            match store.redact_projects(phrase, crate::store::MASK).await {
                 Ok(n) => format!("Projects: {n} texts and log entries changed"),
                 Err(e) => format!("Projects: failed: {e:#}"),
             },
@@ -455,11 +455,11 @@ fn replace(text: &str, old: &str, new: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::{Agent, Session};
+    use crate::extension::NoFrontend;
+    use crate::provider::{Event, ModelSpec, Provider, Request, Role, StopReason};
+    use crate::store::SessionId;
     use futures::stream::{self, BoxStream, StreamExt};
-    use rho::agent::{Agent, Session};
-    use rho::extension::NoFrontend;
-    use rho::provider::{Event, ModelSpec, Provider, Request, Role, StopReason};
-    use rho::store::SessionId;
     use serde_json::json;
 
     struct Echo;
@@ -633,8 +633,8 @@ mod tests {
 
         let mut out = ToolOutput::from("done");
         let commit = ToolCall {
-            id: rho::provider::ToolCallId::new("c"),
-            name: rho::tools::BASH,
+            id: crate::provider::ToolCallId::new("c"),
+            name: crate::tools::BASH,
             input: json!({"command": "git commit -m x"}),
         };
         Projects.tool_result(&s.ctx, &commit, &mut out).await;

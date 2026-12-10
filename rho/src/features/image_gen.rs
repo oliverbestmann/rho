@@ -8,11 +8,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::extension::{BoxFuture, Context, Extension, SessionSetup, ToolOutput};
+use crate::provider::{ImageSource, NoteType, ToolName, ToolSpec};
+use crate::tools::{Tool, ToolKind, input_schema, load_image, parse};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine;
-use rho::extension::{BoxFuture, Context, Extension, SessionSetup, ToolOutput};
-use rho::provider::{ImageSource, NoteType, ToolName, ToolSpec};
-use rho::tools::{Tool, ToolKind, input_schema, load_image, parse};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,8 +145,8 @@ pub struct ImageGen {
 
 impl ImageGen {
     pub fn from_config() -> Self {
-        let config = rho::config::load(&rho::config_dir())
-            .and_then(|c| rho::config::section::<Option<Config>>(&c, KEY));
+        let config = crate::config::load(&crate::config_dir())
+            .and_then(|c| crate::config::section::<Option<Config>>(&c, KEY));
         let provider = config.and_then(|c| {
             Ok(match c {
                 None => None,
@@ -295,7 +295,7 @@ enum Auth {
         key: String,
     },
     /// Billed in AI credits.
-    Copilot(rho::copilot::Copilot),
+    Copilot(crate::copilot::Copilot),
 }
 
 impl OpenAi {
@@ -311,14 +311,14 @@ impl OpenAi {
     }
 
     fn copilot(c: CopilotConfig) -> Result<Self> {
-        use rho::auth::AuthStore;
+        use crate::auth::AuthStore;
         let http = http()?;
-        let store = AuthStore::new(AuthStore::default_path(), http.clone(), rho::copilot::KEY);
+        let store = AuthStore::new(AuthStore::default_path(), http.clone(), crate::copilot::KEY);
         if store.load()?.is_none() {
             bail!("{KEY}: not signed in to GitHub Copilot; run `rho login github-copilot`");
         }
         Ok(Self {
-            auth: Auth::Copilot(rho::copilot::Copilot::new(http.clone(), Arc::new(store))),
+            auth: Auth::Copilot(crate::copilot::Copilot::new(http.clone(), Arc::new(store))),
             http,
             model: c.model,
         })
@@ -454,9 +454,9 @@ impl ImageProvider for OpenAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rho::extension::NoFrontend;
-    use rho::profile::Profile;
-    use rho::store::SessionId;
+    use crate::extension::NoFrontend;
+    use crate::profile::Profile;
+    use crate::store::SessionId;
     use serde_json::json;
     use std::sync::Mutex;
 
@@ -502,7 +502,7 @@ mod tests {
         assert!(serde_json::from_value::<Config>(key).is_err());
         let other = json!({"provider": "gemini"});
         assert!(serde_json::from_value::<Config>(other).is_err());
-        let none: Option<Config> = rho::config::section(&json!({}), KEY).unwrap();
+        let none: Option<Config> = crate::config::section(&json!({}), KEY).unwrap();
         assert_eq!(none, None);
     }
 

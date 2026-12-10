@@ -33,16 +33,16 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
-use reqwest::header::{HeaderName, HeaderValue};
-use rho::extension::{
+use crate::extension::{
     ClientMcpServers, CommandName, Context, Extension, NoteType, PromptSetup, SessionSetup,
     SlashCommand, ToolOutput,
 };
-use rho::provider::{ImageSource, ToolName, ToolSpec};
-use rho::sandbox::{Access, Paths};
-use rho::store::{McpScope, PROJECT_KEY};
-use rho::tools::{DynTool, Tool, truncate};
+use crate::provider::{ImageSource, ToolName, ToolSpec};
+use crate::sandbox::{Access, Paths};
+use crate::store::{McpScope, PROJECT_KEY};
+use crate::tools::{DynTool, Tool, truncate};
+use anyhow::{Context as _, Result, anyhow, bail};
+use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation};
 use rmcp::service::RunningService;
 use rmcp::transport::StreamableHttpClientTransport;
@@ -145,7 +145,7 @@ impl Transport {
                 Ok(Self::Http { url, headers })
             }
             "stdio" => {
-                let (read, read_write) = rho::sandbox::split(c.paths)?;
+                let (read, read_write) = crate::sandbox::split(c.paths)?;
                 Ok(Self::Stdio {
                     command: expand(&c.command.context("no url or command")?)?,
                     args: c.args.iter().map(|a| expand(a)).collect::<Result<_>>()?,
@@ -185,12 +185,12 @@ struct Server {
 
 impl Mcp {
     pub fn from_config() -> Self {
-        Self::load(&rho::config_dir())
+        Self::load(&crate::config_dir())
     }
 
     fn load(dir: &Path) -> Self {
-        let config = rho::config::load(dir)
-            .and_then(|c| rho::config::section::<BTreeMap<String, Value>>(&c, KEY))
+        let config = crate::config::load(dir)
+            .and_then(|c| crate::config::section::<BTreeMap<String, Value>>(&c, KEY))
             .map_err(|e| format!("{e:#}"));
         Self {
             config,
@@ -860,13 +860,13 @@ fn to_output(result: &Value) -> ToolOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::{Agent, Session};
+    use crate::extension::NoFrontend;
+    use crate::provider::{Content, Event, ModelSpec, Provider, Request, StopReason};
+    use crate::store::SessionId;
     use axum::http::{HeaderMap as Headers, StatusCode, header};
     use axum::response::{IntoResponse, Response};
     use futures::stream::{self, BoxStream, StreamExt};
-    use rho::agent::{Agent, Session};
-    use rho::extension::NoFrontend;
-    use rho::provider::{Content, Event, ModelSpec, Provider, Request, StopReason};
-    use rho::store::SessionId;
 
     #[test]
     fn expands_env_vars() {
@@ -1032,7 +1032,7 @@ mod tests {
             "sse": {"type": "http", "url": format!("{base}/sse")},
             "old": {"type": "sse", "url": format!("{base}/old")},
         }});
-        let d = dir.path().join(rho::config::DIR);
+        let d = dir.path().join(crate::config::DIR);
         std::fs::create_dir(&d).unwrap();
         std::fs::write(d.join("mcp.json"), config.to_string()).unwrap();
         let mcp = Mcp::load(dir.path());

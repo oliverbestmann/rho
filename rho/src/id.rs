@@ -22,6 +22,8 @@ macro_rules! id_type {
         #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
         $vis struct $name(::std::borrow::Cow<'static, str>);
 
+        // Not every id type uses every constructor.
+        #[allow(dead_code)]
         impl $name {
             pub fn new(id: impl Into<String>) -> Self {
                 Self(::std::borrow::Cow::Owned(id.into()))

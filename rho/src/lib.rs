@@ -10,6 +10,7 @@ pub mod config;
 pub mod copilot;
 pub mod extension;
 pub mod feature;
+pub mod features;
 pub mod form;
 pub mod id;
 pub mod models;

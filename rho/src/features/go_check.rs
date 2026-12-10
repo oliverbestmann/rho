@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use rho::extension::{
+use crate::extension::{
     CommandName, Context, Extension, NoteType, PromptSetup, SessionSetup, Settle, SlashCommand,
 };
 
@@ -92,7 +92,7 @@ impl Extension for GoCheck {
 
     async fn before_settle(&self, ctx: &Context, settle: &Settle<'_>) -> Option<String> {
         // Skip pure Q&A runs: only check after tools that may have changed files.
-        let changed = settle.tools_called.iter().any(|t| *t != rho::tools::READ);
+        let changed = settle.tools_called.iter().any(|t| *t != crate::tools::READ);
         if !changed
             || ctx.stored::<bool>(OFF).unwrap_or(false)
             || ctx.profile().read_only
@@ -173,13 +173,13 @@ impl Extension for GoCheck {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rho::provider::ToolName;
+    use crate::provider::ToolName;
     use std::sync::Arc;
 
     use super::*;
-    use rho::extension::{NoFrontend, Profile};
-    use rho::provider::StopReason;
-    use rho::store::SessionId;
+    use crate::extension::{NoFrontend, Profile};
+    use crate::provider::StopReason;
+    use crate::store::SessionId;
 
     /// Sandboxed with the base policy (system dirs and `dir`).
     fn sandboxed(dir: &std::path::Path) -> Context {

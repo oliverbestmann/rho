@@ -5,7 +5,7 @@
 //! (MIT), without its front matter, the level switching (rho has no
 //! `/ponytail` command) and the levels table. Update it by hand.
 
-use rho::extension::{Extension, SessionSetup};
+use crate::extension::{Extension, SessionSetup};
 
 const SKILL: &str = include_str!("ponytail.md");
 
@@ -22,8 +22,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use rho::extension::{Context, NoFrontend, Profile};
-    use rho::store::SessionId;
+    use crate::extension::{Context, NoFrontend, Profile};
+    use crate::store::SessionId;
 
     #[tokio::test]
     async fn appends_the_skill_to_the_system_prompt() {
