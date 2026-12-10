@@ -1,0 +1,159 @@
+//! Presets (`docs/api.md`): what a session of the API may do, from
+//! `presets` in the config. A session started from a preset gets it in its
+//! `Context::state` before the `session_start` hooks run, so the skills
+//! and MCP features can read it; `Lock` then locks the session to it.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+use anyhow::{Result, bail};
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::engine::extension::{Context, Extension, SessionSetup};
+use crate::engine::feature::FeatureId;
+use crate::engine::profile::{Profile, ProfileId};
+use crate::provider::{ModelSpec, Thinking, ToolName};
+
+pub(crate) const KEY: &str = "presets";
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Preset {
+    /// The key in `presets`.
+    #[serde(skip)]
+    pub name: String,
+    /// For the reader of the config.
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub description: String,
+    pub model: Option<ModelSpec>,
+    pub thinking: Option<Thinking>,
+    /// The tools the model may call; a trailing `*` matches a prefix.
+    #[serde(default)]
+    pub tools: Vec<ToolName>,
+    /// The skills listed to the model.
+    #[serde(default)]
+    pub skills: Vec<String>,
+    /// MCP servers, in the format of the `mcps` config.
+    #[serde(default)]
+    pub mcps: BTreeMap<String, Value>,
+    /// Features on at the start.
+    #[serde(default)]
+    pub features: Vec<FeatureId>,
+    /// Appended to the system prompt.
+    pub system: Option<String>,
+    /// The default output (`docs/api.md`, "Results").
+    #[allow(dead_code)] // until API step 5
+    pub output: Option<Value>,
+}
+
+/// The presets in the merged `config`, by name.
+pub(crate) fn load(config: &Value) -> Result<BTreeMap<String, Preset>> {
+    let mut presets: BTreeMap<String, Preset> = crate::config::section(config, KEY)?;
+    for (name, preset) in &mut presets {
+        if name.is_empty() {
+            bail!("{}: {KEY}: a preset needs a name", crate::config::DIR);
+        }
+        preset.name = name.clone();
+    }
+    Ok(presets)
+}
+
+/// The presets in `config.d`.
+pub(crate) fn from_config() -> Result<BTreeMap<String, Preset>> {
+    load(&crate::config::load(&crate::config_dir())?)
+}
+
+/// Tools nobody can answer or approve in a session without a user.
+const NEVER: [ToolName; 5] = [
+    crate::features::ask_user::NAME,
+    crate::engine::tools::REQUEST_ACCESS,
+    crate::engine::feature::REQUEST_FEATURE,
+    crate::features::plan_mode::ENTER,
+    crate::features::plan_mode::PRESENT,
+];
+
+const PROFILE: ProfileId = ProfileId::from_static("api");
+
+/// The session's only profile: the preset's tools, plus `ReadSkill` if
+/// it lists skills.
+fn profile(preset: &Preset) -> Profile {
+    let mut tools = preset.tools.clone();
+    if !preset.skills.is_empty() {
+        tools.push(crate::features::skills::READ_SKILL);
+    }
+    Profile {
+        id: PROFILE,
+        name: "API".into(),
+        description: format!("the tools of preset {}", preset.name),
+        hidden_tools: NEVER.to_vec(),
+        allowed_tools: Some(tools),
+        read_only: false,
+        instructions: None,
+    }
+}
+
+/// The preset of a session of the API, in its `Context::state`.
+#[derive(Default)]
+pub(crate) struct Active(OnceLock<Arc<Preset>>);
+
+impl Active {
+    /// Gives the session `preset`; call it before the `session_start` hooks.
+    pub fn set(ctx: &Context, preset: Arc<Preset>) {
+        let _ = ctx.state::<Active>().0.set(preset);
+    }
+
+    /// The session's preset, `None` if it is not a session of the API.
+    pub fn of(ctx: &Context) -> Option<Arc<Preset>> {
+        ctx.state::<Active>().0.get().cloned()
+    }
+}
+
+/// Locks a session of the API to its preset: one profile, only the
+/// preset's features on, and its system text.
+pub(crate) struct Lock;
+
+impl Extension for Lock {
+    async fn session_start(&self, session: &mut SessionSetup) {
+        let Some(preset) = Active::of(&session.ctx) else {
+            return;
+        };
+        session.profiles = vec![profile(&preset)];
+        for f in &mut session.features {
+            f.enabled = preset.features.contains(&f.id);
+        }
+        if let Some(system) = &preset.system {
+            session.system += &format!("\n\n{}", system.trim());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_presets_and_their_profile() {
+        let config = serde_json::json!({"presets": {"t": {
+            "thinking": "low",
+            "tools": ["Read", "mcp__jira__*"],
+            "skills": ["deslop"],
+        }}});
+        let presets = load(&config).unwrap();
+        let t = &presets["t"];
+        assert_eq!((t.name.as_str(), t.thinking), ("t", Some(Thinking::Low)));
+        let p = profile(t);
+        for (tool, shown) in [
+            ("Read", true),
+            ("mcp__jira__get", true),
+            ("ReadSkill", true),
+            ("Bash", false),
+            ("AskUserQuestion", false),
+        ] {
+            assert_eq!(p.shows(&ToolName::new(tool)), shown, "{tool}");
+        }
+        let bad = serde_json::json!({"presets": {"t": {"tool": []}}});
+        assert!(load(&bad).is_err(), "unknown fields are refused");
+    }
+}

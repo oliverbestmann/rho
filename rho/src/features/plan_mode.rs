@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 pub const PLAN: ProfileId = ProfileId::from_static("plan");
-const ENTER: ToolName = ToolName::from_static("EnterPlanMode");
+pub(crate) const ENTER: ToolName = ToolName::from_static("EnterPlanMode");
 pub(crate) const PRESENT: ToolName = ToolName::from_static("PresentPlan");
 
 const INSTRUCTIONS: &str = "You are in plan mode. Explore the code (Read, Bash, Glob, Grep, ...) and ask the user questions, \
@@ -38,6 +38,7 @@ impl Extension for PlanMode {
                 crate::engine::tools::EDIT,
                 ENTER,
             ],
+            allowed_tools: None,
             read_only: true,
             instructions: Some(INSTRUCTIONS.into()),
         });

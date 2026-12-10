@@ -26,6 +26,7 @@ const SKILL_FILE: &str = "SKILL.md";
 const COMMAND_PREFIX: &str = "skill:";
 /// Starts every SKILL.md the model gets, see `Skill::block`.
 const MARKER: &str = "<skill name=\"";
+pub(crate) const READ_SKILL: ToolName = ToolName::from_static("ReadSkill");
 
 #[derive(Clone, Debug, PartialEq)]
 struct Skill {
@@ -213,10 +214,20 @@ impl Extension for Skills {
         for p in &self.problems {
             session.ctx.notify(NoteType::Info, "Skills", p, true);
         }
-        if self.skills.is_empty() {
+        // A session of the API gets only its preset's skills.
+        let skills = match crate::features::api::preset::Active::of(&session.ctx) {
+            Some(p) => Arc::new(
+                (self.skills.iter())
+                    .filter(|s| p.skills.contains(&s.name))
+                    .cloned()
+                    .collect(),
+            ),
+            None => self.skills.clone(),
+        };
+        if skills.is_empty() {
             return;
         }
-        let listed: Vec<_> = self.skills.iter().filter(|s| !s.hidden).collect();
+        let listed: Vec<_> = skills.iter().filter(|s| !s.hidden).collect();
         if !listed.is_empty() {
             let mut system = "\n\n<skills>\nSkills give instructions for specific tasks. \
                 When a task matches a skill's description, load it with ReadSkill before you start.\n\
@@ -232,16 +243,14 @@ impl Extension for Skills {
             system += "</available_skills>\n</skills>";
             session.system += &system;
         }
-        session.tools.push(Arc::new(ReadSkill {
-            skills: self.skills.clone(),
-        }));
-        for s in self.skills.iter() {
+        for s in skills.iter() {
             session.commands.push(SlashCommand {
                 name: CommandName::new(format!("{COMMAND_PREFIX}{}", s.name)),
                 description: s.description.lines().next().unwrap_or_default().into(),
                 hint: Some("optional request".into()),
             });
         }
+        session.tools.push(Arc::new(ReadSkill { skills }));
     }
 
     async fn before_request(&self, ctx: &Context, request: &mut Request) {
@@ -301,7 +310,7 @@ impl Tool for ReadSkill {
 
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: ToolName::from_static("ReadSkill"),
+            name: READ_SKILL,
             description: "Read a skill's SKILL.md, or another file of the skill (path relative \
                 to the skill dir). Needs no sandbox access."
                 .into(),

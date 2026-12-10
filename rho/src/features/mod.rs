@@ -59,6 +59,8 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(project::Projects),
             Arc::new(ponytail::Ponytail),
             Arc::new(skills::Skills::from_config()),
+            // After every extension that adds profiles or features.
+            Arc::new(api::preset::Lock),
             // After every extension that adds features, so all are listed.
             Arc::new(crate::engine::feature::FeatureCommands),
             // Last, so the project instructions end the system prompt.

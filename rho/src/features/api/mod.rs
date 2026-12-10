@@ -2,6 +2,10 @@
 //! Every request needs the token of an API user (`rho user`); the ACP token
 //! does not open it, and API tokens open nothing else.
 
+pub(crate) mod preset;
+// Until the endpoints of `docs/api.md` step 4 use it.
+#[allow(dead_code)]
+pub(crate) mod start;
 pub(crate) mod store;
 pub(crate) mod users;
 
@@ -86,6 +90,36 @@ fn json(status: StatusCode, body: &impl serde::Serialize) -> Response {
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     let body = serde_json::json!({"error": {"code": code, "message": message}});
     json(status, &body)
+}
+
+/// An error answer: its status, code and message.
+#[derive(Debug)]
+pub(crate) struct Failure(StatusCode, &'static str, String);
+
+impl Failure {
+    fn bad_request(message: impl Into<String>) -> Self {
+        Self(StatusCode::BAD_REQUEST, "invalid", message.into())
+    }
+
+    fn forbidden(message: impl Into<String>) -> Self {
+        Self(StatusCode::FORBIDDEN, "forbidden", message.into())
+    }
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(e: anyhow::Error) -> Self {
+        Self(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            format!("{e:#}"),
+        )
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        error(self.0, self.1, &self.2)
+    }
 }
 
 #[cfg(test)]

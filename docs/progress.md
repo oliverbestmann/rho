@@ -15,7 +15,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 ## API
 
 - [x] 1. `api_users` table, `rho user` CLI, token check for `/rho/v1` (`features/api/`)
-- [ ] 2. Presets and session setup from a preset
+- [x] 2. Presets and session setup from a preset (`features/api/{preset,start}.rs`); the endpoints in step 4 call `start::start`
 - [ ] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
 - [ ] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
 - [ ] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections
@@ -52,3 +52,12 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - The user's model flag is `--allow-model`, since `--model` is the global session model flag. `rho user set` replaces a list only when the flag is given; there is no way to empty a list yet.
 - `GET /rho/v1/user` returns the token's user, to check a token. The preset check of `add` and `set` comes with presets in step 2.
 - The API routes use `route_layer`, so unknown paths stay 404 instead of 401 (a plain `layer` also wrapped the merged router's fallback).
+- API step 2: a profile can list `allowed_tools` (patterns like feature tools). A deny list computed at the start would miss MCP tools that arrive later, so the preset's `tools` became an allowlist on the profile instead of `hidden_tools`.
+- The preset reaches the hooks through `Agent::start_session_with`, which runs a closure on the `Context` before the `session_start` hooks. Skills and MCP read it from `Context::state` (`preset::Active`); `preset::Lock`, after every extension that adds profiles, replaces the profiles with the one locked profile, sets which features are on, and appends `system`. Resumed sessions get their preset from `api_sessions` in step 4.
+- A preset that lists skills also gets `ReadSkill`, so `skills` works without naming the tool in `tools`.
+- In a session of the API only the preset's and the request's features are on; `enabled` features from the config stay off. Request features must be the user's (403) and exist in the config (400).
+- A request may choose a model if it matches the user's `--allow-model` patterns or is the preset's model; the model policy of the workdir still applies (403).
+- `workdir` uses its own check instead of `dirs::dir_in`, because that function's error names `~` and `/tmp`: canonical path, under the user's canonical `dir`, a directory.
+- Temporary directories are kept for at least `run_timeout`, also with `--temp-days 0`, so a running session never loses its directory. A directory without a saved session goes by its own modification time.
+- `rho user add/set` loads the presets from `config.d`, refuses presets missing there, and refuses presets whose features the user may not turn on.
+- `start` is unused outside tests until step 4 (`#[allow(dead_code)]` on the module), as are `Preset::output` (step 5) and `description` (read only by people).

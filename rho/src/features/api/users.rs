@@ -1,5 +1,6 @@
 //! `rho user`: API users and their tokens (`docs/api.md`).
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -7,6 +8,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest as _, Sha256};
 
+use super::preset::{self, Preset};
 use super::store::ApiUser;
 use crate::engine::models::Pattern;
 use crate::store::Store;
@@ -103,8 +105,13 @@ impl Settings {
     }
 }
 
-/// Runs `rho user …` on `store` and returns what to print.
-pub(crate) async fn run(store: &Store, command: UserCommand) -> Result<String> {
+/// Runs `rho user …` on `store` and returns what to print. Users get only
+/// `presets` from the config.
+pub(crate) async fn run(
+    store: &Store,
+    presets: &BTreeMap<String, Preset>,
+    command: UserCommand,
+) -> Result<String> {
     match command {
         UserCommand::Add { name, settings } => {
             if !valid_name(&name) {
@@ -115,6 +122,7 @@ pub(crate) async fn run(store: &Store, command: UserCommand) -> Result<String> {
                 bail!("--dir is required");
             }
             settings.apply(&mut user)?;
+            check(&user, presets)?;
             let token = new_token()?;
             store.add_api_user(user, hash(&token)).await?;
             Ok(format!("Added {name}. Token (shown only now):\n{token}"))
@@ -125,6 +133,7 @@ pub(crate) async fn run(store: &Store, command: UserCommand) -> Result<String> {
                 .await?
                 .with_context(|| format!("there is no user {name}"))?;
             settings.apply(&mut user)?;
+            check(&user, presets)?;
             store.update_api_user(user).await?;
             Ok(format!("Updated {name}."))
         }
@@ -162,6 +171,26 @@ pub(crate) async fn run(store: &Store, command: UserCommand) -> Result<String> {
             Ok(format!("Removed {name}. Their sessions stay."))
         }
     }
+}
+
+/// Refuses presets that are not in the config, and presets that turn on
+/// features the user may not.
+fn check(user: &ApiUser, presets: &BTreeMap<String, Preset>) -> Result<()> {
+    for name in &user.presets {
+        let p = (presets.get(name)).with_context(|| {
+            format!(
+                "preset {name} is not in \"{}\" in {}",
+                preset::KEY,
+                crate::config::DIR
+            )
+        })?;
+        let allowed =
+            |f: &&crate::engine::feature::FeatureId| user.features.iter().any(|u| u == f.as_str());
+        if let Some(f) = p.features.iter().find(|f| !allowed(f)) {
+            bail!("preset {name} turns on feature {f}; allow it with --feature {f}");
+        }
+    }
+    Ok(())
 }
 
 fn valid_name(name: &str) -> bool {
@@ -205,13 +234,24 @@ mod tests {
     async fn add_set_token_remove() {
         let store = Store::memory().unwrap();
         let dir = tempfile::tempdir().unwrap();
+        let config = serde_json::json!({"presets": {"a": {}, "b": {"features": ["git"]}}});
+        let presets = preset::load(&config).unwrap();
         let add = |name: &str, dir| UserCommand::Add {
             name: name.into(),
             settings: settings(dir),
         };
-        assert!(run(&store, add("crm", None)).await.is_err(), "needs --dir");
-        assert!(run(&store, add("-x", Some(dir.path()))).await.is_err());
-        let out = run(&store, add("crm", Some(dir.path()))).await.unwrap();
+        assert!(
+            run(&store, &presets, add("crm", None)).await.is_err(),
+            "needs --dir"
+        );
+        assert!(
+            run(&store, &presets, add("-x", Some(dir.path())))
+                .await
+                .is_err()
+        );
+        let out = run(&store, &presets, add("crm", Some(dir.path())))
+            .await
+            .unwrap();
         let token = out.lines().last().unwrap();
         assert!(
             token.starts_with(TOKEN_PREFIX) && token.len() == 47,
@@ -226,14 +266,23 @@ mod tests {
             name: "crm".into(),
             settings,
         };
-        assert!(run(&store, set(s)).await.is_err(), "bad pattern");
+        assert!(run(&store, &presets, set(s)).await.is_err(), "bad pattern");
+        for (preset, features) in [
+            ("missing", vec![]),
+            ("b", vec![]),
+            ("b", vec!["ssh".into()]),
+        ] {
+            let mut s = settings(None);
+            (s.presets, s.features) = (vec![preset.into()], features);
+            assert!(run(&store, &presets, set(s)).await.is_err(), "{preset}");
+        }
         let mut s = settings(None);
         (s.presets, s.max_runs) = (vec!["a".into()], Some(3));
-        run(&store, set(s)).await.unwrap();
+        run(&store, &presets, set(s)).await.unwrap();
         let user = store.api_user("crm").await.unwrap().unwrap();
         assert_eq!((user.presets, user.max_runs), (vec!["a".into()], 3));
 
-        let out = run(&store, UserCommand::Token { name: "crm".into() })
+        let out = run(&store, &presets, UserCommand::Token { name: "crm".into() })
             .await
             .unwrap();
         let new = out.lines().last().unwrap();
@@ -245,14 +294,17 @@ mod tests {
                 .is_none()
         );
         assert!(store.api_user_by_token(hash(new)).await.unwrap().is_some());
-        let list = run(&store, UserCommand::List).await.unwrap();
+        let list = run(&store, &presets, UserCommand::List).await.unwrap();
         assert!(
             list.starts_with("crm  ") && list.contains("presets: a"),
             "{list}"
         );
-        run(&store, UserCommand::Remove { name: "crm".into() })
+        run(&store, &presets, UserCommand::Remove { name: "crm".into() })
             .await
             .unwrap();
-        assert_eq!(run(&store, UserCommand::List).await.unwrap(), "No users.");
+        assert_eq!(
+            run(&store, &presets, UserCommand::List).await.unwrap(),
+            "No users."
+        );
     }
 }

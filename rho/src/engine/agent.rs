@@ -438,9 +438,23 @@ impl Agent {
         additional_dirs: Vec<PathBuf>,
         frontend: Arc<dyn Frontend>,
     ) -> Result<Session> {
+        self.start_session_with(id, cwd, additional_dirs, frontend, |_| {})
+            .await
+    }
+
+    /// `start_session` that calls `init` before the `session_start` hooks,
+    /// to give them state with `Context::state`.
+    pub async fn start_session_with(
+        &self,
+        id: SessionId,
+        cwd: impl Into<PathBuf>,
+        additional_dirs: Vec<PathBuf>,
+        frontend: Arc<dyn Frontend>,
+        init: impl FnOnce(&Context),
+    ) -> Result<Session> {
         let roots = [vec![cwd.into()], additional_dirs].concat();
         let store = self.open_store(&roots[0]).await?;
-        let mut session = self.setup(id, roots, frontend, store, false).await?;
+        let mut session = self.setup(id, roots, frontend, store, false, init).await?;
         session.try_save().await.context("saving the new session")?;
         session.ctx.record_notes();
         Ok(session)
@@ -470,7 +484,7 @@ impl Agent {
         }
         let dirs_changed = info.additional_dirs != roots[1..];
         let mut session = self
-            .setup(id.clone(), roots, frontend, Some(store), true)
+            .setup(id.clone(), roots, frontend, Some(store), true, |_| {})
             .await?;
         if dirs_changed {
             notify_dirs_changed(&session);
@@ -550,6 +564,7 @@ impl Agent {
         frontend: Arc<dyn Frontend>,
         store: Option<Store>,
         resumed: bool,
+        init: impl FnOnce(&Context),
     ) -> Result<Session> {
         let policy = self.models.policy(&roots[0]);
         let registry = self.registry.restricted(policy.allow);
@@ -573,6 +588,7 @@ impl Agent {
         if let Some(store) = &store {
             ctx.set_store(store.clone());
         }
+        init(&ctx);
         let mut setup = SessionSetup {
             ctx: ctx.clone(),
             tools: vec![],

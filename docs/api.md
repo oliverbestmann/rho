@@ -86,18 +86,18 @@ Presets live in the config, under `presets` in a `config.d/*.json` file. They ho
 
 These are the effects on the session:
 
-- **Tools:** the session gets a locked profile whose `hidden_tools` are all tools not in `tools`. The profile is the one from `engine/profile.rs`, so a hidden tool fails like any hidden tool. AskUserQuestion, RequestAccess, RequestFeature, EnterPlanMode and PresentPlan are always hidden, because nobody can answer them. The model cannot switch profiles.
+- **Tools:** the session gets a locked profile that allows only the tools in `tools` (`Profile::allowed_tools`), also MCP tools that arrive later. A preset with `skills` also gets `ReadSkill`. The profile is the one from `engine/profile.rs`, so a hidden tool fails like any hidden tool. AskUserQuestion, RequestAccess, RequestFeature, EnterPlanMode and PresentPlan are always hidden, because nobody can answer them. The model cannot switch profiles.
 - **Skills:** the skills feature lists only the named skills for this session.
 - **MCP servers:** they are added as a new source, `preset`, in the MCP sync. Stdio servers run in the session's sandbox, as all stdio servers do.
-- **Features:** the preset's features must be within the user's features, else the run fails at start with `403`. A request can turn on more features, but only ones the user is allowed.
+- **Features:** the preset's features must be within the user's features, else the run fails at start with `403`. A request can turn on more features, but only ones the user is allowed. Other features stay off, also those the config turns on by default.
 
 ## Directories
 
 A session works in the user's `dir`, or in a directory the request chooses with `workdir`:
 
 - **Omitted:** `dir` itself.
-- **A relative path:** a subdirectory of `dir`. It must exist. Paths starting with `~` or `/` are refused. The path is resolved with `dirs::dir_in` with `dir` as the only root, so the canonical path must stay under `dir`, and `..` or a symlink cannot leave it.
-- **`"temp"`:** a new directory `dir/.rho-api/<session id>`. rho has no periodic cleanup job, so when it starts an API session, it deletes the user's temporary directories whose sessions were last updated more than `temp_days` ago.
+- **A relative path:** a subdirectory of `dir`. It must exist. Paths starting with `~` or `/` are refused. rho checks the canonical path (with `..` and symlinks resolved), so it must stay under `dir`.
+- **`"temp"`:** a new directory `dir/.rho-api/<session id>`. rho has no periodic cleanup job, so when it starts an API session, it deletes the user's temporary directories whose sessions were last updated more than `temp_days` ago, but never within `run_timeout`, so a running session keeps its directory.
 
 The sandbox (Landlock, which limits which files a process may touch) allows writes in that directory, in the paths of the features that are on, and in whatever the `sandbox` config allows for every session. Check that config before you give out tokens. Follow-up runs use the same directory.
 

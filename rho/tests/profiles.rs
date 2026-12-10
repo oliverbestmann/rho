@@ -35,6 +35,7 @@ impl Extension for Look {
             name: "Look".into(),
             description: "read only".into(),
             hidden_tools: vec![ToolName::new("Write")],
+            allowed_tools: None,
             read_only: true,
             instructions: Some("Only look.".into()),
         });

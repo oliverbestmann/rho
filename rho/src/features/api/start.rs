@@ -1,0 +1,284 @@
+//! Starting a session of the API from a preset (`docs/api.md`): the checks
+//! against the user, the working directory and the setup.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::Failure;
+use super::preset::{Active, Preset};
+use super::store::ApiUser;
+use crate::engine::agent::{Agent, Session};
+use crate::engine::extension::Frontend;
+use crate::engine::feature::FeatureId;
+use crate::engine::models::Pattern;
+use crate::provider::ModelSpec;
+use crate::store::{SessionId, Store, now_ms};
+
+/// The `workdir` for a new directory per session.
+pub(crate) const TEMP: &str = "temp";
+/// Where the new directories are, in the user's `dir`.
+const TEMP_DIR: &str = ".rho-api";
+
+/// What a request chooses for a new session.
+#[derive(Debug, Default)]
+pub(crate) struct Choice {
+    pub preset: String,
+    /// `None`: the user's `dir`; `TEMP`, or a path relative to it.
+    pub workdir: Option<String>,
+    /// Turned on besides the preset's.
+    pub features: Vec<FeatureId>,
+    /// Instead of the preset's.
+    pub model: Option<ModelSpec>,
+}
+
+/// Starts a session of `user` from `choice`. Deletes the user's old
+/// temporary directories first.
+pub(crate) async fn start(
+    agent: &Agent,
+    store: &Store,
+    user: &ApiUser,
+    presets: &BTreeMap<String, Preset>,
+    choice: &Choice,
+    frontend: Arc<dyn Frontend>,
+) -> Result<Session, Failure> {
+    let (preset, model) = check(agent, user, presets, choice)?;
+    let dir = user.dir.canonicalize().map_err(|e| {
+        anyhow::Error::from(e).context(format!("the user's dir {}", user.dir.display()))
+    })?;
+    let id = SessionId::generate();
+    let (workdir, temp) = workdir(&dir, choice.workdir.as_deref(), &id)?;
+    if let Some(m) = &model {
+        let allow = agent.models.policy(&workdir).allow;
+        (agent.registry.restricted(allow).resolve(m))
+            .map_err(|e| Failure::forbidden(format!("{e:#}")))?;
+    }
+    clean_temp(store, user, &dir).await;
+    if temp {
+        std::fs::create_dir_all(&workdir).map_err(anyhow::Error::from)?;
+    }
+    let preset = Arc::new(preset);
+    let set = preset.clone();
+    let mut session = agent
+        .start_session_with(id, workdir, vec![], frontend, |ctx| Active::set(ctx, set))
+        .await?;
+    if let Some(m) = &model {
+        agent.set_model(&mut session, m)?;
+    }
+    if let Some(t) = preset.thinking {
+        session.thinking = t;
+    }
+    Ok(session)
+}
+
+/// The preset with the request's features added, and the model, if the
+/// user may have them.
+fn check(
+    agent: &Agent,
+    user: &ApiUser,
+    presets: &BTreeMap<String, Preset>,
+    choice: &Choice,
+) -> Result<(Preset, Option<ModelSpec>), Failure> {
+    let name = &choice.preset;
+    if !user.presets.contains(name) {
+        return Err(Failure::forbidden(format!("preset {name} is not allowed")));
+    }
+    let mut preset = (presets.get(name).cloned())
+        .ok_or_else(|| Failure::forbidden(format!("preset {name} is not in the config")))?;
+    for f in &choice.features {
+        if !preset.features.contains(f) {
+            preset.features.push(f.clone());
+        }
+    }
+    for f in &preset.features {
+        if !user.features.iter().any(|u| u == f.as_str()) {
+            return Err(Failure::forbidden(format!("feature {f} is not allowed")));
+        }
+        if !agent.features.iter().any(|a| a.id == *f) {
+            return Err(Failure::bad_request(format!("there is no feature {f}")));
+        }
+    }
+    let Some(model) = &choice.model else {
+        return Ok((preset.clone(), preset.model));
+    };
+    let allowed = (user.models.iter())
+        .filter_map(|p| Pattern::try_from(p.clone()).ok())
+        .any(|p| p.matches(model));
+    if !allowed && preset.model.as_ref() != Some(model) {
+        return Err(Failure::forbidden(format!("model {model} is not allowed")));
+    }
+    Ok((preset, Some(model.clone())))
+}
+
+/// The session's directory in the user's canonical `dir`, and whether it
+/// is a new temporary one (not created yet).
+fn workdir(dir: &Path, workdir: Option<&str>, id: &SessionId) -> Result<(PathBuf, bool), Failure> {
+    let path = match workdir {
+        None => return Ok((dir.into(), false)),
+        Some(TEMP) => return Ok((dir.join(TEMP_DIR).join(id.as_str()), true)),
+        Some(p) => p,
+    };
+    if path.is_empty() || path.starts_with(['~', '/']) {
+        return Err(Failure::bad_request(
+            "workdir must be \"temp\" or a path relative to the user's directory",
+        ));
+    }
+    // Canonical first, so `..` and symlinks cannot lead out.
+    let full = dir.join(path).canonicalize();
+    match full {
+        Ok(full) if full.starts_with(dir) && full.is_dir() => Ok((full, false)),
+        _ => Err(Failure::bad_request(format!(
+            "workdir {path} is not a directory in the user's directory"
+        ))),
+    }
+}
+
+/// Deletes the temporary directories whose sessions were last updated
+/// more than `temp_days` ago, but never within `run_timeout`, so a running
+/// session keeps its directory.
+async fn clean_temp(store: &Store, user: &ApiUser, dir: &Path) {
+    let days = Duration::from_secs(u64::from(user.temp_days) * 86_400);
+    let keep = days.max(Duration::from_secs(user.run_timeout.into()));
+    let cutoff = now_ms() - keep.as_millis() as i64;
+    let Ok(mut entries) = tokio::fs::read_dir(dir.join(TEMP_DIR)).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let id = SessionId::new(entry.file_name().to_string_lossy());
+        let updated = match store.session(&id).await {
+            Ok(Some(info)) => info.updated_at,
+            // Never saved: the directory's own age.
+            Ok(None) => entry
+                .metadata()
+                .await
+                .and_then(|m| m.modified())
+                .map_or(i64::MAX, |t| {
+                    t.duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as i64)
+                }),
+            Err(_) => continue,
+        };
+        if updated < cutoff
+            && let Err(e) = tokio::fs::remove_dir_all(entry.path()).await
+        {
+            eprintln!("rho: deleting {}: {e}", entry.path().display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::StreamExt as _;
+    use futures::stream::{self, BoxStream};
+
+    use super::*;
+    use crate::engine::extension::NoFrontend;
+    use crate::engine::feature::Feature;
+    use crate::provider::{Event, Provider, Request, StopReason, ToolName};
+
+    struct Echo;
+
+    impl Provider for Echo {
+        fn stream(
+            &self,
+            _: Request,
+            _: &dyn Fn(&mut serde_json::Value),
+        ) -> BoxStream<'static, anyhow::Result<Event>> {
+            let events = [Event::Done(StopReason::EndTurn)];
+            stream::iter(events.map(Ok)).boxed()
+        }
+    }
+
+    fn feature(id: &str) -> Feature {
+        Feature {
+            id: FeatureId::new(id),
+            description: String::new(),
+            enabled: true,
+            read: vec![],
+            read_write: vec![],
+            tools: vec![],
+            instructions: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn starts_a_locked_session_from_a_preset() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        let db = dir.join("sessions.db");
+        let mut agent = Agent::new(Arc::new(Echo), ModelSpec::new("test", "m"));
+        let path = db.clone();
+        agent.sessions_db = Some(Arc::new(move |_| path.clone()));
+        agent.extensions = crate::builtin();
+        let more: [Arc<dyn crate::engine::extension::DynExtension>; 2] = [
+            Arc::new(crate::features::plan_mode::PlanMode),
+            Arc::new(super::super::preset::Lock),
+        ];
+        agent.extensions.extend(more);
+        agent.features = vec![feature("git"), feature("ssh")];
+        let store = Store::open(&db).unwrap();
+        let presets = preset_config();
+        let mut user = ApiUser::new("crm", dir.clone());
+        user.presets = vec!["t".into()];
+        user.features = vec!["git".into()];
+        let start = |c: Choice| {
+            let (agent, store, user, presets) = (&agent, &store, &user, &presets);
+            async move { start(agent, store, user, presets, &c, Arc::new(NoFrontend)).await }
+        };
+        let choice = |preset: &str, workdir: Option<&str>| Choice {
+            preset: preset.into(),
+            workdir: workdir.map(Into::into),
+            ..Choice::default()
+        };
+
+        let status = |r: Result<Session, Failure>| r.err().map(|f| f.0.as_u16());
+        assert_eq!(status(start(choice("other", None)).await), Some(403));
+        let mut c = choice("t", None);
+        c.features = vec![FeatureId::new("ssh")];
+        assert_eq!(status(start(c).await), Some(403), "ssh is not the user's");
+        c = choice("t", None);
+        c.model = Some(ModelSpec::new("x", "y"));
+        assert_eq!(status(start(c).await), Some(403), "no models allowed");
+        for bad in ["/etc", "~", "..", "missing", ""] {
+            assert_eq!(
+                status(start(choice("t", Some(bad))).await),
+                Some(400),
+                "{bad}"
+            );
+        }
+
+        let session = start(choice("t", Some("sub"))).await.unwrap();
+        assert_eq!(session.ctx.cwd(), dir.join("sub"));
+        assert_eq!(session.ctx.active_features(), vec![FeatureId::new("git")]);
+        assert_eq!(session.ctx.profiles().len(), 1, "no other profile");
+        assert_eq!(session.thinking, crate::provider::Thinking::Low);
+        assert!(session.system.ends_with("Be brief."), "{}", session.system);
+        for (tool, shown) in [("Read", true), ("Bash", false), ("EnterPlanMode", false)] {
+            assert_eq!(session.ctx.tool_available(&ToolName::new(tool)), shown);
+        }
+
+        let session = start(choice("t", Some(TEMP))).await.unwrap();
+        let temp = dir.join(TEMP_DIR).join(session.ctx.session_id().as_str());
+        assert!(session.ctx.cwd() == temp && temp.is_dir());
+        // An old directory without a session goes, the new one stays.
+        let old = dir.join(TEMP_DIR).join("old");
+        std::fs::create_dir(&old).unwrap();
+        let file = std::fs::File::open(&old).unwrap();
+        file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+        start(choice("t", None)).await.unwrap();
+        assert!(!old.exists() && temp.exists());
+    }
+
+    fn preset_config() -> BTreeMap<String, Preset> {
+        super::super::preset::load(&serde_json::json!({"presets": {"t": {
+            "thinking": "low",
+            "tools": ["Read"],
+            "features": ["git"],
+            "system": "Be brief.",
+        }}}))
+        .unwrap()
+    }
+}

@@ -292,6 +292,7 @@ async fn the_model_hears_about_the_profile_again_after_compaction() {
         name: "Look".into(),
         description: "read only".into(),
         hidden_tools: vec![],
+        allowed_tools: None,
         read_only: false,
         instructions: Some("Only look.".into()),
     };

@@ -295,7 +295,8 @@ pub struct Request {
 }
 
 /// Reasoning effort. Providers map it to their own knobs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(try_from = "String")]
 pub enum Thinking {
     Off,
     Low,
@@ -326,6 +327,14 @@ impl Thinking {
             Self::XHigh => "xhigh",
             Self::Max => "max",
         }
+    }
+}
+
+impl TryFrom<String> for Thinking {
+    type Error = anyhow::Error;
+
+    fn try_from(s: String) -> Result<Self> {
+        s.parse()
     }
 }
 

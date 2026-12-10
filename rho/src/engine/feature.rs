@@ -92,12 +92,7 @@ pub fn load(config: &Value) -> Result<Vec<Feature>> {
 impl Feature {
     /// Whether `tools` lists `tool`, exactly or by a `prefix*` pattern.
     pub fn lists(&self, tool: &ToolName) -> bool {
-        self.tools
-            .iter()
-            .any(|t| match t.as_str().strip_suffix('*') {
-                Some(prefix) => tool.as_str().starts_with(prefix),
-                None => t == tool,
-            })
+        (self.tools.iter()).any(|t| crate::engine::profile::matches(t, tool))
     }
 
     pub(crate) fn allow(&self, policy: &mut Policy) {

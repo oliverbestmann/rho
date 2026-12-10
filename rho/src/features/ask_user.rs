@@ -17,7 +17,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 
-const NAME: ToolName = ToolName::from_static("AskUserQuestion");
+pub(crate) const NAME: ToolName = ToolName::from_static("AskUserQuestion");
 const MAX_PREVIEW: usize = 600;
 
 pub struct AskUser;

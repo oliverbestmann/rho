@@ -11,8 +11,9 @@
 //!
 //! Servers come from, lowest precedence first (the later of two with the
 //! same name wins): the `mcps` config in `config.d`, `/mcp:add --dir` for
-//! this directory or a parent, `/mcp:add --project`, the ACP client
-//! (`ClientMcpServers`), and `/mcp:add` for the session.
+//! this directory or a parent, `/mcp:add --project`, the preset of a
+//! session of the API, the ACP client (`ClientMcpServers`), and `/mcp:add`
+//! for the session.
 //!
 //! `${VAR}` in url, headers, command, args and env comes from the
 //! environment. A stdio server runs once per session, in its cwd, under its
@@ -73,6 +74,8 @@ enum Source {
     Config,
     Dir(PathBuf),
     Project(String),
+    /// The preset of a session of the API.
+    Preset(String),
     Client,
     Session,
 }
@@ -83,6 +86,7 @@ impl std::fmt::Display for Source {
             Source::Config => f.write_str("config.d"),
             Source::Dir(d) => write!(f, "directory {}", d.display()),
             Source::Project(p) => write!(f, "project {p}"),
+            Source::Preset(p) => write!(f, "preset {p}"),
             Source::Client => f.write_str("editor"),
             Source::Session => f.write_str("session"),
         }
@@ -221,6 +225,12 @@ impl Mcp {
                     }
                 }
                 Err(e) => problems.push(format!("saved MCP servers: {e:#}")),
+            }
+        }
+        if let Some(preset) = crate::features::api::preset::Active::of(ctx) {
+            for (name, c) in &preset.mcps {
+                let source = Source::Preset(preset.name.clone());
+                wanted.insert(name.clone(), (source, c.clone()));
             }
         }
         let client = ctx.state::<ClientMcpServers>().0.lock().unwrap().clone();
@@ -428,6 +438,7 @@ impl Mcp {
         let scope = match &source {
             Source::Config => bail!("{name} is in the {KEY} config in config.d; remove it there"),
             Source::Client => bail!("{name} comes from the editor; remove it there"),
+            Source::Preset(p) => bail!("{name} comes from preset {p}; remove it there"),
             Source::Session => None,
             Source::Dir(d) => Some(McpScope::Dir(d.clone())),
             Source::Project(p) => Some(McpScope::Project(p.clone())),

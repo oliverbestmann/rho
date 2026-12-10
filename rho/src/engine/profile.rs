@@ -27,6 +27,9 @@ pub struct Profile {
     pub description: String,
     /// Tools the model does not get in this profile; calls to them fail.
     pub hidden_tools: Vec<ToolName>,
+    /// If set, the model gets only these tools (a trailing `*` matches a
+    /// prefix), also ones added later; calls to others fail.
+    pub allowed_tools: Option<Vec<ToolName>>,
     /// Sandboxed tools can only read: read-write rules apply as read-only.
     pub read_only: bool,
     /// Told to the model when the session switches to this profile.
@@ -43,6 +46,7 @@ impl Profile {
             name: "Write".into(),
             description: "Read and change files".into(),
             hidden_tools: vec![],
+            allowed_tools: None,
             read_only: false,
             instructions: None,
         }
@@ -50,6 +54,15 @@ impl Profile {
 
     pub fn shows(&self, tool: &ToolName) -> bool {
         !self.hidden_tools.contains(tool)
+            && (self.allowed_tools.as_ref()).is_none_or(|a| a.iter().any(|p| matches(p, tool)))
+    }
+}
+
+/// Whether `pattern` names `tool`: exactly, or by a `prefix*`.
+pub(crate) fn matches(pattern: &ToolName, tool: &ToolName) -> bool {
+    match pattern.as_str().strip_suffix('*') {
+        Some(prefix) => tool.as_str().starts_with(prefix),
+        None => pattern == tool,
     }
 }
 

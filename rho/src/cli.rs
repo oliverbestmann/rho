@@ -231,9 +231,10 @@ pub async fn run(options: Options) -> Result<()> {
             let store =
                 tokio::task::spawn_blocking(move || crate::store::Store::open_beside_daemon(path))
                     .await??;
+            let presets = crate::features::api::preset::from_config()?;
             println!(
                 "{}",
-                crate::features::api::users::run(&store, command).await?
+                crate::features::api::users::run(&store, &presets, command).await?
             );
             Ok(())
         }
