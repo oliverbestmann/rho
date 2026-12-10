@@ -44,7 +44,7 @@
                   <app-message from="user" [text]="entry.text()" />
                 }
                 @case ('agent') {
-                  <app-message from="agent" [text]="entry.text()" />
+                  <app-message from="agent" [text]="entry.text()" [sessionId]="id()" />
                 }
                 @case ('note') {
                   <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />

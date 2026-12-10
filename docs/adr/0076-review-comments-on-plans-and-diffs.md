@@ -36,6 +36,11 @@ comments with a permission answer.
   links (ADR 0073). The web client fetches it through the signed `/share/`
   link and shows it on its own page, `session/:id/review/:callId`, with
   syntax highlighting and line comments.
+- Responses (2026-12-10): an agent bubble's comment button shows its text
+  block by block, like a plan. "Send comments" sends them as one prompt
+  ("Comments on your response:" with each block quoted), queued in rho
+  while a turn runs. Drafts are keyed by session and a hash of the text,
+  because entries have no stable id; a finished response does not change.
 
 ## Consequences
 
@@ -43,7 +48,9 @@ comments with a permission answer.
   comments.
 - The review page needs the session open in the daemon and the diff file
   to still exist. Old reviews may no longer load.
-- The web client keeps comment drafts in localStorage per tool call.
+- The web client keeps comment drafts in localStorage per tool call, and
+  per response text. Two identical responses in a session share drafts.
 
 Code: `agent/src/review.rs`, `rho/src/acp/update.rs`,
-`web/src/app/review/`, `web/src/app/session/plan-comments.ts`.
+`web/src/app/review/`, `web/src/app/session/plan-comments.ts`,
+`web/src/app/session/message.ts`.

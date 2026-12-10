@@ -1,6 +1,21 @@
 import { ClipboardModule } from '@angular/cdk/clipboard';
-import { Component, DestroyRef, ElementRef, inject, input, signal, viewChild } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  input,
+  linkedSignal,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { Acp } from '../acp';
+import { drafts, written } from '../review/drafts';
+import { PlanComments, planBlocks, planMessage } from './plan-comments';
 import { HighlightCode } from '../highlight';
 import { MarkdownPipe } from '../markdown';
 import { Settings } from '../settings';
@@ -9,7 +24,14 @@ import { Speech } from './speech';
 /** A chat bubble, right for the user and left for the agent; a note is plain text. */
 @Component({
   selector: 'app-message',
-  imports: [ClipboardModule, HighlightCode, MarkdownPipe, MatIconModule],
+  imports: [
+    ClipboardModule,
+    HighlightCode,
+    MarkdownPipe,
+    MatButtonModule,
+    MatIconModule,
+    PlanComments,
+  ],
   host: { '[class]': "from() + ' ' + cls()" },
   template: `
     @let html = text() | markdown;
@@ -24,8 +46,35 @@ import { Speech } from './speech';
       >
         <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
       </button>
+      <button
+        class="edit"
+        type="button"
+        title="Comment"
+        aria-label="Comment on response"
+        (click)="commenting.set(!commenting())"
+      >
+        <mat-icon>rate_review</mat-icon>
+      </button>
     }
-    <div #body class="markdown" [innerHTML]="html" [appHighlight]="html"></div>
+    <!-- Hidden, not removed: reading aloud takes its text. -->
+    <div
+      #body
+      class="markdown"
+      [hidden]="commenting()"
+      [innerHTML]="html"
+      [appHighlight]="html"
+    ></div>
+    @if (commenting()) {
+      <div class="markdown comments">
+        <app-plan-comments [plan]="text()" [(comments)]="comments" />
+      </div>
+      <div class="comment-actions">
+        <button matButton (click)="commenting.set(false)">Cancel</button>
+        @if (commented(); as n) {
+          <button matButton="filled" (click)="sendComments()">Send comments ({{ n }})</button>
+        }
+      </div>
+    }
     @if (speech(); as s) {
       <div class="player">
         @if (s.error(); as error) {
@@ -73,14 +122,15 @@ import { Speech } from './speech';
     :host(.agent) {
       position: relative;
       padding-right: 36px;
-      /* Room for the copy and speaker buttons. */
-      min-height: 64px;
+      /* Room for the copy, comment and speaker buttons. */
+      min-height: 92px;
       align-self: flex-start;
       max-width: 100%;
       background: var(--mat-sys-tertiary-container);
       color: var(--mat-sys-on-tertiary-container);
     }
     .copy,
+    .edit,
     .speak {
       position: absolute;
       top: 4px;
@@ -94,19 +144,31 @@ import { Speech } from './speech';
       opacity: 0.5;
       cursor: pointer;
     }
+    .edit {
+      top: 32px;
+    }
     .speak {
       top: auto;
       bottom: 4px;
     }
     .copy:hover,
+    .edit:hover,
     .speak:hover {
       opacity: 1;
     }
     .copy mat-icon,
+    .edit mat-icon,
     .speak mat-icon {
       font-size: 18px;
       width: 18px;
       height: 18px;
+    }
+    /* The blocks drop their paragraph margins: as much room above and below as beside them. */
+    .comments {
+      padding-top: 8px;
+    }
+    .comment-actions {
+      margin-bottom: 8px;
     }
     /* Ends 4px above the bubble's edge, like the speaker button. */
     .player {
@@ -146,7 +208,21 @@ export class ChatMessage {
   /** Extra classes, e.g. `hint` for a note. */
   readonly cls = input('');
   readonly text = input.required<string>();
+  /** The session of an agent response, which comments are sent to. */
+  readonly sessionId = input('');
   protected readonly done = signal(false);
+  /** Kept per session and text: a finished response does not change, entries have no id. */
+  private readonly key = computed(() =>
+    this.from() === 'agent' ? `rho.response-comments.${this.sessionId()}.${hash(this.text())}` : '',
+  );
+  protected readonly comments = drafts(this.key);
+  protected readonly commented = computed(() => written(this.comments()).length);
+  /** Comment mode; a response with drafts opens in it. */
+  protected readonly commenting = linkedSignal(() => {
+    this.key();
+    return untracked(() => this.commented() > 0);
+  });
+  private readonly acp = inject(Acp);
   protected readonly speech = signal<Speech | undefined>(undefined);
   private readonly settings = inject(Settings);
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
@@ -176,9 +252,28 @@ export class ChatMessage {
     audio.play().catch(() => {});
   }
 
+  /** Sends the comments as a prompt, queued in rho while a turn runs. */
+  protected async sendComments() {
+    const text = planMessage(
+      planBlocks(this.text()),
+      this.comments(),
+      'Comments on your response:',
+    );
+    this.comments.set({});
+    this.commenting.set(false);
+    await this.acp.send(this.sessionId(), text);
+  }
+
   protected copied(ok: boolean) {
     if (!ok) return;
     this.done.set(true);
     setTimeout(() => this.done.set(false), 1500);
   }
+}
+
+/** FNV-1a over the UTF-16 code units, as hex: a short key for a text. */
+function hash(text: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16);
 }
