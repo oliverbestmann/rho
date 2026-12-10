@@ -118,6 +118,16 @@ describe('SessionState', () => {
     expect(s.running()).toBe(false);
   });
 
+  it('follows an API run in session info meta', () => {
+    const s = new SessionState();
+    s.apply({ sessionUpdate: 'session_info_update', _meta: { rho: { api_run: true } } });
+    expect(s.apiRun()).toBe(true);
+    s.apply({ sessionUpdate: 'session_info_update', _meta: { rho: { running: false } } });
+    expect(s.apiRun()).toBe(true);
+    s.apply({ sessionUpdate: 'session_info_update', _meta: { rho: { api_run: false } } });
+    expect(s.apiRun()).toBe(false);
+  });
+
   it('follows the queue in session info meta', () => {
     const s = new SessionState();
     const queue = [{ id: 1, text: 'two' }];

@@ -28,6 +28,19 @@ describe('Composer', () => {
     expect((await render('hello', false)).sendButton.disabled).toBe(true);
   });
 
+  it('is disabled with the reason while locked', async () => {
+    const fixture = TestBed.createComponent(Composer);
+    fixture.componentRef.setInput('draft', 'hi');
+    fixture.componentRef.setInput('ready', true);
+    fixture.componentRef.setInput('locked', 'API run in progress');
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const field = el.querySelector('textarea')!;
+    expect(field.disabled).toBe(true);
+    expect(field.placeholder).toBe('API run in progress');
+    expect(el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(true);
+  });
+
   it('attaches a pasted image and sends it without text', async () => {
     const { el, sendButton } = await render('');
     // jsdom has no DataTransfer.

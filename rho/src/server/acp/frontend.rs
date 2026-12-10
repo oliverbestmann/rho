@@ -22,7 +22,7 @@ use tokio::sync::broadcast;
 
 use crate::engine::agent::AgentEvent;
 use crate::engine::extension::{
-    BoxFuture, Context, Form, FormReply, Frontend, STREAM_CAP, STREAM_CUT, red,
+    BoxFuture, Context, Form, FormReply, Frontend, NoteType, STREAM_CAP, STREAM_CUT, red,
 };
 use crate::engine::tools::DynTool;
 use crate::provider::{ToolCallId, ToolName};
@@ -30,8 +30,8 @@ use crate::store::SavedTranscript;
 
 use super::queue::Queued;
 use super::update::{
-    LastUsage, Shown, busy_update, form_answers, form_schema, meta, queue_update, reset_update,
-    terminal_output, to_update, usage_update,
+    LastUsage, Shown, api_run_update, busy_update, form_answers, form_schema, meta, queue_update,
+    reset_update, terminal_output, to_update, usage_update,
 };
 use super::{ConnId, shell};
 
@@ -284,6 +284,9 @@ pub(super) struct AcpFrontend {
     published: Mutex<Published>,
     /// A run is registered (see `Hub::start_run`).
     busy: AtomicBool,
+    /// A run of the API is active: nobody answers, and clients may not
+    /// prompt (`docs/api.md`).
+    api_run: AtomicBool,
     /// The queue as last sent, see `Hub::enqueue`.
     queue: Mutex<Vec<Queued>>,
     /// The session's tools by name, for replays (also while a turn holds
@@ -304,6 +307,7 @@ impl AcpFrontend {
             streamed: Mutex::default(),
             published: Mutex::default(),
             busy: AtomicBool::new(false),
+            api_run: AtomicBool::new(false),
             queue: Mutex::default(),
             tools: OnceLock::new(),
         })
@@ -314,6 +318,35 @@ impl AcpFrontend {
     pub(super) fn set_busy(&self, on: bool) {
         self.busy.store(on, Ordering::Relaxed);
         self.send_update(busy_update(on), To::All);
+    }
+
+    /// Marks a run of the API as active or over, and tells all viewers, as
+    /// `_meta.rho.api_run`.
+    #[allow(dead_code)] // until the endpoints of `docs/api.md` step 4
+    pub(super) fn set_api_run(&self, on: bool) {
+        self.api_run.store(on, Ordering::Relaxed);
+        self.send_update(api_run_update(on), To::All);
+    }
+
+    pub(super) fn api_run(&self) -> bool {
+        self.api_run.load(Ordering::Relaxed)
+    }
+
+    /// Answers a question nobody can answer during a run of the API, and
+    /// shows that.
+    fn unattended(&self, what: &str) -> bool {
+        if !self.api_run() {
+            return false;
+        }
+        let ev = AgentEvent::Notice {
+            kind: NoteType::Info,
+            title: "Denied automatically (API session)",
+            text: what,
+            is_error: false,
+            card: None,
+        };
+        self.send(ev, To::All);
+        true
     }
 
     /// Tells all viewers the queued prompts, as `_meta.rho.queue`.
@@ -536,6 +569,8 @@ impl AcpFrontend {
         if !caught_up {
             let busy = self.busy.load(Ordering::Relaxed);
             self.deliver(v, busy_update(busy), To::Only(conn), None);
+            let api_run = api_run_update(self.api_run());
+            self.deliver(v, api_run, To::Only(conn), None);
             let queue = queue_update(&self.queue.lock().unwrap());
             self.deliver(v, queue, To::Only(conn), None);
         }
@@ -884,6 +919,9 @@ impl Frontend for AcpFrontend {
         reject: &'a str,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            if self.unattended(title) {
+                return false;
+            }
             let mut fields = ToolCallUpdateFields::new().title(title.to_string());
             // Clients show one line of title; the rest goes into the card.
             // Only for our own card, so a real tool call keeps its content.
@@ -918,6 +956,9 @@ impl Frontend for AcpFrontend {
 
     fn ask<'a>(&'a self, form: &'a Form) -> BoxFuture<'a, FormReply> {
         Box::pin(async move {
+            if self.unattended(&form.message) {
+                return FormReply::Declined;
+            }
             // Without viewers it waits for one.
             let unsupported = {
                 let viewers = self.viewers.lock().unwrap();
@@ -1034,6 +1075,19 @@ mod tests {
         t.push(Entry::Text("third".into()));
         // The first epoch is gone; text does not merge across epochs.
         assert_eq!(texts(&t, false), ["second", "third"]);
+    }
+
+    #[tokio::test]
+    async fn nobody_answers_during_a_run_of_the_api() {
+        let a = AcpFrontend::new(Path::new("/w"));
+        a.set_api_run(true);
+        // Without viewers both would wait for one.
+        assert!(!a.confirm(None, "Run it?").await);
+        let form = Form {
+            message: "Which?".into(),
+            fields: vec![],
+        };
+        assert!(matches!(a.ask(&form).await, FormReply::Declined));
     }
 
     #[test]

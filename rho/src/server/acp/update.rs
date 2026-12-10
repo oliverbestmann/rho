@@ -150,6 +150,13 @@ pub(super) fn reset_update() -> SessionUpdate {
     )
 }
 
+/// `_meta.rho.api_run`: a run of the API is active, see `AcpFrontend::set_api_run`.
+pub(super) fn api_run_update(on: bool) -> SessionUpdate {
+    SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().meta(meta(serde_json::json!({ "rho": { "api_run": on } }))),
+    )
+}
+
 pub(super) fn busy_update(on: bool) -> SessionUpdate {
     SessionUpdate::SessionInfoUpdate(
         SessionInfoUpdate::new().meta(meta(serde_json::json!({ "rho": { "running": on } }))),

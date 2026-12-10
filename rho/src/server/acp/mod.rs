@@ -306,6 +306,9 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
             async move |req: PromptRequest,
                         responder: Responder<PromptResponse>,
                         cx: ConnectionTo<Client>| {
+                if prompt_state.hub.api_run(&req.session_id) {
+                    return responder.respond_with_error(api_run_error());
+                }
                 match slash_command(&req.prompt) {
                     Some((join::COMMAND, target)) => {
                         let (agent, state) = (prompt_state.agent.clone(), prompt_state.clone());
@@ -434,6 +437,9 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         responder: Responder<queue::QueueResponse>,
                         _cx| {
                 let (hub, sid) = (&queue_state.hub, &req.session_id);
+                if hub.api_run(sid) {
+                    return responder.respond_with_error(api_run_error());
+                }
                 if req.steer {
                     if !steer(hub, sid, queue_state.conn, req.text) {
                         return responder
@@ -456,6 +462,9 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         responder: Responder<queue::QueueResponse>,
                         _cx| {
                 let (hub, sid, conn) = (&unqueue_state.hub, &req.session_id, unqueue_state.conn);
+                if req.steer && hub.api_run(sid) {
+                    return responder.respond_with_error(api_run_error());
+                }
                 let Some(text) = hub.unqueue(sid, conn, req.id) else {
                     return responder
                         .respond_with_error(Error::invalid_params().data("unknown session"));
@@ -787,6 +796,12 @@ async fn turn(
 }
 
 /// The turn ended normally; a stopped or failed one holds the queue.
+/// For prompts while a run of the API is active, so they cannot change
+/// its result.
+fn api_run_error() -> Error {
+    Error::invalid_params().data("An API run is in progress; wait until it ends.")
+}
+
 fn ended_normally(result: &Option<anyhow::Result<provider::StopReason>>) -> bool {
     matches!(result, Some(Ok(provider::StopReason::EndTurn)))
 }

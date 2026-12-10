@@ -117,6 +117,7 @@
     [commands]="commands()"
     [running]="running()"
     [ready]="ready()"
+    [locked]="apiRun() ? 'API run in progress' : undefined"
     (send)="send()"
     (cancel)="cancel()"
   />

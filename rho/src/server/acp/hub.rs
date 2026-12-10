@@ -277,6 +277,13 @@ impl Hub {
         sessions.get(sid).is_some_and(|e| !e.running.is_empty())
     }
 
+    /// A run of the API is active in the session; clients may not prompt.
+    pub(super) fn api_run(&self, sid: &SessionId) -> bool {
+        let sid = &self.resolve(sid);
+        let sessions = self.sessions.lock().unwrap();
+        sessions.get(sid).is_some_and(|e| e.frontend.api_run())
+    }
+
     /// The session is open, and nothing runs or waits in its queue.
     pub(super) fn idle(&self, sid: &SessionId) -> bool {
         let sid = &self.resolve(sid);

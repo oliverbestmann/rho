@@ -16,7 +16,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 
 - [x] 1. `api_users` table, `rho user` CLI, token check for `/rho/v1` (`features/api/`)
 - [x] 2. Presets and session setup from a preset (`features/api/{preset,start}.rs`); the endpoints in step 4 call `start::start`
-- [ ] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
+- [x] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
 - [ ] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
 - [ ] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections
 - [ ] 6. Limits: `max_runs`, `run_timeout`, `max_cost`
@@ -61,3 +61,8 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - Temporary directories are kept for at least `run_timeout`, also with `--temp-days 0`, so a running session never loses its directory. A directory without a saved session goes by its own modification time.
 - `rho user add/set` loads the presets from `config.d`, refuses presets missing there, and refuses presets whose features the user may not turn on.
 - `start` is unused outside tests until step 4 (`#[allow(dead_code)]` on the module), as are `Preset::output` (step 5) and `description` (read only by people).
+- API step 3: one flag on the session's frontend, `AcpFrontend::set_api_run`, marks an active run of the API. While it is set, `confirm` denies and `ask` declines at once, and rho refuses `session/prompt` (slash commands included), `_rho/queue` and steering from ACP clients. Outside API runs a person can use the session as usual, so the unattended behaviour is tied to the run, not to the session. `set_api_run` is unused outside tests until step 4.
+- The "Denied automatically (API session)" note is a live notice to the viewers; it is not saved in the history, because the frontend has no access to the session's notes.
+- Cancelling and config changes (model, thinking) from the web stay allowed during an API run, so a person can stop a run that goes wrong.
+- The unattended note goes into the system prompt of every session of the API (`preset::Lock`), before the preset's `system` text.
+- Web: `_meta.rho.api_run` sets `SessionState.apiRun`; the composer gets `locked`, which disables the field and the send button and shows the reason as placeholder.

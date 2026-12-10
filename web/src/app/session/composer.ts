@@ -89,8 +89,9 @@ export function readImage(file: File): Promise<Image> {
         matInput
         cdkTextareaAutosize
         cdkAutosizeMaxRows="8"
-        placeholder="Message"
+        [placeholder]="locked() ?? 'Message'"
         aria-label="Message"
+        [disabled]="!!locked()"
         [matAutocomplete]="slash"
         [value]="draft()"
         (input)="draft.set($any($event.target).value)"
@@ -198,6 +199,8 @@ export class Composer {
   readonly running = input(false);
   /** The session takes prompts. */
   readonly ready = input(false);
+  /** Why the session takes no prompts now, shown in the disabled field. */
+  readonly locked = input<string>();
   /** The session options, toggled by the settings button. */
   readonly optionsOpen = model(false);
   /** Images sent with the draft. */
@@ -217,7 +220,10 @@ export class Composer {
 
   /** rho queues text only, so images wait until the turn ended. */
   protected readonly canSend = computed(
-    () => this.ready() && (this.images().length ? !this.running() : !!this.draft().trim()),
+    () =>
+      this.ready() &&
+      !this.locked() &&
+      (this.images().length ? !this.running() : !!this.draft().trim()),
   );
 
   protected onPaste(e: ClipboardEvent) {

@@ -174,6 +174,9 @@ export class Session {
     return u && u.size > 0 ? u : undefined;
   });
 
+  /** rho refuses prompts while a run of its API is active. */
+  protected readonly apiRun = computed(() => !!this.opened()?.state.apiRun());
+
   /** A turn runs, so a send goes to rho's queue. */
   protected readonly running = computed(
     () => this.acp.prompting().has(this.id()) || !!this.opened()?.state.running(),

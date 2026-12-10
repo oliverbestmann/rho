@@ -110,8 +110,14 @@ impl Active {
     }
 }
 
+const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this session \
+    through rho's API, and nobody watches it. Nobody can answer questions or approve \
+    actions: requests for approval are denied. Finish the task with what you have, and \
+    say in your answer what you could not do.\n</unattended>";
+
 /// Locks a session of the API to its preset: one profile, only the
-/// preset's features on, and its system text.
+/// preset's features on, a note that it runs unattended, and the preset's
+/// system text.
 pub(crate) struct Lock;
 
 impl Extension for Lock {
@@ -123,6 +129,7 @@ impl Extension for Lock {
         for f in &mut session.features {
             f.enabled = preset.features.contains(&f.id);
         }
+        session.system += UNATTENDED;
         if let Some(system) = &preset.system {
             session.system += &format!("\n\n{}", system.trim());
         }

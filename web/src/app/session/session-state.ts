@@ -25,6 +25,8 @@ export class SessionState {
   readonly commands = signal<acp.AvailableCommand[]>([]);
   /** A turn runs, from any client; rho sends it in `_meta.rho.running`. */
   readonly running = signal(false);
+  /** A run of rho's API is active: rho refuses prompts; in `_meta.rho.api_run`. */
+  readonly apiRun = signal(false);
   /** Prompts rho runs after the current turn, from any client; in `_meta.rho.queue`. */
   readonly queue = signal<Queued[]>([]);
   /** Where rho's last update was in its transcript, `_meta.rho.cursor`; sent back on a reload. */
@@ -99,6 +101,8 @@ export class SessionState {
         if (u.title) this.title.set(u.title);
         const running = rhoRunning(u._meta);
         if (running !== undefined) this.running.set(running);
+        const apiRun = rhoMeta(u._meta)?.['api_run'];
+        if (typeof apiRun === 'boolean') this.apiRun.set(apiRun);
         const queue = rhoMeta(u._meta)?.['queue'];
         if (Array.isArray(queue)) this.queue.set(queue as Queued[]);
         break;
