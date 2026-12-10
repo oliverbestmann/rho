@@ -11,7 +11,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
 import { ago } from '../time';
-import { allTags, dir, hue, isRunning, matches, tagsOf, withTags } from './list';
+import { allTags, dir, hue, isRunning, matches, projectOf, tagsOf, withTags } from './list';
 
 @Component({
   selector: 'app-sessions',
@@ -72,7 +72,16 @@ import { allTags, dir, hue, isRunning, matches, tagsOf, withTags } from './list'
         (change)="filter($event)"
       >
         @for (t of tags(); track t) {
-          <mat-chip-option [value]="t" [selected]="selected().includes(t)">{{ t }}</mat-chip-option>
+          @if (projectOf(t); as p) {
+            <!-- The avatar must be a direct child to be projected. -->
+            <mat-chip-option class="project" [value]="t" [selected]="selected().includes(t)">
+              <mat-icon matChipAvatar>folder_special</mat-icon>{{ p }}
+            </mat-chip-option>
+          } @else {
+            <mat-chip-option [value]="t" [selected]="selected().includes(t)">{{
+              t
+            }}</mat-chip-option>
+          }
         }
       </mat-chip-listbox>
     }
@@ -123,6 +132,9 @@ import { allTags, dir, hue, isRunning, matches, tagsOf, withTags } from './list'
       max-width: 760px;
       margin: 8px auto;
       padding: 0 16px;
+    }
+    .tag-filter .project {
+      --mat-chip-container-shape-radius: var(--mat-sys-corner-full);
     }
     .tag-filter {
       display: block;
@@ -190,6 +202,7 @@ export class Sessions {
   protected readonly hue = hue;
   protected readonly isRunning = isRunning;
   protected readonly tagsOf = tagsOf;
+  protected readonly projectOf = projectOf;
   protected readonly errorText = errorText;
 
   protected readonly sessions = resource({

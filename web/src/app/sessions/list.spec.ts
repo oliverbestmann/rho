@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { allTags, matches, tagsOf, withTags } from './list';
+import { allTags, matches, projectOf, tagsOf, withTags } from './list';
 
 const session = (sessionId: string, tags?: unknown, title?: string): acp.SessionInfo => ({
   sessionId,
@@ -15,6 +15,11 @@ describe('session tags', () => {
     session('c'),
     session('d', 'not a list'),
   ];
+
+  it('takes the project name out of a project tag', () => {
+    expect(projectOf('project:rho')).toBe('rho');
+    expect(projectOf('web')).toBeUndefined();
+  });
 
   it('reads _meta.rho.tags', () => {
     expect(tagsOf(sessions[0])).toEqual(['project:rho', 'web']);

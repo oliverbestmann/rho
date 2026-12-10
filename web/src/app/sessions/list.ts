@@ -24,6 +24,11 @@ export function tagsOf(s: acp.SessionInfo): string[] {
   return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
 }
 
+/** The project name of a `project:<name>` tag, else undefined. */
+export function projectOf(tag: string) {
+  return tag.startsWith('project:') ? tag.slice('project:'.length) : undefined;
+}
+
 /** The lowercase words of a search query. */
 function words(query: string) {
   return query.toLowerCase().split(/\s+/).filter(Boolean);
