@@ -109,7 +109,13 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         let http = reqwest::Client::new();
-        let store = |key| Arc::new(AuthStore::new(AuthStore::default_path(), http.clone(), key));
+        let store = |key| {
+            Arc::new(AuthStore::new(
+                AuthStore::default_path(&crate::config_dir()),
+                http.clone(),
+                key,
+            ))
+        };
         let mut providers = Registry::default();
         providers.register(
             anthropic::NAME,
@@ -239,7 +245,13 @@ pub async fn run(options: Options) -> Result<()> {
 /// Refreshes the logins at start and then once a day, so a refresh token
 /// does not expire while no session uses its account.
 async fn renew_logins(http: reqwest::Client) {
-    let store = |key| AuthStore::new(AuthStore::default_path(), http.clone(), key);
+    let store = |key| {
+        AuthStore::new(
+            AuthStore::default_path(&crate::config_dir()),
+            http.clone(),
+            key,
+        )
+    };
     let (claude, github) = (store(anthropic::NAME), store(copilot::KEY));
     let mut daily = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
     loop {
@@ -423,7 +435,11 @@ async fn one_shot(agent: Agent, prompt: String) -> Result<()> {
 
 async fn login() -> Result<()> {
     let http = &reqwest::Client::new();
-    let store = AuthStore::new(AuthStore::default_path(), http.clone(), anthropic::NAME);
+    let store = AuthStore::new(
+        AuthStore::default_path(&crate::config_dir()),
+        http.clone(),
+        anthropic::NAME,
+    );
     let pkce = Pkce::generate()?;
     eprintln!(
         "Open this URL, sign in, then paste the code shown by Anthropic:\n\n{}\n",
@@ -442,7 +458,11 @@ async fn login() -> Result<()> {
 
 async fn login_copilot() -> Result<()> {
     let http = &reqwest::Client::new();
-    let store = AuthStore::new(AuthStore::default_path(), http.clone(), copilot::KEY);
+    let store = AuthStore::new(
+        AuthStore::default_path(&crate::config_dir()),
+        http.clone(),
+        copilot::KEY,
+    );
     let device = copilot::start_login(http).await?;
     eprintln!(
         "Open {} and enter the code {}\nWaiting...",

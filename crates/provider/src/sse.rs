@@ -4,7 +4,7 @@ use anyhow::Result;
 use futures::stream::{self, BoxStream};
 use futures::{StreamExt, TryStreamExt};
 
-use crate::provider::Event;
+use crate::Event;
 
 /// Events of a streamed response; `send` makes the request, `feed` parses
 /// the body chunks (e.g. `SseParser::feed`).

@@ -7,7 +7,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 1. Merge `agent` into `rho`: features in `rho/src/features/`, `features::extensions()` holds the hook order, `main.rs` only sets the allocator and calls `rho::run`
 - [x] 2. Group the modules (`engine/`, `server/`, `features/`); project and MCP store code moved into `features/project/store.rs` and `features/mcp/store.rs`; migrations in `store/migrations.rs`
 - [x] 3. Narrow visibility, delete dead code: no dead code found; modules the tests do not use are `pub(crate)`
-- [ ] 4. Extract `crates/provider`
+- [x] 4. Extract `crates/provider` (`rho-provider`): providers, auth, `id_type!`, `Pattern`; rho re-exports it as `crate::provider`
 - [ ] 5. Tags in `session_tags`
 - [ ] 6. Project as `sessions.project`
 - [ ] Docs: ADR "One application crate", ADR amendments, README
@@ -29,6 +29,8 @@ Incremental `cargo test --workspace --no-run` before the merge (2026-12-10): 17 
 
 After the merge: 33 s after touching `rho/src/lib.rs`, 23 s after touching a feature. A full `cargo test --workspace` takes 53 s. The extra time is compiling one larger crate, not linking ONNX Runtime, so an `embeddings` cargo feature would not help. Extracting the providers (step 4) takes some code out of the rebuild.
 
+After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a feature.
+
 ## Assumptions
 
 - The feature modules are `pub(crate)`; only `features::extensions()` is public, for `main.rs`.
@@ -36,3 +38,6 @@ After the merge: 33 s after touching `rho/src/lib.rs`, 23 s after touching a fea
 - Large single-file features (`history.rs`, `memory.rs`) stay single files; only `project` and `mcp` became directories, for their store code.
 - Dead code check: with every module crate-private, the compiler reported only four unused items, and the tests use all four. So step 3 narrows whole modules (`config`, `openai`, `engine::{form, profile, prompt}`, `server::{api, tts}`) instead of rewriting 371 items one by one.
 - `PROJECT_KEY` lives in `features::project`; `store::tags` reads it from there until step 6.
+- `rho-provider` depends on `rusqlite`, because `id_type!` and `ModelSpec` implement the SQLite conversions, and the orphan rule (a crate can only implement a foreign trait for its own types) keeps those impls in the crate that defines the types.
+- `AuthStore::default_path` takes rho's config dir as an argument, so the provider crate never reads rho's config location itself.
+- rho re-exports `anthropic`, `auth`, `copilot`, `id`, `id_type` and `openai_chat` at the crate root, so existing `crate::anthropic` paths and the tests stay unchanged.

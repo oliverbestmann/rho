@@ -313,7 +313,11 @@ impl OpenAi {
     fn copilot(c: CopilotConfig) -> Result<Self> {
         use crate::auth::AuthStore;
         let http = http()?;
-        let store = AuthStore::new(AuthStore::default_path(), http.clone(), crate::copilot::KEY);
+        let store = AuthStore::new(
+            AuthStore::default_path(&crate::config_dir()),
+            http.clone(),
+            crate::copilot::KEY,
+        );
         if store.load()?.is_none() {
             bail!("{KEY}: not signed in to GitHub Copilot; run `rho login github-copilot`");
         }

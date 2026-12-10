@@ -25,7 +25,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::auth::{AuthStore, ClientId, CredentialKind, Credentials, Secret};
-use crate::provider::{
+use crate::{
     Content, Event, ModelId, ModelInfo, Provider, ProviderName, Request, Role, Thinking, sse,
 };
 use crate::{anthropic, openai, openai_chat};
@@ -157,7 +157,7 @@ impl Provider for Copilot {
     }
 
     fn models(&self) -> Vec<ModelInfo> {
-        crate::provider::embedded_models(&KEY)
+        crate::embedded_models(&KEY)
     }
 }
 
@@ -310,7 +310,7 @@ pub async fn finish_login(http: &reqwest::Client, device: &Device) -> Result<Cre
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::{Message, Thinking, ToolCallId};
+    use crate::{Message, Thinking, ToolCallId};
 
     #[test]
     fn base_url_from_proxy_endpoint() {

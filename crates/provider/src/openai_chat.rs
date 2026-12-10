@@ -18,7 +18,7 @@ use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::provider::{
+use crate::{
     Content, Event, ImageSource, ModelId, ModelInfo, Price, Provider, Request, Role, StopReason,
     ToolCallId, ToolName, Usage, sse,
 };
@@ -477,13 +477,13 @@ mod tests {
         let responses = crate::openai::build_body(&Request {
             model: ModelId::new("gpt"),
             system: String::new(),
-            messages: vec![crate::provider::Message {
+            messages: vec![crate::Message {
                 role: Role::Assistant,
                 content: vec![thinking.clone()],
             }],
             tools: vec![],
             max_tokens: 1,
-            thinking: crate::provider::Thinking::Off,
+            thinking: crate::Thinking::Off,
         });
         assert_eq!(responses["input"], json!([]));
     }
@@ -494,13 +494,13 @@ mod tests {
             model: ModelId::new("gemini"),
             system: String::new(),
             messages: vec![],
-            tools: vec![crate::provider::ToolSpec {
-                name: crate::provider::ToolName::new("List"),
+            tools: vec![crate::ToolSpec {
+                name: crate::ToolName::new("List"),
                 description: "d".into(),
                 input_schema: json!({"type": "object"}),
             }],
             max_tokens: 1,
-            thinking: crate::provider::Thinking::Off,
+            thinking: crate::Thinking::Off,
         });
         let parameters = &body["tools"][0]["function"]["parameters"];
         assert_eq!(parameters, &json!({"type": "object", "properties": {}}));

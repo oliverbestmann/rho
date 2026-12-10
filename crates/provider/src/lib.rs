@@ -11,6 +11,12 @@ use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod anthropic;
+pub mod auth;
+pub mod copilot;
+pub mod id;
+pub(crate) mod openai;
+pub mod openai_chat;
 pub mod sse;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -628,7 +634,7 @@ impl std::fmt::Display for ModelSpec {
 #[derive(Default, Clone)]
 pub struct Registry {
     providers: HashMap<ProviderName, Arc<dyn Provider>>,
-    allow: Option<Arc<[crate::engine::models::Pattern]>>,
+    allow: Option<Arc<[crate::Pattern]>>,
 }
 
 impl Registry {
@@ -637,7 +643,7 @@ impl Registry {
     }
 
     /// The same providers, limited to the models `allow` matches.
-    pub fn restricted(&self, allow: Option<Arc<[crate::engine::models::Pattern]>>) -> Self {
+    pub fn restricted(&self, allow: Option<Arc<[crate::Pattern]>>) -> Self {
         Self {
             providers: self.providers.clone(),
             allow,
@@ -645,7 +651,7 @@ impl Registry {
     }
 
     pub fn allows(&self, spec: &ModelSpec) -> bool {
-        crate::engine::models::allows(self.allow.as_deref(), spec)
+        crate::allows(self.allow.as_deref(), spec)
     }
 
     /// Every allowed model of every provider, providers in name order.
@@ -678,10 +684,70 @@ impl Registry {
     }
 }
 
+/// A `provider/model` name where `*` matches anything, `/` included:
+/// `*`, `anthropic/*`, `home/anthropic/*`, `*/claude-*`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Pattern {
+    source: String,
+    regex: regex::Regex,
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.source == other.source
+    }
+}
+
+impl TryFrom<String> for Pattern {
+    type Error = anyhow::Error;
+
+    fn try_from(s: String) -> Result<Self> {
+        let named = s
+            .split_once('/')
+            .is_some_and(|(p, m)| !p.is_empty() && !m.is_empty());
+        if s != "*" && !named {
+            anyhow::bail!("model pattern must be `*` or `provider/model`, got {s:?}");
+        }
+        let regex = format!("^{}$", regex::escape(&s).replace(r"\*", ".*"));
+        Ok(Self {
+            regex: regex::Regex::new(&regex)?,
+            source: s,
+        })
+    }
+}
+
+impl Pattern {
+    pub fn matches(&self, spec: &ModelSpec) -> bool {
+        self.regex.is_match(&spec.to_string())
+    }
+}
+
+/// Whether `spec` matches one of `allow`; `None` allows every model.
+pub fn allows(allow: Option<&[Pattern]>, spec: &ModelSpec) -> bool {
+    allow.is_none_or(|a| a.iter().any(|p| p.matches(spec)))
+}
+
+/// Stored as "provider/model".
+impl rusqlite::types::FromSql for ModelSpec {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        value
+            .as_str()?
+            .parse()
+            .map_err(|e: anyhow::Error| rusqlite::types::FromSqlError::Other(e.into()))
+    }
+}
+
+impl rusqlite::types::ToSql for ModelSpec {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        Ok(self.to_string().into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::ModelId;
+    use crate::ModelId;
 
     #[test]
     fn embedded_models_parse_for_each_provider() {

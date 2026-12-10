@@ -2945,8 +2945,8 @@ dependencies = [
  "mimalloc",
  "mime_guess",
  "nono",
- "regex",
  "reqwest 0.13.5",
+ "rho-provider",
  "rmcp",
  "rusqlite",
  "schemars 1.2.3",
@@ -2962,6 +2962,26 @@ dependencies = [
  "tokio-util",
  "tower-http 0.7.1",
  "tungstenite 0.30.0",
+]
+
+[[package]]
+name = "rho-provider"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "futures",
+ "getrandom 0.4.3",
+ "image",
+ "regex",
+ "reqwest 0.13.5",
+ "rusqlite",
+ "schemars 1.2.3",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

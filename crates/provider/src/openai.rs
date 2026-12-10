@@ -8,9 +8,7 @@
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::provider::{
-    Content, Event, ImageSource, Request, Role, StopReason, ToolCallId, ToolName, Usage,
-};
+use crate::{Content, Event, ImageSource, Request, Role, StopReason, ToolCallId, ToolName, Usage};
 
 /// A thinking block holding an OpenAI reasoning item. Anthropic signatures
 /// are base64, so they never start with `{`. Each API skips the other's.
@@ -115,7 +113,7 @@ pub fn build_body(request: &Request) -> Value {
             .collect();
     }
     // shortcut: effort names are sent as they are; models without xhigh/max reject them, clamp per model if that bites.
-    if request.thinking != crate::provider::Thinking::Off {
+    if request.thinking != crate::Thinking::Off {
         body["reasoning"] = json!({"effort": request.thinking.as_str(), "summary": "auto"});
         body["include"] = json!(["reasoning.encrypted_content"]);
     }
@@ -141,7 +139,7 @@ pub struct SseParser {
 impl SseParser {
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Result<Event>> {
         let mut out = Vec::new();
-        for data in crate::provider::sse::data(&mut self.buf, bytes) {
+        for data in crate::sse::data(&mut self.buf, bytes) {
             if let Err(e) = self.handle(&data, &mut out) {
                 out.push(Err(e));
             }
@@ -222,8 +220,8 @@ impl SseParser {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::ModelId;
-    use crate::provider::{Message, Thinking, ToolSpec};
+    use crate::ModelId;
+    use crate::{Message, Thinking, ToolSpec};
 
     #[test]
     fn body_replays_reasoning_calls_and_results() {

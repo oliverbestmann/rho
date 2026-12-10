@@ -21,7 +21,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::auth::AuthStore;
-use crate::provider::{
+use crate::{
     Content, Event, ImageSource, LimitWindow, Limits, Message, ModelId, ModelInfo, Provider,
     ProviderName, Request, Role, StopReason, Thinking, ToolCallId, ToolName, ToolSpec, Usage, sse,
 };
@@ -119,7 +119,7 @@ impl Provider for Anthropic {
     }
 
     fn models(&self) -> Vec<ModelInfo> {
-        crate::provider::embedded_models(&NAME)
+        crate::embedded_models(&NAME)
     }
 
     /// Unlisted models get the 1M window of the current ones.

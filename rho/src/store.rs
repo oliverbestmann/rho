@@ -19,8 +19,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
-
 use crate::engine::extension::{Diff, ProfileId};
 use crate::engine::feature::FeatureId;
 use crate::provider::{Content, Message, ModelSpec, Role, Thinking, ToolCallId, Usage};
@@ -1087,22 +1085,6 @@ impl Store {
             Ok(())
         })
         .await
-    }
-}
-
-/// Stored as "provider/model".
-impl FromSql for ModelSpec {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        value
-            .as_str()?
-            .parse()
-            .map_err(|e: anyhow::Error| FromSqlError::Other(e.into()))
-    }
-}
-
-impl ToSql for ModelSpec {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        Ok(self.to_string().into())
     }
 }
 

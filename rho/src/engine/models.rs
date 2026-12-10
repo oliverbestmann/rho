@@ -21,7 +21,8 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-use crate::provider::ModelSpec;
+pub use crate::provider::Pattern;
+use crate::provider::{ModelSpec, allows};
 
 /// Config id of the model option for paths without a rule.
 pub const MODEL_KEY: &str = "model";
@@ -70,45 +71,6 @@ impl TryFrom<BTreeMap<String, RawRule>> for Config {
     }
 }
 
-/// A `provider/model` name where `*` matches anything, `/` included:
-/// `*`, `anthropic/*`, `home/anthropic/*`, `*/claude-*`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Pattern {
-    source: String,
-    regex: regex::Regex,
-}
-
-impl PartialEq for Pattern {
-    fn eq(&self, other: &Self) -> bool {
-        self.source == other.source
-    }
-}
-
-impl TryFrom<String> for Pattern {
-    type Error = anyhow::Error;
-
-    fn try_from(s: String) -> Result<Self> {
-        let named = s
-            .split_once('/')
-            .is_some_and(|(p, m)| !p.is_empty() && !m.is_empty());
-        if s != "*" && !named {
-            bail!("model pattern must be `*` or `provider/model`, got {s:?}");
-        }
-        let regex = format!("^{}$", regex::escape(&s).replace(r"\*", ".*"));
-        Ok(Self {
-            regex: regex::Regex::new(&regex)?,
-            source: s,
-        })
-    }
-}
-
-impl Pattern {
-    pub fn matches(&self, spec: &ModelSpec) -> bool {
-        self.regex.is_match(&spec.to_string())
-    }
-}
-
 /// What applies to one cwd.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Policy {
@@ -124,10 +86,6 @@ impl Policy {
     pub fn allows(&self, spec: &ModelSpec) -> bool {
         allows(self.allow.as_deref(), spec)
     }
-}
-
-pub(crate) fn allows(allow: Option<&[Pattern]>, spec: &ModelSpec) -> bool {
-    allow.is_none_or(|a| a.iter().any(|p| p.matches(spec)))
 }
 
 impl Config {

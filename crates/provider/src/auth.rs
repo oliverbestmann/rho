@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
-use crate::provider::ProviderName;
+use crate::ProviderName;
 
 crate::id_type! {
     /// An OAuth app's public client id.
@@ -235,12 +235,12 @@ impl AuthStore {
         Self { path, http, key }
     }
 
-    /// `$RHO_AUTH_FILE`, else `$XDG_CONFIG_HOME/rho/auth.json`, else `~/.config/rho/auth.json`.
-    pub fn default_path() -> PathBuf {
+    /// `$RHO_AUTH_FILE`, else `auth.json` in rho's config dir.
+    pub fn default_path(config_dir: &Path) -> PathBuf {
         if let Some(p) = std::env::var_os("RHO_AUTH_FILE") {
             return p.into();
         }
-        crate::config_dir().join("auth.json")
+        config_dir.join("auth.json")
     }
 
     pub fn path(&self) -> &Path {
