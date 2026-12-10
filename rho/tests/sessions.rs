@@ -1231,10 +1231,16 @@ async fn tag_commands_change_the_stored_tags() {
 
     let store = session.ctx.store().unwrap().clone();
     let saved = store.session(&SessionId::new("s1")).await.unwrap().unwrap();
+    let own = store
+        .tags(std::slice::from_ref(&saved.id))
+        .await
+        .unwrap()
+        .remove(&saved.id);
     assert_eq!(
-        rho::store::tags(&saved.extension_state),
+        rho::store::tags(own.unwrap(), &saved.extension_state),
         ["area:x", "project:rho", "web"]
     );
+    assert!(!saved.extension_state.contains_key("tags"));
     let replies = format!("{:?}", session.history);
     assert!(
         replies.contains("Tags: area:x, project:rho, web"),

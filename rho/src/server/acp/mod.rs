@@ -648,10 +648,15 @@ async fn list_sessions(
         .list(req.cwd.as_deref(), req.cursor.as_deref(), LIST_PAGE)
         .await?;
     // A page may hold fewer sessions then; the cursor still works.
-    let sessions = page
+    let listed: Vec<_> = page
         .sessions
         .into_iter()
         .filter(|s| s.alias_of.is_none())
+        .collect();
+    let ids: Vec<_> = listed.iter().map(|s| s.id.clone()).collect();
+    let mut own_tags = store.tags(&ids).await?;
+    let sessions = listed
+        .into_iter()
         .map(|s| {
             let sid = SessionId::new(s.id.to_string());
             let mut rho = serde_json::Map::new();
@@ -659,7 +664,8 @@ async fn list_sessions(
             if hub.busy(&sid) {
                 rho.insert("running".into(), true.into());
             }
-            let tags = crate::store::tags(&s.extension_state);
+            let own = own_tags.remove(&s.id).unwrap_or_default();
+            let tags = crate::store::tags(own, &s.extension_state);
             if !tags.is_empty() {
                 rho.insert("tags".into(), tags.into());
             }

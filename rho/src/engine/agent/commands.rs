@@ -4,7 +4,6 @@
 use anyhow::{Context as _, Result, bail};
 
 use crate::engine::extension::{CommandName, SlashCommand};
-use crate::store::TAGS_KEY;
 
 use crate::provider::{Content, NoteType};
 
@@ -73,11 +72,10 @@ impl Agent {
             "compact" => self.compact(session, args).await,
             "fork" => fork(session).await,
             "sessions:list" => list(session).await,
-            "tag:add" | "tag:remove" => change_tags(session, name == "tag:add", args),
-            "tags:list" => {
-                reply(session, "/tags:list", &tag_list(session));
-                Ok(())
-            }
+            "tag:add" | "tag:remove" => change_tags(session, name == "tag:add", args).await,
+            "tags:list" => tag_list(session)
+                .await
+                .map(|text| reply(session, "/tags:list", &text)),
             "redact" => self.redact(session, args).await,
             "usage" => {
                 let report = session.usage_report();
@@ -206,12 +204,20 @@ async fn list(session: &Session) -> Result<()> {
 
 /// `/tag:add` and `/tag:remove` (ADR 0083). `project:` tags come from
 /// the project, so they cannot be changed here.
-fn change_tags(session: &Session, add: bool, args: &str) -> Result<()> {
+async fn change_tags(session: &mut Session, add: bool, args: &str) -> Result<()> {
     let names: Vec<&str> = args.split_whitespace().collect();
     if names.is_empty() {
         bail!("usage: /tag:{} <tags>", if add { "add" } else { "remove" });
     }
-    let mut own: Vec<String> = session.ctx.stored(TAGS_KEY).unwrap_or_default();
+    // The tag rows need the session row.
+    session.try_save().await?;
+    let store = session.ctx.store().context("sessions are not saved")?;
+    let id = session.ctx.session_id();
+    let mut own = store
+        .tags(std::slice::from_ref(id))
+        .await?
+        .remove(id)
+        .unwrap_or_default();
     for name in names {
         if name.starts_with("project:") {
             bail!("{name} comes from the session's project; change it with /project.");
@@ -233,10 +239,10 @@ fn change_tags(session: &Session, add: bool, args: &str) -> Result<()> {
             }
         }
     }
-    own.sort();
-    session.ctx.set_stored(TAGS_KEY, own);
+    store.set_tags(id, own).await?;
     let title = if add { "/tag:add" } else { "/tag:remove" };
-    reply(session, title, &tag_list(session));
+    let text = tag_list(session).await?;
+    reply(session, title, &text);
     Ok(())
 }
 
@@ -248,13 +254,24 @@ fn valid_tag(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._-:".contains(c))
 }
 
-fn tag_list(session: &Session) -> String {
-    let tags = crate::store::tags(&session.ctx.all_stored());
-    if tags.is_empty() {
+async fn tag_list(session: &Session) -> Result<String> {
+    let own = match session.ctx.store() {
+        Some(store) => {
+            let id = session.ctx.session_id();
+            store
+                .tags(std::slice::from_ref(id))
+                .await?
+                .remove(id)
+                .unwrap_or_default()
+        }
+        None => Vec::new(),
+    };
+    let tags = crate::store::tags(own, &session.ctx.all_stored());
+    Ok(if tags.is_empty() {
         "No tags.".into()
     } else {
         format!("Tags: {}", tags.join(", "))
-    }
+    })
 }
 
 /// Shows a command's reply as a text note, saved with the session.

@@ -8,7 +8,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 2. Group the modules (`engine/`, `server/`, `features/`); project and MCP store code moved into `features/project/store.rs` and `features/mcp/store.rs`; migrations in `store/migrations.rs`
 - [x] 3. Narrow visibility, delete dead code: no dead code found; modules the tests do not use are `pub(crate)`
 - [x] 4. Extract `crates/provider` (`rho-provider`): providers, auth, `id_type!`, `Pattern`; rho re-exports it as `crate::provider`
-- [ ] 5. Tags in `session_tags`
+- [x] 5. Tags in `session_tags`: migration with `json_each`, `Store::tags`/`set_tags`, fork copies tags, ADR 0083 amended
 - [ ] 6. Project as `sessions.project`
 - [ ] Docs: ADR "One application crate", ADR amendments, README
 
@@ -41,3 +41,5 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - `rho-provider` depends on `rusqlite`, because `id_type!` and `ModelSpec` implement the SQLite conversions, and the orphan rule (a crate can only implement a foreign trait for its own types) keeps those impls in the crate that defines the types.
 - `AuthStore::default_path` takes rho's config dir as an argument, so the provider crate never reads rho's config location itself.
 - rho re-exports `anthropic`, `auth`, `copilot`, `id`, `id_type` and `openai_chat` at the crate root, so existing `crate::anthropic` paths and the tests stay unchanged.
+- `/tag:add` and `/tag:remove` save the session before writing tag rows, because a new session has no row until its first save.
+- `Store::tags` takes a list of ids and returns a map, so `session/list` and the single-session commands use the same query.

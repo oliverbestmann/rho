@@ -193,6 +193,23 @@ CREATE INDEX requests_by_session ON requests (session_id);
 "#,
     crate::features::project::store::MIGRATION,
     crate::features::mcp::store::MIGRATION,
+    r#"
+-- A session's own tags (ADR 0083), moved out of `extension_state`.
+CREATE TABLE session_tags (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    tag TEXT NOT NULL CHECK (tag <> ''),
+    PRIMARY KEY (session_id, tag)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX session_tags_by_tag ON session_tags (tag);
+
+INSERT OR IGNORE INTO session_tags (session_id, tag)
+    SELECT s.id, t.value FROM sessions s, json_each(s.extension_state, '$.tags') t
+    WHERE json_type(s.extension_state, '$.tags') = 'array' AND t.type = 'text' AND t.value <> '';
+
+UPDATE sessions SET extension_state = json_remove(extension_state, '$.tags')
+    WHERE json_type(extension_state, '$.tags') IS NOT NULL;
+"#,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

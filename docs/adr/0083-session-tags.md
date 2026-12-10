@@ -19,7 +19,7 @@ scrolling or searching by title.
   `/project`. `store::tags` returns the own tags plus the project tag,
   sorted.
 - `/tag:add <tags>`, `/tag:remove <tags>` and `/tags:list` are rho's own
-  slash commands (`rho/src/agent/commands.rs`), so only the user can tag. A
+  slash commands (`rho/src/engine/agent/commands.rs`), so only the user can tag. A
   tag has ASCII letters, digits, `.`, `_`, `-` and `:`, starts with a letter
   or digit, and has at most 64 characters. Both commands refuse `project:`
   tags, and `/tag:remove` refuses a tag the session does not have. A command
@@ -51,3 +51,18 @@ over what `session/list` returns, not over message contents.
 - The query also filters the chips: a chip shows when it contains one of the
   query words. Selected chips always show, so they can be cleared.
 - The query is in the URL as `?q=`, beside `?tag=`.
+
+## Amendment: tags in a table
+
+A session's own tags moved from `extension_state` into their own table, so
+tag queries (such as the planned API's `user:` and `api` tags) can use an
+index instead of parsing every session's JSON.
+
+- `session_tags (session_id, tag)` has one row per tag, with an index on
+  `tag`, and its rows go away with the session. A migration copied the
+  existing arrays with `json_each` and removed the `tags` key from
+  `extension_state`; `store::TAGS_KEY` is gone.
+- `/tag:add` and `/tag:remove` save the session first, because the rows need
+  its row, then replace the session's rows. `/fork` copies them.
+- `session/list` loads the tags of the listed sessions with one query
+  (`Store::tags`). `store::tags(own, state)` still adds `project:<name>`.

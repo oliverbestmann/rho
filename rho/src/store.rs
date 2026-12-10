@@ -76,27 +76,20 @@ pub struct SessionInfo {
     pub alias_of: Option<SessionId>,
 }
 
-/// The `extension_state` key of a session's own tags (ADR 0083), a sorted
-/// array set by `/tag:add` and `/tag:remove`.
-pub const TAGS_KEY: &str = "tags";
-
-/// A session's tags from its `extension_state`: its own plus
+/// A session's tags (ADR 0083): its `own` ones, from `Store::tags`, plus
 /// `project:<name>` while it belongs to a project, sorted.
-pub fn tags(state: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
-    let own = state.get(TAGS_KEY).and_then(|v| v.as_array());
-    let mut tags: Vec<String> = own
-        .into_iter()
-        .flatten()
-        .filter_map(|t| t.as_str().map(Into::into))
-        .collect();
+pub fn tags(
+    mut own: Vec<String>,
+    state: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<String> {
     if let Some(project) = state
         .get(crate::features::project::PROJECT_KEY)
         .and_then(|v| v.as_str())
     {
-        tags.push(format!("project:{project}"));
+        own.push(format!("project:{project}"));
     }
-    tags.sort();
-    tags
+    own.sort();
+    own
 }
 
 /// The ACP frontend's transcript, see `Store::save_transcript`.
@@ -960,6 +953,11 @@ impl Store {
                 params![id, to],
             )?;
             tx.execute(
+                "INSERT INTO session_tags (session_id, tag)
+                 SELECT ?2, tag FROM session_tags WHERE session_id = ?1",
+                params![id, to],
+            )?;
+            tx.execute(
                 "INSERT INTO diffs (session_id, tool_use_id, path, old, new, created_at)
                  SELECT ?2, tool_use_id, path, old, new, created_at
                  FROM diffs WHERE session_id = ?1",
@@ -976,6 +974,42 @@ impl Store {
                     now
                 ],
             )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The own tags of each of `ids` that has any (ADR 0083), sorted.
+    pub async fn tags(&self, ids: &[SessionId]) -> Result<HashMap<SessionId, Vec<String>>> {
+        let ids = serde_json::to_string(ids)?;
+        self.call(move |c| {
+            let mut stmt = c.prepare(
+                "SELECT session_id, tag FROM session_tags
+                 WHERE session_id IN (SELECT value FROM json_each(?1)) ORDER BY tag",
+            )?;
+            let mut tags = HashMap::<SessionId, Vec<String>>::new();
+            for row in stmt.query_map([ids], |r| Ok((r.get(0)?, r.get(1)?)))? {
+                let (id, tag) = row?;
+                tags.entry(id).or_default().push(tag);
+            }
+            Ok(tags)
+        })
+        .await
+    }
+
+    /// Replaces the session's own tags.
+    pub(crate) async fn set_tags(&self, id: &SessionId, tags: Vec<String>) -> Result<()> {
+        let id = id.clone();
+        self.call(move |c| {
+            let tx = c.transaction()?;
+            tx.execute("DELETE FROM session_tags WHERE session_id = ?1", [&id])?;
+            for tag in tags {
+                tx.execute(
+                    "INSERT OR IGNORE INTO session_tags (session_id, tag) VALUES (?1, ?2)",
+                    params![id, tag],
+                )?;
+            }
             tx.commit()?;
             Ok(())
         })
@@ -1227,6 +1261,48 @@ pub(crate) mod tests {
                 .unwrap()
                 .clone(),
         }
+    }
+
+    #[tokio::test]
+    async fn tags_move_to_their_table_and_fork_along() {
+        let conn = Connection::open_in_memory().unwrap();
+        let before = migrations::MIGRATIONS.len() - 1;
+        for sql in &migrations::MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as i64)
+            .unwrap();
+        conn.execute(
+            r#"INSERT INTO sessions (id, cwd, model, thinking, created_at, updated_at, extension_state)
+               VALUES ('s', '/w', 'p/m', 'low', 0, 0, '{"tags":["web","a:b"],"x":1}')"#,
+            [],
+        )
+        .unwrap();
+        let store = Store::init(conn, ":memory:".into()).unwrap();
+        let s = SessionId::new("s");
+        let tags = |ids: &[&str]| {
+            let ids: Vec<_> = ids.iter().map(|i| SessionId::new(*i)).collect();
+            let store = store.clone();
+            async move { store.tags(&ids).await.unwrap() }
+        };
+        assert_eq!(tags(&["s"]).await[&s], ["a:b", "web"]);
+        let info = store.session(&s).await.unwrap().unwrap();
+        assert_eq!(
+            info.extension_state,
+            serde_json::json!({"x": 1}).as_object().unwrap().clone()
+        );
+
+        store.set_tags(&s, vec!["z".into()]).await.unwrap();
+        let to = SessionId::new("f");
+        store
+            .fork(&s, &to, "fork", Content::text("n"))
+            .await
+            .unwrap();
+        let all = tags(&["s", "f", "none"]).await;
+        assert_eq!(
+            (&all[&s], &all[&to], all.len()),
+            (&vec!["z".into()], &vec!["z".into()], 2)
+        );
     }
 
     #[tokio::test]
