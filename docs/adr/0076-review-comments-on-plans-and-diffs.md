@@ -23,8 +23,9 @@ comments with a permission answer.
   so the model gets them with the approved call's result, before it starts
   on the work.
 - Plans: the web client renders the plan of a `PresentPlan` call block by
-  block (paragraphs, headings, list items). Tapping a block opens a comment
-  box under it.
+  block (paragraphs, headings, list items). Each item of a nested list is a
+  block of its own, indented by its depth; its parent item keeps only its own
+  text. Tapping a block opens a comment box under it.
 - Diffs: the new tool `PresentDiff {path}` (agent crate, `review.rs`) takes
   a file with a unified diff, so a large diff does not pass through the
   model. Its `tool_call` hook checks that the sandbox can read the file,
