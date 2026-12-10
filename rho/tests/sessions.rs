@@ -12,8 +12,8 @@ use agent_client_protocol::v1::schema::{
     TextContent, ToolCallContent,
 };
 use agent_client_protocol::{Client, v1::ConnectionTo};
-use rho::agent::Agent;
-use rho::extension::{Context, Extension, NoFrontend};
+use rho::engine::agent::Agent;
+use rho::engine::extension::{Context, Extension, NoFrontend};
 use rho::provider::{
     Content, Event, Message, ModelSpec, NoteType, Role, StopReason, ToolCallId, ToolName, Usage,
 };
@@ -301,7 +301,7 @@ async fn changed_additional_directories_are_announced() {
         .unwrap();
     let granted = PathBuf::from("/granted");
     let mut policy = open.ctx.sandbox().unwrap();
-    policy.allow(&granted, rho::sandbox::Access::Read);
+    policy.allow(&granted, rho::engine::sandbox::Access::Read);
     open.ctx.set_sandbox(Some(policy));
     open.system += "\n\nfrom an extension";
 
@@ -582,7 +582,7 @@ async fn acp_load_hides_system_notes_and_shows_user_notes() {
 
 #[tokio::test]
 async fn acp_saves_notices_when_the_session_is_dropped() {
-    use rho::extension::{Context, Extension, SessionSetup};
+    use rho::engine::extension::{Context, Extension, SessionSetup};
     /// Hands out the session's context, to notify while it is idle.
     struct Grab(Arc<Mutex<Option<Context>>>);
     impl Extension for Grab {
@@ -598,13 +598,13 @@ async fn acp_saves_notices_when_the_session_is_dropped() {
     agent.extensions.push(Arc::new(Grab(Arc::clone(&grabbed))));
     let agent = Arc::new(agent);
     // One hub, like the daemon: separate ones would race for the store.
-    let hub = Arc::new(rho::acp::Hub::default());
+    let hub = Arc::new(rho::server::acp::Hub::default());
 
     let new_cwd = cwd.clone();
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -631,7 +631,7 @@ async fn acp_saves_notices_when_the_session_is_dropped() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -688,7 +688,7 @@ async fn load_with(agent: Arc<Agent>, cwd: &Path, terminal: bool) -> Vec<Session
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(
-                rho::acp::agent(agent.clone()),
+                rho::server::acp::agent(agent.clone()),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(
                         InitializeRequest::new(ProtocolVersion::V1).client_capabilities(caps),
@@ -731,7 +731,7 @@ async fn acp_lists_and_loads_saved_sessions() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent(agent.clone()),
+            rho::server::acp::agent(agent.clone()),
             async |cx: ConnectionTo<_>| {
                 let init = cx
                     .send_request(InitializeRequest::new(ProtocolVersion::V1))
@@ -773,7 +773,7 @@ async fn acp_lists_and_loads_saved_sessions() {
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(
-                rho::acp::agent(agent.clone()),
+                rho::server::acp::agent(agent.clone()),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -876,12 +876,12 @@ fn two_calls() -> Vec<Event> {
 
 /// Runs `two_calls` until `t2` has started, then drops the run, like a
 /// cancel or a restart does.
-async fn stop_during_t2(agent: &Agent, session: &mut rho::agent::Session, db: &Path) {
+async fn stop_during_t2(agent: &Agent, session: &mut rho::engine::agent::Session, db: &Path) {
     stop_in(agent, session, db, "t2").await
 }
 
 /// Prompts "hi" until tool call `id` has started, then drops the run.
-async fn stop_in(agent: &Agent, session: &mut rho::agent::Session, db: &Path, id: &str) {
+async fn stop_in(agent: &Agent, session: &mut rho::engine::agent::Session, db: &Path, id: &str) {
     let run = agent.run(session, vec![Content::text("hi")]);
     let started = async {
         let conn = rusqlite::Connection::open(db).unwrap();
@@ -1061,7 +1061,7 @@ struct Look {
     hang: bool,
 }
 
-impl rho::tools::Tool for Look {
+impl rho::engine::tools::Tool for Look {
     fn spec(&self) -> rho::provider::ToolSpec {
         rho::provider::ToolSpec {
             name: ToolName::new("Look"),
@@ -1069,14 +1069,14 @@ impl rho::tools::Tool for Look {
             input_schema: json!({"type": "object"}),
         }
     }
-    fn kind(&self) -> rho::tools::ToolKind {
-        rho::tools::ToolKind::Read
+    fn kind(&self) -> rho::engine::tools::ToolKind {
+        rho::engine::tools::ToolKind::Read
     }
     async fn run(
         &self,
         _input: serde_json::Value,
-        _ctx: &rho::extension::Context,
-    ) -> anyhow::Result<rho::extension::ToolOutput> {
+        _ctx: &rho::engine::extension::Context,
+    ) -> anyhow::Result<rho::engine::extension::ToolOutput> {
         if self.hang {
             std::future::pending::<()>().await;
         }
@@ -1099,7 +1099,9 @@ async fn a_read_cut_off_by_a_restart_runs_again() {
     ]);
     let with = |hang| {
         let mut a = agent(provider.clone(), &db);
-        a.extensions = vec![Arc::new(rho::tools::ToolExtension::from(Look { hang }))];
+        a.extensions = vec![Arc::new(rho::engine::tools::ToolExtension::from(Look {
+            hang,
+        }))];
         a
     };
     let before = with(true);
@@ -1130,10 +1132,10 @@ async fn a_read_cut_off_by_a_restart_runs_again() {
 /// Clears on `/clear`, like the agent crate's extension.
 struct ClearCommand;
 
-impl rho::extension::Extension for ClearCommand {
-    async fn session_start(&self, session: &mut rho::extension::SessionSetup) {
-        session.commands.push(rho::extension::SlashCommand {
-            name: rho::extension::CommandName::from_static("clear"),
+impl rho::engine::extension::Extension for ClearCommand {
+    async fn session_start(&self, session: &mut rho::engine::extension::SessionSetup) {
+        session.commands.push(rho::engine::extension::SlashCommand {
+            name: rho::engine::extension::CommandName::from_static("clear"),
             description: "clear".into(),
             hint: None,
         });
@@ -1141,8 +1143,8 @@ impl rho::extension::Extension for ClearCommand {
 
     async fn command(
         &self,
-        ctx: &rho::extension::Context,
-        _name: &rho::extension::CommandName,
+        ctx: &rho::engine::extension::Context,
+        _name: &rho::engine::extension::CommandName,
         _args: &str,
     ) -> Option<String> {
         ctx.request_clear();

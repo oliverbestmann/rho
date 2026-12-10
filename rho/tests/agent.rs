@@ -11,7 +11,7 @@ use agent_client_protocol::{Client, v1::SessionMessage, v1::SessionSetup};
 use anyhow::Result;
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
-use rho::agent::Agent;
+use rho::engine::agent::Agent;
 
 mod common;
 use common::{Scripted, text};
@@ -224,7 +224,7 @@ async fn acp_session_streams_text_and_tool_calls() {
 
     let client = Client
         .v1()
-        .connect_with(rho::acp::agent(agent), async |cx| {
+        .connect_with(rho::server::acp::agent(agent), async |cx| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
@@ -312,7 +312,7 @@ async fn acp_cancel_stops_a_running_prompt() {
 
     let client = Client
         .v1()
-        .connect_with(rho::acp::agent(agent), async |cx| {
+        .connect_with(rho::server::acp::agent(agent), async |cx| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
@@ -391,7 +391,7 @@ async fn cancelled_tool_call_is_ended() {
 /// Returns an image the API would reject.
 struct BadImage;
 
-impl rho::tools::Tool for BadImage {
+impl rho::engine::tools::Tool for BadImage {
     fn spec(&self) -> rho::provider::ToolSpec {
         rho::provider::ToolSpec {
             name: ToolName::new("BadImage"),
@@ -403,9 +403,9 @@ impl rho::tools::Tool for BadImage {
     async fn run(
         &self,
         _input: serde_json::Value,
-        _ctx: &rho::extension::Context,
-    ) -> Result<rho::extension::ToolOutput> {
-        Ok(rho::extension::ToolOutput {
+        _ctx: &rho::engine::extension::Context,
+    ) -> Result<rho::engine::extension::ToolOutput> {
+        Ok(rho::engine::extension::ToolOutput {
             output: "here".into(),
             images: vec![rho::provider::ImageSource::Base64 {
                 media_type: "image/tiff".into(),
@@ -428,7 +428,7 @@ async fn tool_images_the_api_rejects_become_errors() {
         vec![text("ok"), Event::Done(StopReason::EndTurn)],
     ]);
     let agent = Agent {
-        extensions: vec![Arc::new(rho::tools::ToolExtension::from(BadImage))],
+        extensions: vec![Arc::new(rho::engine::tools::ToolExtension::from(BadImage))],
         ..Agent::new(provider, ModelSpec::new("test", "m"))
     };
     let dir = tempfile::tempdir().unwrap();
@@ -453,8 +453,8 @@ async fn tool_images_the_api_rejects_become_errors() {
 #[tokio::test]
 async fn before_send_changes_the_body_but_not_the_history() {
     struct Mask;
-    impl rho::extension::Extension for Mask {
-        fn before_send(&self, _: &rho::extension::Context, body: &mut serde_json::Value) {
+    impl rho::engine::extension::Extension for Mask {
+        fn before_send(&self, _: &rho::engine::extension::Context, body: &mut serde_json::Value) {
             body["messages"][0]["content"][0]["text"] = json!("masked");
         }
     }

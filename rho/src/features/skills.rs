@@ -11,12 +11,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::extension::{
+use crate::engine::extension::{
     CommandName, Context, Extension, NoteType, SessionSetup, SlashCommand, ToolOutput,
 };
+use crate::engine::sandbox::Access;
+use crate::engine::tools::{REQUEST_ACCESS, Tool, input_schema, parse, truncate};
 use crate::provider::{Content, Request, ToolName, ToolSpec};
-use crate::sandbox::Access;
-use crate::tools::{REQUEST_ACCESS, Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -295,8 +295,8 @@ struct ReadSkill {
 }
 
 impl Tool for ReadSkill {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::Read
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::Read
     }
 
     fn spec(&self) -> ToolSpec {
@@ -348,7 +348,7 @@ impl Tool for ReadSkill {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::{NoFrontend, Profile};
+    use crate::engine::extension::{NoFrontend, Profile};
     use crate::provider::{Message, Role, Thinking};
     use crate::store::SessionId;
     use serde_json::json;

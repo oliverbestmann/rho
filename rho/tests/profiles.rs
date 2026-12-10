@@ -11,15 +11,15 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Client, v1::ConnectionTo};
 use anyhow::Result;
-use rho::agent::Agent;
-use rho::extension::{
+use rho::engine::agent::Agent;
+use rho::engine::extension::{
     Context, Extension, NoFrontend, Profile, ProfileId, SessionSetup, ToolOutput,
 };
+use rho::engine::tools::Tool;
 use rho::provider::{
     Content, Event, ModelSpec, Request, StopReason, ToolCallId, ToolName, ToolSpec,
 };
 use rho::store::SessionId;
-use rho::tools::Tool;
 use serde_json::{Value, json};
 
 mod common;
@@ -277,40 +277,43 @@ async fn acp_offers_a_profile_selector_and_follows_switches() {
             },
             agent_client_protocol::on_receive_notification!(),
         )
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
-            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-                .block_task()
-                .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
-                .block_task()
-                .await?;
-            let sid = session.session_id;
-            let options = session.config_options.unwrap();
-            assert_eq!(
-                profile_option(&options),
-                ("write".into(), vec!["write".into(), "look".into()])
-            );
+        .connect_with(
+            rho::server::acp::agent(agent),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+                    .block_task()
+                    .await?;
+                let sid = session.session_id;
+                let options = session.config_options.unwrap();
+                assert_eq!(
+                    profile_option(&options),
+                    ("write".into(), vec!["write".into(), "look".into()])
+                );
 
-            // The model switches: the client gets all options again.
-            cx.send_request(rho_prompt(&sid, "go")).block_task().await?;
-            // The user switches back.
-            let set = SetSessionConfigOptionRequest::new(
-                sid.clone(),
-                "mode",
-                SessionConfigOptionValue::from("write"),
-            );
-            let options = cx.send_request(set).block_task().await?.config_options;
-            assert_eq!(profile_option(&options).0, "write");
-            assert!(options.iter().any(|o| &*o.id.0 == "thought_level"));
-            let bad = SetSessionConfigOptionRequest::new(
-                sid,
-                "mode",
-                SessionConfigOptionValue::from("x"),
-            );
-            assert!(cx.send_request(bad).block_task().await.is_err());
-            Ok(())
-        });
+                // The model switches: the client gets all options again.
+                cx.send_request(rho_prompt(&sid, "go")).block_task().await?;
+                // The user switches back.
+                let set = SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "mode",
+                    SessionConfigOptionValue::from("write"),
+                );
+                let options = cx.send_request(set).block_task().await?.config_options;
+                assert_eq!(profile_option(&options).0, "write");
+                assert!(options.iter().any(|o| &*o.id.0 == "thought_level"));
+                let bad = SetSessionConfigOptionRequest::new(
+                    sid,
+                    "mode",
+                    SessionConfigOptionValue::from("x"),
+                );
+                assert!(cx.send_request(bad).block_task().await.is_err());
+                Ok(())
+            },
+        );
     tokio::time::timeout(Duration::from_secs(10), client)
         .await
         .unwrap()
@@ -340,9 +343,9 @@ async fn sessions_without_profiles_have_no_selector() {
         Scripted::new(vec![]),
         ModelSpec::new("test", "m"),
     ));
-    let client = Client
-        .v1()
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
+    let client = Client.v1().connect_with(
+        rho::server::acp::agent(agent),
+        async |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
@@ -353,7 +356,8 @@ async fn sessions_without_profiles_have_no_selector() {
             let options = session.config_options.unwrap();
             assert!(options.iter().all(|o| &*o.id.0 != "mode"));
             Ok(())
-        });
+        },
+    );
     tokio::time::timeout(Duration::from_secs(10), client)
         .await
         .unwrap()

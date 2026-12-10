@@ -11,17 +11,17 @@ use agent_client_protocol::v1::schema::{
 };
 use agent_client_protocol::{Client, v1, v1::Responder, v1::SessionMessage};
 use anyhow::Result;
-use rho::agent::Agent;
-use rho::extension::{
+use rho::engine::agent::Agent;
+use rho::engine::extension::{
     Context, Decision, Extension, NoteType, Profile, PromptSetup, RunEnd, SessionSetup, Settle,
     ToolCall, ToolOutput, TurnEnd,
 };
+use rho::engine::tools::Tool;
 use rho::provider::{
     Content, Event, Message, ModelSpec, ProviderName, Registry, Request, Role, StopReason,
     ToolCallId, ToolName, ToolSpec, Usage,
 };
 use rho::store::SessionId;
-use rho::tools::Tool;
 use serde_json::{Value, json};
 
 mod common;
@@ -225,7 +225,7 @@ async fn run_end_sees_the_session_info_before_and_after() {
     ]);
     let runs = Arc::new(Runs::default());
     let mut agent = Agent {
-        extensions: vec![Arc::new(rho::tools::ToolExtension::from(Echo))],
+        extensions: vec![Arc::new(rho::engine::tools::ToolExtension::from(Echo))],
         ..Agent::new(provider, ModelSpec::new("test", "m"))
     };
     agent.extensions.push(runs.clone());
@@ -287,7 +287,7 @@ async fn async_messages_steer_queue_and_trigger_turns() {
         vec![text("second prompt")],
     ]);
     let agent = Agent {
-        extensions: vec![Arc::new(rho::tools::ToolExtension::from(Later))],
+        extensions: vec![Arc::new(rho::engine::tools::ToolExtension::from(Later))],
         ..Agent::new(provider.clone(), ModelSpec::new("test", "m"))
     };
     let (mut session, log) = common::session(&agent, std::path::Path::new(".")).await;
@@ -349,7 +349,7 @@ async fn ctx_complete_calls_any_registered_model() {
     let ctx = Context::new(
         SessionId::new("s"),
         ".",
-        Arc::new(rho::extension::NoFrontend),
+        Arc::new(rho::engine::extension::NoFrontend),
         registry,
     );
 
@@ -487,7 +487,7 @@ async fn acp_confirm(
             },
             agent_client_protocol::on_receive_request!(),
         )
-        .connect_with(rho::acp::agent(Arc::new(agent)), async |cx| {
+        .connect_with(rho::server::acp::agent(Arc::new(agent)), async |cx| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
@@ -519,13 +519,13 @@ async fn acp_background_message_starts_a_turn_without_prompt() {
         vec![text("got it")],
     ]);
     let agent = Agent {
-        extensions: vec![Arc::new(rho::tools::ToolExtension::from(Later))],
+        extensions: vec![Arc::new(rho::engine::tools::ToolExtension::from(Later))],
         ..Agent::new(provider, ModelSpec::new("test", "m"))
     };
 
     let client = Client
         .v1()
-        .connect_with(rho::acp::agent(Arc::new(agent)), async |cx| {
+        .connect_with(rho::server::acp::agent(Arc::new(agent)), async |cx| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
                 .await?;
@@ -586,7 +586,7 @@ async fn run_with_stopper(
 ) -> (
     StopReason,
     Arc<Scripted>,
-    rho::agent::Session,
+    rho::engine::agent::Session,
     Arc<common::Log>,
 ) {
     let provider = Scripted::new(responses);
@@ -694,7 +694,9 @@ async fn grant_commands_widen_the_sandbox_and_tell_the_model() {
         extensions: rho::builtin(),
         ..Agent::new(provider.clone(), ModelSpec::new("test", "m"))
     };
-    agent.extensions.push(Arc::new(rho::sandbox::GrantCommands));
+    agent
+        .extensions
+        .push(Arc::new(rho::engine::sandbox::GrantCommands));
     let (mut session, log) = common::session(&agent, cwd.path()).await;
     let names: Vec<_> = session.commands.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["grant-read", "grant-write", "sandbox"]);
@@ -708,9 +710,9 @@ async fn grant_commands_widen_the_sandbox_and_tell_the_model() {
             .await
             .is_none()
     );
-    let rule = rho::sandbox::Rule {
+    let rule = rho::engine::sandbox::Rule {
         path: path.clone(),
-        access: rho::sandbox::Access::ReadWrite,
+        access: rho::engine::sandbox::Access::ReadWrite,
     };
     assert!(session.ctx.sandbox().unwrap().rules.contains(&rule));
     assert!(log.lines().iter().any(|l| l.contains("Granted read-write")));

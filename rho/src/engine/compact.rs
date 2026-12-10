@@ -1,0 +1,520 @@
+//! Replaces a session's history with a summary (pi's compaction prompts).
+//!
+//! If the prompt cache is probably still warm, the session model summarizes
+//! from the cached prefix (same system, tools, thinking and history), so the
+//! history costs cache-read prices. Otherwise everything would be re-read at
+//! full price anyway, so a cheaper model gets the conversation as text
+//! without tool outputs.
+
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use futures::StreamExt;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::engine::agent::{Agent, AgentEvent, Session, count, push_user};
+use crate::engine::extension::{Context, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
+use crate::provider::{
+    Content, Event, Message, NoteType, Request, Role, StopReason, Thinking, ToolName, ToolSpec,
+    Usage,
+};
+
+pub const COMPACT: ToolName = ToolName::from_static("Compact");
+
+#[derive(Deserialize, JsonSchema)]
+struct CompactInput {
+    /// what the summary should keep in detail, optional
+    #[serde(default)]
+    focus: String,
+    /// text appended unchanged to the summary, optional. Use it to make sure important information (exact paths, commands, values, open questions) stays as is instead of being summarized
+    #[serde(default)]
+    verbatim: String,
+}
+
+/// Lets the model compact the history like `/compact`. The agent loop does
+/// it once the response's tool calls are done.
+pub struct Compact;
+
+impl Tool for Compact {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: COMPACT,
+            description: "Replace the conversation so far with a summary, to free up context. Use it only if you are certain you do not need the earlier content anymore, or if the user asked you to compact. Does nothing while less than 10% of the context is used. A separate summarizer writes the summary; text in `verbatim` is appended to it unchanged, so use it to ensure important information stays as is.".into(),
+            input_schema: input_schema::<CompactInput>(),
+        }
+    }
+
+    async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
+        let i: CompactInput = parse(input)?;
+        let info = ctx.session_info();
+        if info.context_used() * 10 < info.context_window {
+            let percent = 100 * info.context_used() / info.context_window;
+            return Ok(format!("Not compacted: only {percent}% of the context is used.").into());
+        }
+        ctx.request_compact(i.focus, i.verbatim);
+        Ok("The conversation will be compacted after this response's tool calls.".into())
+    }
+}
+
+const TOKEN_STEP: u64 = 100_000;
+const BYTES_STEP: u64 = 1_000_000;
+const BYTES_NOTE: u64 = 10 * BYTES_STEP;
+
+/// A note for the model on how large the session is, with a hint to compact:
+/// the context from 200k tokens, the history from 10 MB.
+/// `window` is the model's context window, if known.
+/// `noted` holds the 100k token and 1 MB steps of the last call; without
+/// `force` there is only a note if one of them grew since.
+pub(crate) fn size_note(
+    tokens: u64,
+    window: Option<u64>,
+    bytes: u64,
+    noted: &mut (u64, u64),
+    force: bool,
+) -> Option<String> {
+    let steps = (tokens / TOKEN_STEP, bytes / BYTES_STEP);
+    let grew = steps.0 > noted.0 || steps.1 > noted.1;
+    *noted = steps;
+    if !force && !grew {
+        return None;
+    }
+    const LEAN: &str = "Long sessions are expensive, so keep context lean: compact or discard whenever you no longer need the earlier details verbatim, for example after finishing a sub-task or once results are written to a file. Don't wait for the context to fill up. Put anything that must stay exact into the Compact tool's `verbatim` field.";
+    let mut note = vec![];
+    if tokens >= 2 * TOKEN_STEP {
+        note.push(match window {
+            Some(w) => format!("Context is at {}k of {}k tokens.", tokens / 1000, w / 1000),
+            None => format!("Context is at {}k tokens.", tokens / 1000),
+        });
+    }
+    if bytes >= BYTES_NOTE {
+        note.push(format!("The session history is {} MB.", bytes / 1_000_000));
+    }
+    if !note.is_empty() {
+        note.push(LEAN.into());
+    }
+    (!note.is_empty()).then(|| note.join(" "))
+}
+
+/// Anthropic's default cache lifetime, refreshed on every hit.
+pub const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
+/// Treat the cache as expired a bit early: the clock starts at request start
+/// on our side, the request may take a while to arrive.
+const CACHE_MARGIN: Duration = Duration::from_secs(30);
+
+const SYSTEM: &str = "You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.
+
+Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary.";
+
+const INSTRUCTIONS: &str = "The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work. Do not call any tools.
+
+Use this EXACT format:
+
+## Goal
+[What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
+
+## Constraints & Preferences
+- [Any constraints, preferences, or requirements mentioned by user]
+- [Or \"(none)\" if none were mentioned]
+
+## Progress
+### Done
+- [x] [Completed tasks/changes]
+
+### In Progress
+- [ ] [Current work]
+
+### Blocked
+- [Issues preventing progress, if any]
+
+## Key Decisions
+- **[Decision]**: [Brief rationale]
+
+## Next Steps
+1. [Ordered list of what should happen next]
+
+## Critical Context
+- [Any data, examples, or references needed to continue]
+- [Or \"(none)\" if not applicable]
+
+Keep each section concise. Preserve exact file paths, function names, and error messages.";
+
+/// The first message after a compaction: `SUMMARY_START`, the summary, `SUMMARY_END`.
+pub(crate) const SUMMARY_START: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
+pub(crate) const SUMMARY_END: &str = "\n</summary>";
+
+/// The summary in a compacted history's first text block.
+pub(crate) fn summary_of(text: &str) -> Option<&str> {
+    text.strip_prefix(SUMMARY_START)?.strip_suffix(SUMMARY_END)
+}
+
+/// Tool call arguments (e.g. whole files for Write) are cut to this many chars.
+const MAX_ARGS: usize = 2000;
+const MAX_SUMMARY_TOKENS: u32 = 16_000;
+
+impl Agent {
+    /// Summarizes the history and replaces it with the summary. `focus` is
+    /// optional extra instruction from the user (`/compact <focus>`).
+    /// A running card shows it until it is done.
+    pub async fn compact(&self, session: &mut Session, focus: &str) -> Result<()> {
+        self.compact_with(session, focus, "").await
+    }
+
+    /// Like `compact`; `verbatim` is appended unchanged to the summary, so
+    /// the summarizer is told to leave its content out.
+    pub async fn compact_with(
+        &self,
+        session: &mut Session,
+        focus: &str,
+        verbatim: &str,
+    ) -> Result<()> {
+        if session.history.is_empty() {
+            bail!("nothing to compact");
+        }
+        let mut card = Card {
+            ctx: session.ctx.clone(),
+            id: format!("compact-{}", crate::store::SessionId::generate()),
+            done: false,
+        };
+        session.ctx.emit(AgentEvent::Progress {
+            id: &card.id,
+            title: "Compacting…",
+        });
+        let result = self
+            .replace_with_summary(session, focus, verbatim.trim(), &card.id)
+            .await;
+        if let Err(e) = &result {
+            let text = format!("{e:#}");
+            let card = Some(card.id.as_str());
+            session
+                .ctx
+                .notify_card(card, NoteType::Info, "Compaction failed", &text, true);
+        }
+        card.done = true;
+        result
+    }
+
+    async fn replace_with_summary(
+        &self,
+        session: &mut Session,
+        focus: &str,
+        verbatim: &str,
+        card: &str,
+    ) -> Result<()> {
+        crate::engine::agent::close_open_calls(
+            &mut session.history,
+            crate::engine::agent::CANCELLED,
+        );
+        // Earlier notices (e.g. the last turn report) belong to the old epoch.
+        session.save().await;
+        let mut instructions = INSTRUCTIONS.to_string();
+        if !focus.trim().is_empty() {
+            instructions += &format!("\n\nAdditional focus: {}", focus.trim());
+        }
+        if !verbatim.is_empty() {
+            instructions += &format!(
+                "\n\nThe following notes will be appended verbatim after your summary. Do not repeat their content in the summary:\n<notes>\n{verbatim}\n</notes>"
+            );
+        }
+
+        let warm = session
+            .last_request
+            .is_some_and(|t| t.elapsed() + CACHE_MARGIN < CACHE_TTL);
+        let (provider, spec, request, label) = match &session.compact_model {
+            Some(cheap) if !warm => {
+                let provider = session.ctx.registry().resolve(cheap)?;
+                let text = format!(
+                    "<conversation>\n{}\n</conversation>\n\n{instructions}",
+                    serialize(&session.history)
+                );
+                let request = Request {
+                    model: cheap.id().clone(),
+                    system: SYSTEM.into(),
+                    messages: vec![Message {
+                        role: Role::User,
+                        content: vec![Content::text(text)],
+                    }],
+                    tools: vec![],
+                    max_tokens: MAX_SUMMARY_TOKENS,
+                    thinking: Thinking::Off,
+                };
+                (
+                    provider,
+                    cheap.clone(),
+                    request,
+                    format!("{cheap}, cache expired"),
+                )
+            }
+            _ => {
+                // Must match the last run's request prefix to read the cache.
+                let mut messages = crate::provider::for_model(&session.history);
+                push_user(&mut messages, vec![Content::text(instructions)]);
+                let mut request = Request {
+                    model: session.model.id().clone(),
+                    system: session.run_system.clone(),
+                    messages,
+                    tools: session.tool_specs(),
+                    max_tokens: self.max_tokens,
+                    thinking: session.thinking,
+                };
+                // The run's requests went through these too.
+                for ext in &self.extensions {
+                    ext.before_request(&session.ctx, &mut request).await;
+                }
+                let state = if warm { "cache warm" } else { "cache expired" };
+                (
+                    session.provider.clone(),
+                    session.model.clone(),
+                    request,
+                    format!("{}, {state}", session.model),
+                )
+            }
+        };
+
+        let model = request.model.clone();
+        let mut stream = session.ctx.stream(&*provider, &spec, request);
+        let mut summary = String::new();
+        let mut usage = Usage::default();
+        let mut truncated = false;
+        while let Some(event) = stream.next().await {
+            match event? {
+                Event::TextDelta(t) => summary.push_str(&t),
+                Event::Usage(u) => usage = u,
+                Event::Done(stop) => truncated = stop == StopReason::MaxTokens,
+                _ => {}
+            }
+        }
+        drop(stream);
+        // Counted like any request, also when no summary comes back.
+        session.usage += usage;
+        session.requests += 1;
+        session.epoch_requests += 1;
+        session.cost += provider
+            .model_info(&model)
+            .and_then(|m| m.cost(&usage))
+            .unwrap_or(0.0);
+        session.publish_info();
+        session.emit_usage();
+        if truncated {
+            bail!("summary hit the token limit");
+        }
+        if summary.trim().is_empty() {
+            bail!("model returned no summary");
+        }
+
+        let mut summary = summary.trim().to_string();
+        if !verbatim.is_empty() {
+            summary += &format!("\n\n## Notes\n{verbatim}");
+        }
+        // The call that set it is gone with the history.
+        if let Some(title) = session.ctx.title() {
+            summary += &format!("\n\nThe current title of the session is: {title}");
+        }
+        new_epoch(
+            session,
+            vec![Message {
+                role: Role::User,
+                content: vec![Content::text(format!(
+                    "{SUMMARY_START}{summary}{SUMMARY_END}"
+                ))],
+            }],
+        );
+        // Saved with the summary, in the new epoch.
+        session.ctx.notify_card(
+            Some(card),
+            NoteType::Info,
+            &format!("Compacted ({label})"),
+            &format!(
+                "input {} + cache read {} + cache write {} | output {}\n\n{summary}",
+                count(usage.input),
+                count(usage.cache_read),
+                count(usage.cache_write),
+                count(usage.output),
+            ),
+            false,
+        );
+        session.save_compacted().await;
+        for ext in &self.extensions {
+            ext.compacted(&session.ctx, Some(&summary)).await;
+        }
+        Ok(())
+    }
+}
+
+impl Agent {
+    /// Drops the history (`Context::request_clear`): a new epoch starts with
+    /// no messages, the old ones stay in the store.
+    pub(crate) async fn clear(&self, session: &mut Session) {
+        crate::engine::agent::close_open_calls(
+            &mut session.history,
+            crate::engine::agent::CANCELLED,
+        );
+        // Earlier notices belong to the old epoch.
+        session.save().await;
+        new_epoch(session, vec![]);
+        session.save_compacted().await;
+        for ext in &self.extensions {
+            ext.compacted(&session.ctx, None).await;
+        }
+    }
+}
+
+/// Replaces the history with `history`, the start of a new epoch. The
+/// caller saves it with `Session::save_compacted`.
+fn new_epoch(session: &mut Session, history: Vec<Message>) {
+    session.history = history;
+    session.ctx.compacted();
+    // The new prefix is not cached yet.
+    session.last_request = None;
+    // The context in use is unknown until the next request, not the old one.
+    session.last_usage = Usage::default();
+    session.epoch_requests = 0;
+    session.publish_info();
+    session.emit_usage();
+    // The profile and feature notes went with the history: tell the model again.
+    session.seen = None;
+}
+
+/// The running compaction card; marked as stopped if the compaction is
+/// cancelled (its future dropped) before it is `done`.
+struct Card {
+    ctx: Context,
+    id: String,
+    done: bool,
+}
+
+impl Drop for Card {
+    fn drop(&mut self) {
+        if !self.done {
+            self.ctx.emit(AgentEvent::Notice {
+                kind: NoteType::Info,
+                title: "Compaction stopped",
+                text: "",
+                is_error: true,
+                card: Some(&self.id),
+            });
+        }
+    }
+}
+
+/// The history as plain text, so the model does not continue it. Tool
+/// outputs are left out; tool calls stay so the summary knows what was done.
+fn serialize(history: &[Message]) -> String {
+    let mut parts = vec![];
+    for msg in history {
+        for block in &msg.content {
+            match (msg.role, block) {
+                (Role::User, Content::Text { text }) => parts.push(format!("[User]: {text}")),
+                (_, Content::SystemNote { text }) => parts.push(format!("[System]: {text}")),
+                (Role::User, Content::Image { .. }) => parts.push("[User]: [image]".into()),
+                (Role::Assistant, Content::Text { text }) => {
+                    parts.push(format!("[Assistant]: {text}"))
+                }
+                (_, Content::Thinking { thinking, .. }) => {
+                    parts.push(format!("[Assistant thinking]: {thinking}"))
+                }
+                (_, Content::ToolUse { name, input, .. }) => {
+                    let mut args = input.to_string();
+                    if args.len() > MAX_ARGS {
+                        let cut = args.floor_char_boundary(MAX_ARGS);
+                        args = format!("{}... [{} more chars]", &args[..cut], args.len() - cut);
+                    }
+                    parts.push(format!("[Assistant tool call]: {name}({args})"))
+                }
+                _ => {}
+            }
+        }
+    }
+    parts.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::ToolCallId;
+    use crate::provider::ToolName;
+    use serde_json::json;
+
+    #[test]
+    fn size_note_from_200k_tokens_or_10_mb_and_on_each_step() {
+        let mut noted = (0, 0);
+        assert_eq!(size_note(199_000, None, 0, &mut noted, true), None);
+        let note = size_note(250_000, None, 0, &mut noted, false).unwrap();
+        assert!(
+            note.starts_with("Context is at 250k tokens. Long sessions"),
+            "{note}"
+        );
+        assert!(note.contains("Compact tool"), "{note}");
+        let note = size_note(250_000, Some(1_000_000), 0, &mut noted, true).unwrap();
+        assert!(
+            note.starts_with("Context is at 250k of 1000k tokens."),
+            "{note}"
+        );
+        // Same step: only forced (run start).
+        assert_eq!(size_note(290_000, None, 0, &mut noted, false), None);
+        assert!(size_note(290_000, None, 0, &mut noted, true).is_some());
+        assert!(size_note(300_000, None, 0, &mut noted, false).is_some());
+        // The history alone.
+        let note = size_note(0, None, 11_000_000, &mut (0, 0), false).unwrap();
+        assert!(
+            note.starts_with("The session history is 11 MB. Long"),
+            "{note}"
+        );
+        assert!(
+            size_note(300_000, None, 12_000_000, &mut noted, false)
+                .unwrap()
+                .contains("12 MB")
+        );
+        // Every MB from 10 MB on.
+        assert_eq!(
+            size_note(300_000, None, 12_500_000, &mut noted, false),
+            None
+        );
+        assert!(
+            size_note(300_000, None, 13_000_000, &mut noted, false)
+                .unwrap()
+                .contains("13 MB")
+        );
+        // After a compaction the steps start low again.
+        assert_eq!(size_note(0, None, 0, &mut noted, false), None);
+        assert!(size_note(210_000, None, 0, &mut noted, false).is_some());
+    }
+
+    #[test]
+    fn serialize_drops_tool_outputs_and_cuts_args() {
+        let history = vec![
+            Message {
+                role: Role::User,
+                content: vec![Content::text("fix it")],
+            },
+            Message {
+                role: Role::Assistant,
+                content: vec![
+                    Content::text("looking"),
+                    Content::ToolUse {
+                        id: ToolCallId::new("1"),
+                        name: ToolName::new("Write"),
+                        input: json!({"content": "x".repeat(5000)}),
+                    },
+                ],
+            },
+            Message {
+                role: Role::User,
+                content: vec![Content::ToolResult {
+                    tool_use_id: ToolCallId::new("1"),
+                    content: "SECRET OUTPUT".into(),
+                    is_error: false,
+                    images: vec![],
+                    shown: vec![],
+                }],
+            },
+        ];
+        let text = serialize(&history);
+        assert!(text.starts_with("[User]: fix it\n\n[Assistant]: looking\n\n[Assistant tool call]: Write({\"content\":\"xxx"), "{text}");
+        assert!(text.contains("more chars]"), "{text}");
+        assert!(!text.contains("SECRET"), "{text}");
+        assert!(text.len() < 2200, "{}", text.len());
+    }
+}

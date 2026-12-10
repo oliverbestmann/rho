@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use anyhow::Result;
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
-use rho::agent::{Agent, AgentEvent, Session};
-use rho::extension::Frontend;
+use rho::engine::agent::{Agent, AgentEvent, Session};
+use rho::engine::extension::Frontend;
 use rho::provider::{Event, Provider, Request};
 use rho::store::SessionId;
 

@@ -8,9 +8,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::extension::{BoxFuture, Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::extension::{BoxFuture, Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, ToolKind, input_schema, load_image, parse};
 use crate::provider::{ImageSource, NoteType, ToolName, ToolSpec};
-use crate::tools::{Tool, ToolKind, input_schema, load_image, parse};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine;
 use schemars::JsonSchema;
@@ -454,8 +454,8 @@ impl ImageProvider for OpenAi {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::NoFrontend;
-    use crate::profile::Profile;
+    use crate::engine::extension::NoFrontend;
+    use crate::engine::profile::Profile;
     use crate::store::SessionId;
     use serde_json::json;
     use std::sync::Mutex;

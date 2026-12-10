@@ -1,12 +1,12 @@
 //! Lets the model name the session with the `SetSessionTitle` tool: once at
 //! the start and again when the conversation drifts. Compaction tells the
-//! model the current title (see `crate::compact`).
+//! model the current title (see `crate::engine::compact`).
 
 use std::sync::Arc;
 
-use crate::extension::{Context, Extension, PromptSetup, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, PromptSetup, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{Content, ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -88,8 +88,8 @@ fn clean_title(reply: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::Agent;
-    use crate::extension::NoFrontend;
+    use crate::engine::agent::Agent;
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Event, ModelSpec, Provider, Request, StopReason};
     use crate::store::SessionId;
     use futures::stream::{self, BoxStream, StreamExt};
@@ -115,7 +115,7 @@ mod tests {
             .start_session(SessionId::new("s"), "/tmp", vec![], Arc::new(NoFrontend))
             .await
             .unwrap();
-        let reminded = |s: &crate::agent::Session| {
+        let reminded = |s: &crate::engine::agent::Session| {
             // The last user message with text: a turn report note follows it.
             let last_prompt = s.history.iter().rev().find(|m| {
                 m.role == crate::provider::Role::User

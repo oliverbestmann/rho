@@ -4,7 +4,7 @@
 //! titled with the call's `description`, else the command. One approval,
 //! or `/git:allow`, allows all git mutations for the rest of the session.
 
-use crate::extension::{
+use crate::engine::extension::{
     CommandName, Context, Decision, Extension, SessionSetup, SlashCommand, ToolCall,
 };
 use crate::provider::ToolName;
@@ -19,7 +19,7 @@ const ALLOW: CommandName = CommandName::from_static("git:allow");
 const ALLOWED: &str = "git-gate.allowed";
 
 /// Tools whose `command` input runs in a shell.
-pub(crate) const SHELL_TOOLS: [ToolName; 2] = [crate::tools::BASH, BACKGROUND_TASK];
+pub(crate) const SHELL_TOOLS: [ToolName; 2] = [crate::engine::tools::BASH, BACKGROUND_TASK];
 const MUTATIONS: [&str; 3] = ["commit", "push", "tag"];
 /// Options of `git` itself that take the next word as value (lowercased).
 const VALUE_OPTIONS: [&str; 5] = [
@@ -114,7 +114,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-    use crate::extension::{BoxFuture, Frontend, NoFrontend};
+    use crate::engine::extension::{BoxFuture, Frontend, NoFrontend};
     use crate::store::SessionId;
     use serde_json::json;
 
@@ -152,7 +152,7 @@ mod tests {
     struct Approve(Mutex<Vec<String>>);
 
     impl Frontend for Approve {
-        fn event(&self, _: crate::agent::AgentEvent<'_>) {}
+        fn event(&self, _: crate::engine::agent::AgentEvent<'_>) {}
 
         fn confirm<'a>(
             &'a self,

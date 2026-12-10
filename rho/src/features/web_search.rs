@@ -9,9 +9,9 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, ToolKind, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, ToolKind, input_schema, parse};
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -142,7 +142,7 @@ fn text(html: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::NoFrontend;
+    use crate::engine::extension::NoFrontend;
     use crate::store::SessionId;
     use serde_json::json;
 

@@ -15,15 +15,15 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Client, v1::ConnectionTo, v1::Responder};
 use anyhow::Result;
 use futures::stream::BoxStream;
-use rho::agent::Agent;
-use rho::extension::{
+use rho::engine::agent::Agent;
+use rho::engine::extension::{
     Choice, ChoiceValue, Context, Field, FieldKey, FieldKind, Form, FormReply, ToolOutput,
 };
+use rho::engine::tools::Tool;
 use rho::provider::{
     Content, Event, ModelId, ModelInfo, ModelSpec, Price, Provider, ProviderName, Request,
     StopReason, ToolCallId, ToolName, ToolSpec, Usage,
 };
-use rho::tools::Tool;
 use serde_json::{Value, json};
 
 mod common;
@@ -63,7 +63,7 @@ impl Provider for Models {
 
 fn agent_with(
     scripted: Arc<Scripted>,
-    extensions: Vec<Arc<dyn rho::extension::DynExtension>>,
+    extensions: Vec<Arc<dyn rho::engine::extension::DynExtension>>,
 ) -> Arc<Agent> {
     let provider = Arc::new(Models(scripted));
     let mut agent = Agent {
@@ -134,68 +134,72 @@ async fn model_and_thinking_are_session_config_options() {
             },
             agent_client_protocol::on_receive_notification!(),
         )
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
-            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-                .block_task()
-                .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
-                .block_task()
-                .await?;
-            let sid = session.session_id.clone();
+        .connect_with(
+            rho::server::acp::agent(agent),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+                    .block_task()
+                    .await?;
+                let sid = session.session_id.clone();
 
-            let options = session.config_options.expect("config options");
-            assert_eq!(
-                select_value(&options, "model"),
-                (
-                    "fake/big".into(),
-                    vec!["fake/big".into(), "fake/small".into()]
-                )
-            );
-            let model = options.iter().find(|o| &*o.id.0 == "model").unwrap();
-            let SessionConfigKind::Select(select) = &model.kind else {
-                panic!("model is not a select");
-            };
-            let agent_client_protocol::v1::schema::SessionConfigSelectOptions::Ungrouped(models) =
-                &select.options
-            else {
-                panic!("grouped");
-            };
-            assert_eq!(models[0].name, "Big (fake)");
-            let (thinking, levels) = select_value(&options, "thought_level");
-            assert_eq!(thinking, "high");
-            assert_eq!(levels, ["off", "low", "medium", "high", "xhigh", "max"]);
+                let options = session.config_options.expect("config options");
+                assert_eq!(
+                    select_value(&options, "model"),
+                    (
+                        "fake/big".into(),
+                        vec!["fake/big".into(), "fake/small".into()]
+                    )
+                );
+                let model = options.iter().find(|o| &*o.id.0 == "model").unwrap();
+                let SessionConfigKind::Select(select) = &model.kind else {
+                    panic!("model is not a select");
+                };
+                let agent_client_protocol::v1::schema::SessionConfigSelectOptions::Ungrouped(
+                    models,
+                ) = &select.options
+                else {
+                    panic!("grouped");
+                };
+                assert_eq!(models[0].name, "Big (fake)");
+                let (thinking, levels) = select_value(&options, "thought_level");
+                assert_eq!(thinking, "high");
+                assert_eq!(levels, ["off", "low", "medium", "high", "xhigh", "max"]);
 
-            let set = |id: &str, value: &str| {
-                cx.send_request(SetSessionConfigOptionRequest::new(
-                    sid.clone(),
-                    id.to_string(),
-                    SessionConfigOptionValue::from(value),
-                ))
-                .block_task()
-            };
-            let options = set("model", "fake/small").await?.config_options;
-            assert_eq!(select_value(&options, "model").0, "fake/small");
-            let options = set("thought_level", "low").await?.config_options;
-            assert_eq!(select_value(&options, "thought_level").0, "low");
-            assert!(set("model", "fake/nope").await.is_err());
-            assert!(set("thought_level", "loud").await.is_err());
-            assert!(set("colour", "red").await.is_err());
+                let set = |id: &str, value: &str| {
+                    cx.send_request(SetSessionConfigOptionRequest::new(
+                        sid.clone(),
+                        id.to_string(),
+                        SessionConfigOptionValue::from(value),
+                    ))
+                    .block_task()
+                };
+                let options = set("model", "fake/small").await?.config_options;
+                assert_eq!(select_value(&options, "model").0, "fake/small");
+                let options = set("thought_level", "low").await?.config_options;
+                assert_eq!(select_value(&options, "thought_level").0, "low");
+                assert!(set("model", "fake/nope").await.is_err());
+                assert!(set("thought_level", "loud").await.is_err());
+                assert!(set("colour", "red").await.is_err());
 
-            let response = cx.send_request(prompt(&sid, "hi")).block_task().await?;
-            let usage = response.usage.expect("turn usage");
-            assert_eq!(
-                (
-                    usage.input_tokens,
-                    usage.output_tokens,
-                    usage.cached_read_tokens,
-                    usage.cached_write_tokens,
-                    usage.total_tokens
-                ),
-                (10, 5, Some(100), Some(20), 135)
-            );
-            Ok(())
-        });
+                let response = cx.send_request(prompt(&sid, "hi")).block_task().await?;
+                let usage = response.usage.expect("turn usage");
+                assert_eq!(
+                    (
+                        usage.input_tokens,
+                        usage.output_tokens,
+                        usage.cached_read_tokens,
+                        usage.cached_write_tokens,
+                        usage.total_tokens
+                    ),
+                    (10, 5, Some(100), Some(20), 135)
+                );
+                Ok(())
+            },
+        );
     timed(client).await;
 
     // The run used the picked model and thinking level.
@@ -232,7 +236,7 @@ async fn models_config_limits_and_defaults_models_by_path() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().join("repo");
     std::fs::create_dir(&cwd).unwrap();
-    let models: rho::models::Config = serde_json::from_value(serde_json::json!({
+    let models: rho::engine::models::Config = serde_json::from_value(serde_json::json!({
         dir.path().display().to_string(): { "allow": ["fake/small"], "default": "fake/small" }
     }))
     .unwrap();
@@ -243,7 +247,7 @@ async fn models_config_limits_and_defaults_models_by_path() {
 
     let (cwd2, key2) = (cwd.clone(), key.clone());
     let client = Client.v1().connect_with(
-        rho::acp::agent(Arc::new(agent)),
+        rho::server::acp::agent(Arc::new(agent)),
         async |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -281,7 +285,7 @@ async fn models_config_limits_and_defaults_models_by_path() {
     agent.models = models;
     agent.model_pinned = true;
     let client = Client.v1().connect_with(
-        rho::acp::agent(Arc::new(agent)),
+        rho::server::acp::agent(Arc::new(agent)),
         async |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -331,21 +335,24 @@ async fn run_bash(client_meta: Option<Meta>) -> Vec<SessionUpdate> {
             },
             agent_client_protocol::on_receive_notification!(),
         )
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
-            cx.send_request(
-                InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities),
-            )
-            .block_task()
-            .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+        .connect_with(
+            rho::server::acp::agent(agent),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities),
+                )
                 .block_task()
                 .await?;
-            cx.send_request(prompt(&session.session_id, "go"))
-                .block_task()
-                .await?;
-            Ok(())
-        });
+                let session = cx
+                    .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+                    .block_task()
+                    .await?;
+                cx.send_request(prompt(&session.session_id, "go"))
+                    .block_task()
+                    .await?;
+                Ok(())
+            },
+        );
     timed(client).await;
     // The guard borrows `updates`, so it cannot be the tail expression.
     #[allow(clippy::let_and_return)]
@@ -481,7 +488,7 @@ async fn ask_with(form_support: bool, reply: Option<(&'static str, &'static str)
     ]);
     let agent = agent_with(
         scripted.clone(),
-        vec![Arc::new(rho::tools::ToolExtension::from(Ask))],
+        vec![Arc::new(rho::engine::tools::ToolExtension::from(Ask))],
     );
     let schemas = Arc::new(Mutex::new(vec![]));
     let seen = schemas.clone();
@@ -521,21 +528,24 @@ async fn ask_with(form_support: bool, reply: Option<(&'static str, &'static str)
             },
             agent_client_protocol::on_receive_request!(),
         )
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
-            cx.send_request(
-                InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities),
-            )
-            .block_task()
-            .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+        .connect_with(
+            rho::server::acp::agent(agent),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(
+                    InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities),
+                )
                 .block_task()
                 .await?;
-            cx.send_request(prompt(&session.session_id, "ask"))
-                .block_task()
-                .await?;
-            Ok(())
-        });
+                let session = cx
+                    .send_request(NewSessionRequest::new(std::env::current_dir().unwrap()))
+                    .block_task()
+                    .await?;
+                cx.send_request(prompt(&session.session_id, "ask"))
+                    .block_task()
+                    .await?;
+                Ok(())
+            },
+        );
     timed(client).await;
 
     if form_support {
@@ -565,9 +575,9 @@ async fn images_go_to_the_model_and_bad_ones_are_refused() {
     // A 1x1 PNG.
     const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-    let client = Client
-        .v1()
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
+    let client = Client.v1().connect_with(
+        rho::server::acp::agent(agent),
+        async |cx: ConnectionTo<_>| {
             let init = cx
                 .send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -599,7 +609,8 @@ async fn images_go_to_the_model_and_bad_ones_are_refused() {
             );
             cx.send_request(prompt).block_task().await?;
             Ok(())
-        });
+        },
+    );
     timed(client).await;
 
     let requests = scripted.requests.lock().unwrap();
@@ -647,19 +658,22 @@ async fn read_image_sends_the_image_to_model_and_client() {
             },
             agent_client_protocol::on_receive_notification!(),
         )
-        .connect_with(rho::acp::agent(agent), async |cx: ConnectionTo<_>| {
-            cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
-                .block_task()
-                .await?;
-            let session = cx
-                .send_request(NewSessionRequest::new(cwd))
-                .block_task()
-                .await?;
-            cx.send_request(prompt(&session.session_id, "look"))
-                .block_task()
-                .await?;
-            Ok(())
-        });
+        .connect_with(
+            rho::server::acp::agent(agent),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?;
+                cx.send_request(prompt(&session.session_id, "look"))
+                    .block_task()
+                    .await?;
+                Ok(())
+            },
+        );
     timed(client).await;
 
     let requests = scripted.requests.lock().unwrap();

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use crate::extension::{
+use crate::engine::extension::{
     CommandName, Context, Extension, NoteType, PromptSetup, SessionSetup, Settle, SlashCommand,
 };
 
@@ -92,7 +92,10 @@ impl Extension for GoCheck {
 
     async fn before_settle(&self, ctx: &Context, settle: &Settle<'_>) -> Option<String> {
         // Skip pure Q&A runs: only check after tools that may have changed files.
-        let changed = settle.tools_called.iter().any(|t| *t != crate::tools::READ);
+        let changed = settle
+            .tools_called
+            .iter()
+            .any(|t| *t != crate::engine::tools::READ);
         if !changed
             || ctx.stored::<bool>(OFF).unwrap_or(false)
             || ctx.profile().read_only
@@ -177,7 +180,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::extension::{NoFrontend, Profile};
+    use crate::engine::extension::{NoFrontend, Profile};
     use crate::provider::StopReason;
     use crate::store::SessionId;
 

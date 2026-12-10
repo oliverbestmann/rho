@@ -2,7 +2,7 @@
 //! quarter of the window. Once per crossing, so a resumed session that is
 //! already above it stays quiet.
 
-use crate::extension::{Context, Extension, NoteType, RunEnd, SessionInfo};
+use crate::engine::extension::{Context, Extension, NoteType, RunEnd, SessionInfo};
 
 const PERCENT: u64 = 25;
 

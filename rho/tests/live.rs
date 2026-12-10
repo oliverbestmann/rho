@@ -7,10 +7,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use rho::agent::{Agent, AgentEvent, Session};
 use rho::anthropic::Anthropic;
 use rho::auth::AuthStore;
-use rho::extension::Frontend;
+use rho::engine::agent::{Agent, AgentEvent, Session};
+use rho::engine::extension::Frontend;
 use rho::provider::{Content, ModelSpec, ProviderName, StopReason, Thinking, Usage};
 use rho::store::SessionId;
 
@@ -133,9 +133,9 @@ async fn compaction_uses_cache_when_warm() {
     assert!(notice.contains("## Goal"), "{notice}");
 
     // Pretend the cache expired: compacts the summary with the cheap model.
-    s.0.last_request = Some(std::time::Instant::now() - rho::compact::CACHE_TTL);
+    s.0.last_request = Some(std::time::Instant::now() - rho::engine::compact::CACHE_TTL);
     let _ = prompt(&agent, &mut s, "Reply with just: ok").await;
-    s.0.last_request = Some(std::time::Instant::now() - rho::compact::CACHE_TTL);
+    s.0.last_request = Some(std::time::Instant::now() - rho::engine::compact::CACHE_TTL);
     agent.compact(&mut s.0, "").await.expect("cold compaction");
     let notice = s.1.0.lock().unwrap().3.pop().unwrap();
     eprintln!("{notice}");

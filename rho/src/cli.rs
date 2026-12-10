@@ -1,11 +1,11 @@
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
-use crate::agent::{Agent, AgentEvent, SessionsDb};
 use crate::anthropic::{self, Anthropic};
 use crate::auth::{self, AuthStore, Pkce};
 use crate::copilot::{self, Copilot};
-use crate::extension::{DynExtension, Frontend};
+use crate::engine::agent::{Agent, AgentEvent, SessionsDb};
+use crate::engine::extension::{DynExtension, Frontend};
 use crate::openai_chat::{self, OpenAiChat};
 use crate::provider::{Content, ModelSpec, ProviderName, Registry, Thinking, Usage};
 use anyhow::{Context, Result, bail};
@@ -121,7 +121,7 @@ impl Default for Options {
         );
         Self {
             providers,
-            extensions: crate::tools::builtin(),
+            extensions: crate::engine::tools::builtin(),
             model: ModelSpec::from_static("anthropic", "claude-sonnet-5-5"),
             compact_model: None,
             sessions_db: Some(Arc::new(|_| crate::store::default_path())),
@@ -154,8 +154,8 @@ pub async fn run(options: Options) -> Result<()> {
         },
         Command::Acp { daemon } => {
             if daemon {
-                let dir = crate::config_dir().join(crate::acp_ws::DAEMON_DIR);
-                let result = crate::acp_ws::connect_stdio(&dir).await;
+                let dir = crate::config_dir().join(crate::server::acp_ws::DAEMON_DIR);
+                let result = crate::server::acp_ws::connect_stdio(&dir).await;
                 // Tokio's stdin reader blocks in a thread that cannot be
                 // cancelled, so the runtime would wait for the editor forever.
                 if let Err(e) = result {
@@ -166,32 +166,35 @@ pub async fn run(options: Options) -> Result<()> {
             }
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             use agent_client_protocol::ConnectTo;
-            crate::acp::agent(agent)
+            crate::server::acp::agent(agent)
                 .connect_to(agent_client_protocol::Stdio::new())
                 .await
                 .map_err(|e| anyhow::anyhow!("acp: {e}"))
         }
         Command::Daemon { listen } => {
             let config_dir = crate::config_dir();
-            let dir = config_dir.join(crate::acp_ws::DAEMON_DIR);
-            let Some((_lock, socket)) = crate::acp_ws::bind_daemon(&dir)? else {
+            let dir = config_dir.join(crate::server::acp_ws::DAEMON_DIR);
+            let Some((_lock, socket)) = crate::server::acp_ws::bind_daemon(&dir)? else {
                 eprintln!("rho daemon: already running");
                 return Ok(());
             };
-            eprintln!("rho daemon: {}", crate::acp_ws::socket_path(&dir).display());
+            eprintln!(
+                "rho daemon: {}",
+                crate::server::acp_ws::socket_path(&dir).display()
+            );
             tokio::spawn(renew_logins(reqwest::Client::new()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             let token = match &listen {
-                Some(_) => Some(crate::acp_ws::token(&config_dir)?),
+                Some(_) => Some(crate::server::acp_ws::token(&config_dir)?),
                 None => None,
             };
             // One hub: editors and acp-ui see the same sessions.
-            let mut hub = crate::acp::Hub::default();
+            let mut hub = crate::server::acp::Hub::default();
             if let Some(token) = &token {
                 hub = hub.with_share_key(token);
             }
             let hub = Arc::new(hub);
-            let unix = crate::acp_ws::serve(agent.clone(), hub.clone(), socket, None, None);
+            let unix = crate::server::acp_ws::serve(agent.clone(), hub.clone(), socket, None, None);
             let (Some(addr), Some(token)) = (listen, token) else {
                 return unix.await;
             };
@@ -201,19 +204,19 @@ pub async fn run(options: Options) -> Result<()> {
             eprintln!(
                 "rho daemon: ws://{}/ (token from RHO_ACP_TOKEN or {})",
                 listener.local_addr()?,
-                config_dir.join(crate::acp_ws::TOKEN_FILE).display()
+                config_dir.join(crate::server::acp_ws::TOKEN_FILE).display()
             );
-            let web = crate::acp_ws::web_dir();
+            let web = crate::server::acp_ws::web_dir();
             if let Some(dir) = &web {
                 let addr = listener.local_addr()?;
                 eprintln!("rho daemon: web client http://{addr}/ ({})", dir.display());
             }
-            let tcp = crate::acp_ws::serve(agent, hub, listener, Some(token), web);
+            let tcp = crate::server::acp_ws::serve(agent, hub, listener, Some(token), web);
             tokio::try_join!(unix, tcp).map(|_| ())
         }
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();
-            let token = crate::acp_ws::token(&config_dir)?;
+            let token = crate::server::acp_ws::token(&config_dir)?;
             tokio::spawn(renew_logins(reqwest::Client::new()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             if agent.api.models.is_empty() {
@@ -225,9 +228,9 @@ pub async fn run(options: Options) -> Result<()> {
             eprintln!(
                 "rho proxy: http://{}/ (token from api.token, RHO_ACP_TOKEN or {})",
                 listener.local_addr()?,
-                config_dir.join(crate::acp_ws::TOKEN_FILE).display()
+                config_dir.join(crate::server::acp_ws::TOKEN_FILE).display()
             );
-            let app: axum::Router = crate::acp_ws::api_router(agent, Some(&token));
+            let app: axum::Router = crate::server::acp_ws::api_router(agent, Some(&token));
             axum::serve(listener, app).await.context("proxy")
         }
     }
@@ -279,7 +282,7 @@ fn acp_agent(options: Options, model: Option<ModelSpec>, thinking: Thinking) -> 
 fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking) -> Result<Agent> {
     let config_dir = crate::config_dir();
     crate::config::check_old(&config_dir)?;
-    crate::prompt::ensure_files(&config_dir);
+    crate::engine::prompt::ensure_files(&config_dir);
     let config = crate::config::load(&config_dir)?;
     let remotes: openai_chat::Config = crate::config::section(&config, openai_chat::KEY)?;
     let http = reqwest::Client::new();
@@ -303,10 +306,10 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     agent.model_pinned = model_pinned;
     agent.registry = options.providers;
     agent.sandbox = crate::config::section(&config, "sandbox")?;
-    agent.features = crate::feature::load(&config)?;
-    agent.models = crate::config::section(&config, crate::models::Config::KEY)?;
-    agent.api = crate::config::section(&config, crate::api::Config::KEY)?;
-    agent.tts = crate::config::section(&config, crate::tts::KEY)?;
+    agent.features = crate::engine::feature::load(&config)?;
+    agent.models = crate::config::section(&config, crate::engine::models::Config::KEY)?;
+    agent.api = crate::config::section(&config, crate::server::api::Config::KEY)?;
+    agent.tts = crate::config::section(&config, crate::server::tts::KEY)?;
     agent.config_dir = Some(config_dir);
     let compact = match std::env::var("RHO_COMPACT_MODEL") {
         Ok(m) => {

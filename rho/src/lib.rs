@@ -1,33 +1,21 @@
-pub mod acp;
-pub mod acp_ws;
-pub mod agent;
 pub mod anthropic;
-pub mod api;
 pub mod auth;
 pub mod cli;
-pub mod compact;
 pub mod config;
 pub mod copilot;
-pub mod extension;
-pub mod feature;
+pub mod engine;
 pub mod features;
-pub mod form;
 pub mod id;
-pub mod models;
 pub mod openai;
 pub mod openai_chat;
-pub mod profile;
-pub mod prompt;
 pub mod provider;
-pub mod sandbox;
+pub mod server;
 pub mod store;
-pub mod tools;
-pub mod tts;
 
 use std::path::PathBuf;
 
 pub use cli::{Options, run};
-pub use tools::builtin;
+pub use engine::tools::builtin;
 
 /// `$XDG_CONFIG_HOME/rho`, else `~/.config/rho`.
 pub fn config_dir() -> PathBuf {

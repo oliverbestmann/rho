@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rho::agent::{Agent, Session};
+use rho::engine::agent::{Agent, Session};
 use rho::provider::{Content, Event, ModelSpec, ProviderName, Role, ToolCallId, ToolName};
 use serde_json::json;
 
@@ -206,16 +206,20 @@ async fn the_compact_tool_does_nothing_below_a_tenth_of_the_context() {
 /// system prompt, like project context files.
 struct Tag;
 
-impl rho::extension::Extension for Tag {
+impl rho::engine::extension::Extension for Tag {
     async fn before_prompt(
         &self,
-        _ctx: &rho::extension::Context,
-        p: &mut rho::extension::PromptSetup,
+        _ctx: &rho::engine::extension::Context,
+        p: &mut rho::engine::extension::PromptSetup,
     ) {
         p.system.push_str(" +context");
     }
 
-    async fn before_request(&self, _ctx: &rho::extension::Context, r: &mut rho::provider::Request) {
+    async fn before_request(
+        &self,
+        _ctx: &rho::engine::extension::Context,
+        r: &mut rho::provider::Request,
+    ) {
         r.system.push_str(" +tag");
         r.messages[0].content.insert(0, Content::text("[tag]"));
     }
@@ -274,7 +278,7 @@ async fn compaction_counts_its_usage() {
 
 #[tokio::test]
 async fn the_model_hears_about_the_profile_again_after_compaction() {
-    use rho::extension::{Profile, ProfileId};
+    use rho::engine::extension::{Profile, ProfileId};
     let main = Scripted::new(vec![
         vec![text("done")],
         vec![text("## Goal\nwarm summary")],

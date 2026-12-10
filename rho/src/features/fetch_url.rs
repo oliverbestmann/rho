@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
-use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -47,8 +47,8 @@ struct Fetch {
 }
 
 impl Tool for Fetch {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::Fetch
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::Fetch
     }
 
     fn titled(&self) -> bool {
@@ -120,7 +120,7 @@ fn cut(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::NoFrontend;
+    use crate::engine::extension::NoFrontend;
     use crate::store::SessionId;
     use axum::http::header;
     use serde_json::json;

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rho::agent::Agent;
+use rho::engine::agent::Agent;
 use rho::provider::{
     Event, ModelId, ModelInfo, ModelSpec, Provider, ProviderName, Request, StopReason, Usage,
 };
@@ -60,7 +60,7 @@ async fn server(api: Value, responses: Vec<Vec<Event>>) -> (String, Arc<common::
     agent.sessions_db = Some(Arc::new(move |_| db.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    tokio::spawn(rho::acp_ws::serve(
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent),
         Arc::default(),
         listener,

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::extension::{
+use crate::engine::extension::{
     Choice, ChoiceValue, Context, Extension, Field, FieldKey, FieldKind, Form, FormReply,
     PromptSetup,
 };
@@ -51,7 +51,12 @@ impl ProjectContext {
         dirs.reverse();
         let found: Vec<_> = dirs
             .into_iter()
-            .filter_map(|d| Some((d.display().to_string(), crate::prompt::context_file(d)?)))
+            .filter_map(|d| {
+                Some((
+                    d.display().to_string(),
+                    crate::engine::prompt::context_file(d)?,
+                ))
+            })
             .collect();
         let prefs = self.load();
         let unknown: Vec<_> = found
@@ -143,7 +148,7 @@ impl Extension for ProjectContext {
                 } else {
                     format!(
                         "\n\n<project_context>\n{}\n</project_context>",
-                        crate::prompt::context_text(&files)
+                        crate::engine::prompt::context_text(&files)
                     )
                 };
                 state.0.get_or_init(|| section)
@@ -158,7 +163,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::extension::NoFrontend;
+    use crate::engine::extension::NoFrontend;
     use crate::store::SessionId;
 
     #[tokio::test]

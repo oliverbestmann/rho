@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::extension::{Context, Extension, NoteType, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, NoteType, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -82,8 +82,8 @@ struct StartInput {
 struct Start;
 
 impl Tool for Start {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::Execute
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::Execute
     }
 
     fn titled(&self) -> bool {
@@ -280,8 +280,8 @@ impl Tool for Cancel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentEvent;
-    use crate::extension::Frontend;
+    use crate::engine::agent::AgentEvent;
+    use crate::engine::extension::Frontend;
     use crate::store::SessionId;
     use serde_json::json;
 

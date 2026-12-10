@@ -15,12 +15,12 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Client, v1::ConnectionTo, v1::Responder};
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
-use rho::acp::Hub;
-use rho::agent::Agent;
-use rho::extension::{Context, Decision, Extension, ToolCall as ExtToolCall};
+use rho::engine::agent::Agent;
+use rho::engine::extension::{Context, Decision, Extension, ToolCall as ExtToolCall};
 use rho::provider::{
     Content, Event, ModelSpec, Provider, Request, StopReason, ToolCallId, ToolName,
 };
+use rho::server::acp::Hub;
 use tokio::sync::{Notify, oneshot};
 
 mod common;
@@ -105,7 +105,7 @@ async fn a_second_connection_follows_and_continues_a_session() {
     let a_updates = Updates::default();
     let a_cwd = cwd.clone();
     let a = tokio::spawn(client!(a_updates).connect_with(
-        rho::acp::agent_in(agent.clone(), hub.clone(), false),
+        rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
         async move |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -128,7 +128,7 @@ async fn a_second_connection_follows_and_continues_a_session() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -176,7 +176,7 @@ async fn other_connections_see_prompts_but_not_commands() {
     let (go_tx, go_rx) = oneshot::channel::<()>();
     let a_cwd = cwd.clone();
     let a = tokio::spawn(Client.v1().connect_with(
-        rho::acp::agent_in(agent.clone(), hub.clone(), false),
+        rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
         async move |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -199,7 +199,7 @@ async fn other_connections_see_prompts_but_not_commands() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -267,7 +267,7 @@ async fn a_turn_outlives_its_connection() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -293,7 +293,7 @@ async fn a_turn_outlives_its_connection() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -350,7 +350,7 @@ async fn a_connection_joining_a_running_turn_gets_the_usage() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -380,7 +380,7 @@ async fn a_connection_joining_a_running_turn_gets_the_usage() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -474,7 +474,7 @@ async fn a_question_waits_for_the_next_connection() {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), false),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -530,7 +530,7 @@ async fn a_question_waits_for_the_next_connection() {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), false),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -592,7 +592,7 @@ async fn a_config_change_reaches_the_other_viewers() {
     let a_updates = Updates::default();
     let a_cwd = cwd.clone();
     let a = tokio::spawn(client!(a_updates).connect_with(
-        rho::acp::agent_in(agent.clone(), hub.clone(), false),
+        rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
         async move |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -621,7 +621,7 @@ async fn a_config_change_reaches_the_other_viewers() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -671,7 +671,7 @@ async fn web_connections_start_sessions_only_under_home_or_tmp() {
         let started = Client
             .v1()
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), web_limits),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), web_limits),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -689,13 +689,13 @@ async fn web_connections_start_sessions_only_under_home_or_tmp() {
 /// Never answers a question, and tells `asked` when one comes.
 struct Silent(Arc<Notify>);
 
-impl rho::extension::Frontend for Silent {
-    fn event(&self, _ev: rho::agent::AgentEvent<'_>) {}
+impl rho::engine::extension::Frontend for Silent {
+    fn event(&self, _ev: rho::engine::agent::AgentEvent<'_>) {}
     fn confirm<'a>(
         &'a self,
         _id: Option<&'a ToolCallId>,
         _title: &'a str,
-    ) -> rho::extension::BoxFuture<'a, bool> {
+    ) -> rho::engine::extension::BoxFuture<'a, bool> {
         self.0.notify_one();
         Box::pin(std::future::pending())
     }
@@ -770,7 +770,7 @@ async fn a_question_open_at_a_restart_is_asked_again() {
                 agent_client_protocol::on_receive_request!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), Arc::new(Hub::default()), false),
+                rho::server::acp::agent_in(agent.clone(), Arc::new(Hub::default()), false),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -811,7 +811,12 @@ async fn two_connections_opening_a_stored_session_at_once_share_it() {
     let agent = agent(provider, &dir.path().join("sessions.db"));
     let sid = rho::store::SessionId::new("s");
     let mut session = agent
-        .start_session(sid, &cwd, vec![], Arc::new(rho::extension::NoFrontend))
+        .start_session(
+            sid,
+            &cwd,
+            vec![],
+            Arc::new(rho::engine::extension::NoFrontend),
+        )
         .await
         .unwrap();
     agent
@@ -832,7 +837,7 @@ async fn two_connections_opening_a_stored_session_at_once_share_it() {
         a_loaded.clone(),
     );
     let a = Client.v1().connect_with(
-        rho::acp::agent_in(a_agent, a_hub, false),
+        rho::server::acp::agent_in(a_agent, a_hub, false),
         async move |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -848,7 +853,7 @@ async fn two_connections_opening_a_stored_session_at_once_share_it() {
         },
     );
     let b = client!(b_updates).connect_with(
-        rho::acp::agent_in(agent.clone(), hub.clone(), false),
+        rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
         async |cx: ConnectionTo<_>| {
             cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                 .block_task()
@@ -991,7 +996,7 @@ async fn stats_report_the_recorded_requests() {
     let stats = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent, Arc::default(), false),
+            rho::server::acp::agent_in(agent, Arc::default(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1046,7 +1051,7 @@ async fn queued_prompts_run_after_the_turn_without_the_client() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         client!(a_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1095,7 +1100,7 @@ async fn queued_prompts_run_after_the_turn_without_the_client() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(b_updates).connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1142,7 +1147,7 @@ async fn a_steered_comment_rides_along_with_the_next_tool_results() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(updates).connect_with(
-            rho::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1199,7 +1204,7 @@ async fn a_queued_prompt_can_be_steered_into_the_running_turn() {
     tokio::time::timeout(
         Duration::from_secs(10),
         client!(updates).connect_with(
-            rho::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1256,7 +1261,7 @@ async fn a_stop_holds_the_queue_until_a_turn_ends() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1306,7 +1311,7 @@ async fn a_held_queue_runs_once_everyone_left() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1347,7 +1352,7 @@ struct Lifecycle {
 }
 
 impl Extension for Lifecycle {
-    async fn session_start(&self, s: &mut rho::extension::SessionSetup) {
+    async fn session_start(&self, s: &mut rho::engine::extension::SessionSetup) {
         *self.ctx.lock().unwrap() = Some(s.ctx.clone());
     }
 
@@ -1374,7 +1379,7 @@ async fn an_unused_session_is_unloaded_after_the_idle_timeout() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1427,7 +1432,7 @@ async fn an_unused_session_is_unloaded_after_the_idle_timeout() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent, hub, false),
+            rho::server::acp::agent_in(agent, hub, false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1460,7 +1465,7 @@ async fn a_prompt_queued_while_idle_runs_right_away() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent, hub, false),
+            rho::server::acp::agent_in(agent, hub, false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1513,7 +1518,7 @@ async fn load_since(
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), false),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
                 async |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -1575,7 +1580,7 @@ async fn loading_again_with_a_cursor_sends_only_what_came_after() {
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), false),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
                 async move |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -1599,7 +1604,7 @@ async fn loading_again_with_a_cursor_sends_only_what_came_after() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1654,7 +1659,7 @@ async fn a_cursor_stays_valid_after_a_restart_while_the_session_is_unchanged() {
     let sid = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1707,7 +1712,7 @@ async fn a_session_joins_another_and_stands_for_it() {
     let joined = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async move |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1742,7 +1747,7 @@ async fn a_session_joins_another_and_stands_for_it() {
                 agent_client_protocol::on_receive_notification!(),
             )
             .connect_with(
-                rho::acp::agent_in(agent.clone(), hub.clone(), false),
+                rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
                 async move |cx: ConnectionTo<_>| {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
@@ -1811,7 +1816,7 @@ async fn cwd_commands_move_a_session_and_add_directories() {
     let (sid, listed) = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent.clone(), hub.clone(), false),
+            rho::server::acp::agent_in(agent.clone(), hub.clone(), false),
             async move |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()
@@ -1891,7 +1896,7 @@ async fn cwd_commands_wait_for_the_turn() {
     tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
-            rho::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
             async |cx: ConnectionTo<_>| {
                 cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                     .block_task()

@@ -12,12 +12,12 @@ use std::collections::{BTreeSet, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use crate::extension::{
+use crate::engine::extension::{
     BoxFuture, Context, Decision, Extension, NoteType, PromptSetup, SessionSetup, ToolCall,
     ToolOutput,
 };
+use crate::engine::tools::DynTool;
 use crate::provider::{Content, ToolSpec};
-use crate::tools::DynTool;
 use anyhow::Result;
 use gitleaks_rs::{Config, Scanner};
 use serde_json::{Value, json};
@@ -131,7 +131,7 @@ impl DynTool for AllowMasked {
     fn rules(&self) -> &'static [&'static str] {
         self.0.rules()
     }
-    fn kind(&self) -> crate::tools::ToolKind {
+    fn kind(&self) -> crate::engine::tools::ToolKind {
         self.0.kind()
     }
     fn titled(&self) -> bool {
@@ -146,7 +146,7 @@ impl Extension for Secrets {
     async fn session_start(&self, session: &mut SessionSetup) {
         for tool in &mut session.tools {
             let name = tool.spec().name;
-            if name == crate::tools::EDIT || name == crate::tools::WRITE {
+            if name == crate::engine::tools::EDIT || name == crate::engine::tools::WRITE {
                 *tool = Arc::new(AllowMasked(tool.clone()));
             }
         }
@@ -185,12 +185,12 @@ impl Extension for Secrets {
             return Decision::Allow;
         }
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
-        let adds = if call.name == crate::tools::EDIT {
+        let adds = if call.name == crate::engine::tools::EDIT {
             let edits = input["edits"].as_array().into_iter().flatten();
             edits
                 .into_iter()
                 .any(|e| markers(&text(&e["newText"])) > markers(&text(&e["oldText"])))
-        } else if call.name == crate::tools::WRITE {
+        } else if call.name == crate::engine::tools::WRITE {
             let content = text(&input["content"]);
             if markers(&content) == 0 {
                 return Decision::Allow;
@@ -215,7 +215,7 @@ impl Extension for Secrets {
 #[cfg(test)]
 mod tests {
 
-    use crate::extension::NoFrontend;
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Registry, ToolCallId, ToolName};
     use crate::store::SessionId;
     use serde_json::json;
@@ -267,9 +267,9 @@ mod tests {
                 t.spec().input_schema["properties"]["allowMasked"].is_object(),
             )
         };
-        assert!(tool(crate::tools::EDIT).1);
-        assert!(!tool(crate::tools::BASH).1);
-        let (write, has) = tool(crate::tools::WRITE);
+        assert!(tool(crate::engine::tools::EDIT).1);
+        assert!(!tool(crate::engine::tools::BASH).1);
+        let (write, has) = tool(crate::engine::tools::WRITE);
         assert!(has);
         let input = json!({"path": "f", "content": "x", "allowMasked": true});
         write.run(input, &ctx).await.unwrap();
@@ -297,7 +297,7 @@ mod tests {
         assert!(!prompt.system.contains("AKIA"), "{}", prompt.system);
 
         let mut out = ToolOutput::from(format!("line\ntoken: {TOKEN}\nend"));
-        s.tool_result(&ctx, &call(crate::tools::BASH, json!({})), &mut out)
+        s.tool_result(&ctx, &call(crate::engine::tools::BASH, json!({})), &mut out)
             .await;
         assert_eq!(out.output, "line\ntoken: REDACTED\nend");
     }
@@ -355,8 +355,8 @@ mod tests {
         };
         let write = |path: &str, content: &str| json!({"path": path, "content": content});
         let edit = |old: &str, new: &str| json!({"path": "f", "edits": [{"oldText": "x", "newText": "y"}, {"oldText": old, "newText": new}]});
-        use crate::tools::EDIT;
-        use crate::tools::WRITE;
+        use crate::engine::tools::EDIT;
+        use crate::engine::tools::WRITE;
         assert!(matches!(
             decide(WRITE, write("new", "k=REDACTED")).await,
             Decision::Block(_)

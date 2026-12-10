@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use futures::{SinkExt, StreamExt};
-use rho::agent::Agent;
+use rho::engine::agent::Agent;
 use rho::provider::{ModelSpec, NoteType};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -21,7 +21,7 @@ async fn server() -> String {
     let agent = agent();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/", listener.local_addr().unwrap());
-    tokio::spawn(rho::acp_ws::serve(
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent),
         Arc::default(),
         listener,
@@ -86,10 +86,10 @@ async fn browser_style_subprotocol_and_batched_frames() {
 async fn daemon_socket_through_the_stdio_pump() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = dir.path().join("daemon");
-    let (_lock, listener) = rho::acp_ws::bind_daemon(&daemon).unwrap().unwrap();
+    let (_lock, listener) = rho::server::acp_ws::bind_daemon(&daemon).unwrap().unwrap();
     // A second daemon finds the lock taken.
-    assert!(rho::acp_ws::bind_daemon(&daemon).unwrap().is_none());
-    tokio::spawn(rho::acp_ws::serve(
+    assert!(rho::server::acp_ws::bind_daemon(&daemon).unwrap().is_none());
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent()),
         Arc::default(),
         listener,
@@ -97,7 +97,7 @@ async fn daemon_socket_through_the_stdio_pump() {
         None,
     ));
 
-    let stream = tokio::net::UnixStream::connect(rho::acp_ws::socket_path(&daemon))
+    let stream = tokio::net::UnixStream::connect(rho::server::acp_ws::socket_path(&daemon))
         .await
         .unwrap();
     let (ws, _) = tokio_tungstenite::client_async("ws://localhost/", stream)
@@ -105,7 +105,7 @@ async fn daemon_socket_through_the_stdio_pump() {
         .unwrap();
     let (mut editor, stdio) = tokio::io::duplex(1 << 16);
     let (stdin, stdout) = tokio::io::split(stdio);
-    tokio::spawn(rho::acp_ws::pump(stdin, stdout, ws));
+    tokio::spawn(rho::server::acp_ws::pump(stdin, stdout, ws));
 
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     editor
@@ -131,7 +131,7 @@ async fn serves_the_web_client_without_token() {
     std::fs::write(dir.path().join("main.js"), "go()").unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(rho::acp_ws::serve(
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent()),
         Arc::default(),
         listener,
@@ -158,8 +158,8 @@ async fn serves_the_web_client_without_token() {
 
 struct Greeter;
 
-impl rho::extension::Extension for Greeter {
-    async fn session_start(&self, s: &mut rho::extension::SessionSetup) {
+impl rho::engine::extension::Extension for Greeter {
+    async fn session_start(&self, s: &mut rho::engine::extension::SessionSetup) {
         s.ctx
             .notify(NoteType::Info, "hello", "from session_start", false);
     }
@@ -171,7 +171,7 @@ async fn session_start_notices_follow_the_new_session_response() {
     agent.extensions.push(Arc::new(Greeter));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/", listener.local_addr().unwrap());
-    tokio::spawn(rho::acp_ws::serve(
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent),
         Arc::default(),
         listener,
@@ -232,8 +232,8 @@ async fn shared_files_get_signed_links_for_the_browser() {
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let hub = Arc::new(rho::acp::Hub::default().with_share_key("secret"));
-    tokio::spawn(rho::acp_ws::serve(
+    let hub = Arc::new(rho::server::acp::Hub::default().with_share_key("secret"));
+    tokio::spawn(rho::server::acp_ws::serve(
         Arc::new(agent),
         hub,
         listener,

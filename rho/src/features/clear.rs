@@ -1,7 +1,7 @@
 //! `/clear`: drops the conversation and starts a new epoch with only the
 //! system prompt. The old messages stay in the store for search.
 
-use crate::extension::{CommandName, Context, Extension, SessionSetup, SlashCommand};
+use crate::engine::extension::{CommandName, Context, Extension, SessionSetup, SlashCommand};
 
 const CLEAR: CommandName = CommandName::from_static("clear");
 /// The title after `/clear`, until the model sets a new one.

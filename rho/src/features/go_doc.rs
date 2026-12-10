@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 
-use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse, truncate};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -42,8 +42,8 @@ struct GoDocTool {
 }
 
 impl Tool for GoDocTool {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::Search
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::Search
     }
 
     fn rules(&self) -> &'static [&'static str] {
@@ -101,7 +101,7 @@ impl Tool for GoDocTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::{NoFrontend, Profile};
+    use crate::engine::extension::{NoFrontend, Profile};
     use crate::store::SessionId;
     use serde_json::json;
 

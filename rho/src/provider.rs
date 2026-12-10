@@ -628,7 +628,7 @@ impl std::fmt::Display for ModelSpec {
 #[derive(Default, Clone)]
 pub struct Registry {
     providers: HashMap<ProviderName, Arc<dyn Provider>>,
-    allow: Option<Arc<[crate::models::Pattern]>>,
+    allow: Option<Arc<[crate::engine::models::Pattern]>>,
 }
 
 impl Registry {
@@ -637,7 +637,7 @@ impl Registry {
     }
 
     /// The same providers, limited to the models `allow` matches.
-    pub fn restricted(&self, allow: Option<Arc<[crate::models::Pattern]>>) -> Self {
+    pub fn restricted(&self, allow: Option<Arc<[crate::engine::models::Pattern]>>) -> Self {
         Self {
             providers: self.providers.clone(),
             allow,
@@ -645,7 +645,7 @@ impl Registry {
     }
 
     pub fn allows(&self, spec: &ModelSpec) -> bool {
-        crate::models::allows(self.allow.as_deref(), spec)
+        crate::engine::models::allows(self.allow.as_deref(), spec)
     }
 
     /// Every allowed model of every provider, providers in name order.

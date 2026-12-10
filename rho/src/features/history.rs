@@ -18,12 +18,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::extension::{
+use crate::engine::extension::{
     CommandName, Context, Extension, NoteType, RunEnd, SessionSetup, SlashCommand, ToolOutput,
 };
+use crate::engine::tools::{Tool, input_schema, parse, truncate};
 use crate::provider::{Content, Message, Role, ToolName, ToolSpec};
 use crate::store::{SessionId, SessionInfo, Store, StoredMessage};
-use crate::tools::{Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -263,8 +263,8 @@ struct HistoryTool {
 }
 
 impl Tool for HistoryTool {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::Search
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::Search
     }
 
     fn titled(&self) -> bool {
@@ -280,7 +280,7 @@ impl Tool for HistoryTool {
                  Search matches by meaning and by keywords; overlapping hits are merged. `summarizeOver` gets a short answer with citations instead of many results. `read` shows the {READ} messages from a result's session and message number on. \
                  Output is cut at {kb}KB.",
                 root = self.root.display(),
-                kb = crate::tools::MAX_OUTPUT / 1024
+                kb = crate::engine::tools::MAX_OUTPUT / 1024
             ),
             input_schema: input_schema::<Input>(),
         }
@@ -875,8 +875,8 @@ fn overlap_start(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::Agent;
-    use crate::extension::NoFrontend;
+    use crate::engine::agent::Agent;
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Event, Provider, Request as ModelRequest, StopReason};
     use crate::provider::{ModelSpec, ProviderName};
     use futures::stream::{self, BoxStream, StreamExt};

@@ -21,8 +21,8 @@ use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 
-use crate::extension::{Diff, ProfileId};
-use crate::feature::FeatureId;
+use crate::engine::extension::{Diff, ProfileId};
+use crate::engine::feature::FeatureId;
 use crate::provider::{Content, Message, ModelSpec, Role, Thinking, ToolCallId, Usage};
 
 mod mcps;

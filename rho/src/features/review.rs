@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use crate::extension::{Context, Decision, Extension, SessionSetup, ToolCall, ToolOutput};
+use crate::engine::extension::{Context, Decision, Extension, SessionSetup, ToolCall, ToolOutput};
+use crate::engine::tools::share_file::{self, PRESENT_DIFF};
+use crate::engine::tools::{Tool, ToolKind, input_schema};
 use crate::provider::ToolSpec;
-use crate::tools::share_file::{self, PRESENT_DIFF};
-use crate::tools::{Tool, ToolKind, input_schema};
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -103,8 +103,8 @@ impl Tool for PresentDiff {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentEvent;
-    use crate::extension::{BoxFuture, Frontend};
+    use crate::engine::agent::AgentEvent;
+    use crate::engine::extension::{BoxFuture, Frontend};
     use crate::provider::ToolCallId;
     use crate::store::SessionId;
     use serde_json::json;

@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use crate::extension::{
+use crate::engine::extension::{
     Context, Decision, Extension, Profile, ProfileId, SessionSetup, ToolCall, ToolOutput,
 };
+use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -33,7 +33,11 @@ impl Extension for PlanMode {
             id: PLAN,
             name: "Plan".into(),
             description: "Read-only: explore and plan, no changes".into(),
-            hidden_tools: vec![crate::tools::WRITE, crate::tools::EDIT, ENTER],
+            hidden_tools: vec![
+                crate::engine::tools::WRITE,
+                crate::engine::tools::EDIT,
+                ENTER,
+            ],
             read_only: true,
             instructions: Some(INSTRUCTIONS.into()),
         });
@@ -72,8 +76,8 @@ struct EnterInput {}
 struct EnterPlanMode;
 
 impl Tool for EnterPlanMode {
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::SwitchMode
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::SwitchMode
     }
 
     fn spec(&self) -> ToolSpec {
@@ -107,8 +111,8 @@ impl Tool for PresentPlan {
         true
     }
 
-    fn kind(&self) -> crate::tools::ToolKind {
-        crate::tools::ToolKind::SwitchMode
+    fn kind(&self) -> crate::engine::tools::ToolKind {
+        crate::engine::tools::ToolKind::SwitchMode
     }
 
     fn spec(&self) -> ToolSpec {
@@ -142,8 +146,8 @@ impl Tool for PresentPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::AgentEvent;
-    use crate::extension::{BoxFuture, Frontend};
+    use crate::engine::agent::AgentEvent;
+    use crate::engine::extension::{BoxFuture, Frontend};
     use crate::provider::ToolCallId;
     use crate::store::SessionId;
     use serde_json::json;
@@ -219,17 +223,21 @@ mod tests {
         let [write, plan] = &setup.profiles[..] else {
             panic!("two profiles");
         };
-        assert!(write.shows(&PRESENT) && write.shows(&ENTER) && write.shows(&crate::tools::EDIT));
+        assert!(
+            write.shows(&PRESENT)
+                && write.shows(&ENTER)
+                && write.shows(&crate::engine::tools::EDIT)
+        );
         assert!(plan.read_only);
         assert!(
-            !plan.shows(&crate::tools::WRITE)
-                && !plan.shows(&crate::tools::EDIT)
+            !plan.shows(&crate::engine::tools::WRITE)
+                && !plan.shows(&crate::engine::tools::EDIT)
                 && !plan.shows(&ENTER)
         );
         assert!(
             plan.shows(&PRESENT)
-                && plan.shows(&crate::tools::READ)
-                && plan.shows(&crate::tools::BASH)
+                && plan.shows(&crate::engine::tools::READ)
+                && plan.shows(&crate::engine::tools::BASH)
         );
     }
 

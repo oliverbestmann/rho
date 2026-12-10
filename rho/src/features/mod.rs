@@ -28,7 +28,7 @@ pub(crate) mod web_search;
 
 use std::sync::Arc;
 
-use crate::extension::DynExtension;
+use crate::engine::extension::DynExtension;
 
 /// The built-in tools and every feature, in hook order.
 pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
@@ -36,7 +36,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
     [
         crate::builtin(),
         vec![
-            Arc::new(crate::sandbox::GrantCommands),
+            Arc::new(crate::engine::sandbox::GrantCommands),
             Arc::new(git_gate::GitGate),
             Arc::new(go_check::GoCheck::default()),
             Arc::new(ripgrep_find::RipgrepFind),
@@ -59,7 +59,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(ponytail::Ponytail),
             Arc::new(skills::Skills::from_config()),
             // After every extension that adds features, so all are listed.
-            Arc::new(crate::feature::FeatureCommands),
+            Arc::new(crate::engine::feature::FeatureCommands),
             // Last, so the project instructions end the system prompt.
             Arc::new(project_context::ProjectContext::default()),
             // After every extension that changes prompts or tool output.

@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use rho::agent::Agent;
-use rho::extension::NoFrontend;
-use rho::feature::{Feature, FeatureCommands, FeatureId};
+use rho::engine::agent::Agent;
+use rho::engine::extension::NoFrontend;
+use rho::engine::feature::{Feature, FeatureCommands, FeatureId};
 use rho::provider::{Content, Event, ModelSpec, Request, StopReason, ToolCallId, ToolName};
 use rho::store::SessionId;
 use serde_json::{Value, json};

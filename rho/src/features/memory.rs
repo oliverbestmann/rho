@@ -7,9 +7,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse, truncate};
 use crate::provider::{ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse, truncate};
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use schemars::JsonSchema;
@@ -173,7 +173,7 @@ impl Tool for MemoryTool {
                  Search is semantic (embeddings): it matches by meaning, so the query need not share words with the memory. Output is cut at {}KB.\n\
                  Use memory search at the start of a task for relevant decisions, conventions, errors, and unfinished work.\n\
                  Use memory store after substantial work to preserve reusable decisions and learnings, never secrets or transient progress.",
-                crate::tools::MAX_OUTPUT / 1024
+                crate::engine::tools::MAX_OUTPUT / 1024
             ),
             input_schema: input_schema::<Input>(),
         }
@@ -476,7 +476,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::extension::NoFrontend;
+    use crate::engine::extension::NoFrontend;
     use crate::store::SessionId;
     use serde_json::json;
 

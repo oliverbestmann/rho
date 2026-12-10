@@ -10,10 +10,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::compact::CACHE_TTL;
-use crate::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::compact::CACHE_TTL;
+use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{Content, ImageSource, Request, ToolCallId, ToolName, ToolSpec};
-use crate::tools::{Tool, input_schema, parse};
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -173,7 +173,7 @@ mod tests {
         Context::new(
             SessionId::new("s"),
             std::path::Path::new("."),
-            Arc::new(crate::extension::NoFrontend),
+            Arc::new(crate::engine::extension::NoFrontend),
             Default::default(),
         )
     }

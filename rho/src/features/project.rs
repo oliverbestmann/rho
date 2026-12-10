@@ -6,12 +6,12 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::extension::{
+use crate::engine::extension::{
     CommandName, Context, Extension, PromptSetup, SessionSetup, SlashCommand, ToolCall, ToolOutput,
 };
+use crate::engine::tools::{Tool, input_schema, parse, share_file::PRESENT_DIFF};
 use crate::provider::{Content, NoteType, ToolName, ToolSpec};
 use crate::store::{LogEntry, LogKind, PROJECT_KEY, Project, Store};
-use crate::tools::{Tool, input_schema, parse, share_file::PRESENT_DIFF};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -455,8 +455,8 @@ fn replace(text: &str, old: &str, new: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{Agent, Session};
-    use crate::extension::NoFrontend;
+    use crate::engine::agent::{Agent, Session};
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Event, ModelSpec, Provider, Request, Role, StopReason};
     use crate::store::SessionId;
     use futures::stream::{self, BoxStream, StreamExt};
@@ -634,7 +634,7 @@ mod tests {
         let mut out = ToolOutput::from("done");
         let commit = ToolCall {
             id: crate::provider::ToolCallId::new("c"),
-            name: crate::tools::BASH,
+            name: crate::engine::tools::BASH,
             input: json!({"command": "git commit -m x"}),
         };
         Projects.tool_result(&s.ctx, &commit, &mut out).await;

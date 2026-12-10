@@ -33,14 +33,14 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::extension::{
+use crate::engine::extension::{
     ClientMcpServers, CommandName, Context, Extension, NoteType, PromptSetup, SessionSetup,
     SlashCommand, ToolOutput,
 };
+use crate::engine::sandbox::{Access, Paths};
+use crate::engine::tools::{DynTool, Tool, truncate};
 use crate::provider::{ImageSource, ToolName, ToolSpec};
-use crate::sandbox::{Access, Paths};
 use crate::store::{McpScope, PROJECT_KEY};
-use crate::tools::{DynTool, Tool, truncate};
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation};
@@ -145,7 +145,7 @@ impl Transport {
                 Ok(Self::Http { url, headers })
             }
             "stdio" => {
-                let (read, read_write) = crate::sandbox::split(c.paths)?;
+                let (read, read_write) = crate::engine::sandbox::split(c.paths)?;
                 Ok(Self::Stdio {
                     command: expand(&c.command.context("no url or command")?)?,
                     args: c.args.iter().map(|a| expand(a)).collect::<Result<_>>()?,
@@ -860,8 +860,8 @@ fn to_output(result: &Value) -> ToolOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::{Agent, Session};
-    use crate::extension::NoFrontend;
+    use crate::engine::agent::{Agent, Session};
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Content, Event, ModelSpec, Provider, Request, StopReason};
     use crate::store::SessionId;
     use axum::http::{HeaderMap as Headers, StatusCode, header};
