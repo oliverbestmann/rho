@@ -1208,9 +1208,7 @@ async fn tag_commands_change_the_stored_tags() {
         .start_session(SessionId::new("s1"), &cwd, vec![], Arc::new(NoFrontend))
         .await
         .unwrap();
-    session
-        .ctx
-        .set_stored(rho::features::project::PROJECT_KEY, "rho");
+    session.ctx.set_project(Some("rho".into()));
     let mut run = async |name: &str, args: &str| {
         agent
             .slash_command(&mut session, name, args)
@@ -1237,7 +1235,7 @@ async fn tag_commands_change_the_stored_tags() {
         .unwrap()
         .remove(&saved.id);
     assert_eq!(
-        rho::store::tags(own.unwrap(), &saved.extension_state),
+        rho::store::tags(own.unwrap(), saved.project.as_deref()),
         ["area:x", "project:rho", "web"]
     );
     assert!(!saved.extension_state.contains_key("tags"));

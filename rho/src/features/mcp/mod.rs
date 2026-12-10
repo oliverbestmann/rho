@@ -42,7 +42,6 @@ use crate::engine::tools::{DynTool, Tool, truncate};
 use crate::provider::{ImageSource, ToolName, ToolSpec};
 pub(crate) mod store;
 
-use crate::features::project::PROJECT_KEY;
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation};
@@ -210,7 +209,7 @@ impl Mcp {
             wanted.insert(name.clone(), (Source::Config, c.clone()));
         }
         if let Some(store) = ctx.store() {
-            let project = ctx.stored::<String>(PROJECT_KEY);
+            let project = ctx.project();
             match store.mcp_servers(ctx.cwd(), project.as_deref()).await {
                 Ok(entries) => {
                     for e in entries {
@@ -376,7 +375,7 @@ impl Mcp {
         let scope = match target {
             Target::Session => None,
             Target::Project => {
-                let project = ctx.stored::<String>(PROJECT_KEY);
+                let project = ctx.project();
                 Some(McpScope::Project(project.context(
                     "this session is in no project; join one with /project",
                 )?))
@@ -1188,9 +1187,9 @@ done
 
         let reply = command(&a, &ADD, format!("--project three sh {sh}")).await;
         assert!(reply.contains("no project"), "{reply}");
-        a.ctx.set_stored(PROJECT_KEY, "p");
+        a.ctx.set_project(Some("p".into()));
         command(&a, &ADD, format!("--project three sh {sh}")).await;
-        b.ctx.set_stored(PROJECT_KEY, "p");
+        b.ctx.set_project(Some("p".into()));
         run(&mut b).await;
         assert_eq!(mcp_tools(&b), ["mcp__three__pwd", "mcp__two__pwd"]);
 
@@ -1207,7 +1206,7 @@ done
         );
         let reply = command(&b, &REMOVE, "two".into()).await;
         assert_eq!(reply, format!("Removed two from the {dir}."));
-        b.ctx.set_stored(PROJECT_KEY, "q");
+        b.ctx.set_project(Some("q".into()));
         run(&mut b).await;
         assert!(mcp_tools(&b).is_empty(), "{:?}", mcp_tools(&b));
         let reply = command(&b, &REMOVE, "two".into()).await;

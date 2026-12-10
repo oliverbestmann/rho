@@ -210,6 +210,18 @@ INSERT OR IGNORE INTO session_tags (session_id, tag)
 UPDATE sessions SET extension_state = json_remove(extension_state, '$.tags')
     WHERE json_type(extension_state, '$.tags') IS NOT NULL;
 "#,
+    r#"
+-- The project a session belongs to (ADR 0078), moved out of
+-- `extension_state`. No foreign key: joining creates the project anyway.
+ALTER TABLE sessions ADD COLUMN project TEXT CHECK (project <> '');
+
+UPDATE sessions SET project = extension_state ->> '$."project.name"',
+        extension_state = json_remove(extension_state, '$."project.name"')
+    WHERE json_type(extension_state, '$."project.name"') IS NOT NULL;
+
+CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
+    WHERE project IS NOT NULL;
+"#,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

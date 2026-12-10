@@ -45,9 +45,6 @@ const LOG_REQUEST: &str = "<system-reminder>\nThe user asks for a project log en
 const LINE_SYSTEM: &str = "You write one line, at most 12 words, that says what was worked on in a conversation. \
     Reply with the line only, no quotes or markdown.";
 
-/// The extension state key that holds a session's project name.
-pub const PROJECT_KEY: &str = "project.name";
-
 pub struct Projects;
 
 /// The project text version the model last saw in this epoch; `None`
@@ -65,10 +62,6 @@ impl Seen {
     }
 }
 
-fn project_of(ctx: &Context) -> Option<String> {
-    ctx.stored(PROJECT_KEY)
-}
-
 impl Extension for Projects {
     async fn session_start(&self, session: &mut SessionSetup) {
         session.system += SYSTEM;
@@ -84,7 +77,7 @@ impl Extension for Projects {
             hint: None,
         });
         let ctx = &session.ctx;
-        if session.resumed || project_of(ctx).is_some() {
+        if session.resumed || ctx.project().is_some() {
             return;
         }
         let Some(store) = ctx.store() else { return };
@@ -110,7 +103,7 @@ impl Extension for Projects {
     }
 
     async fn before_prompt(&self, ctx: &Context, prompt: &mut PromptSetup) {
-        let (Some(name), Some(store)) = (project_of(ctx), ctx.store()) else {
+        let (Some(name), Some(store)) = (ctx.project(), ctx.store()) else {
             return;
         };
         let Ok(Some(p)) = store.project(&name).await else {
@@ -130,7 +123,7 @@ impl Extension for Projects {
     /// after the Compact tool, else with the next prompt. A compaction also
     /// gets a log line.
     async fn compacted(&self, ctx: &Context, summary: Option<&str>) {
-        let (Some(name), Some(store)) = (project_of(ctx), ctx.store()) else {
+        let (Some(name), Some(store)) = (ctx.project(), ctx.store()) else {
             return;
         };
         if let Some(summary) = summary {
@@ -149,7 +142,7 @@ impl Extension for Projects {
     }
 
     async fn tool_result(&self, ctx: &Context, call: &ToolCall, result: &mut ToolOutput) {
-        if result.is_error || project_of(ctx).is_none() {
+        if result.is_error || ctx.project().is_none() {
             return;
         }
         let finished = call.name == PRESENT_DIFF
@@ -186,7 +179,7 @@ fn valid_name(name: &str) -> bool {
 /// `/project [name]`.
 async fn join(ctx: &Context, name: &str) -> Result<String> {
     let store = ctx.store().context("this session is not saved")?;
-    let current = project_of(ctx);
+    let current = ctx.project();
     if name.is_empty() {
         let projects = store.projects().await?;
         if projects.is_empty() {
@@ -209,7 +202,7 @@ async fn join(ctx: &Context, name: &str) -> Result<String> {
         bail!("A project name has letters, digits, `.`, `_` and `-`, at most 64.");
     }
     let p = store.open_project(name).await?;
-    ctx.set_stored(PROJECT_KEY, name);
+    ctx.set_project(Some(name.into()));
     // The next prompt gets the full reminder.
     ctx.state::<Seen>().set(None);
     Ok(if p.version == 0 {
@@ -221,7 +214,7 @@ async fn join(ctx: &Context, name: &str) -> Result<String> {
 
 /// `/project:log`.
 fn request_log(ctx: &Context) -> Result<String> {
-    if project_of(ctx).is_none() {
+    if ctx.project().is_none() {
         bail!("This session belongs to no project. Run `/project <name>` to join one.");
     }
     ctx.send(LOG_REQUEST, true);
@@ -363,7 +356,7 @@ impl Tool for ProjectTool {
 
     async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
         let input: Input = parse(input)?;
-        let name = project_of(ctx).context(
+        let name = ctx.project().context(
             "This session belongs to no project. The user can join one with `/project <name>`.",
         )?;
         let store = ctx.store().context("this session is not saved")?;
@@ -528,7 +521,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(project_of(&b.ctx).as_deref(), Some("rho"));
+        assert_eq!(b.ctx.project().as_deref(), Some("rho"));
 
         agent.run(&mut a, vec![Content::text("hi")]).await.unwrap();
         assert!(reminders(&a).contains("(empty)"), "{}", reminders(&a));

@@ -665,7 +665,7 @@ async fn list_sessions(
                 rho.insert("running".into(), true.into());
             }
             let own = own_tags.remove(&s.id).unwrap_or_default();
-            let tags = crate::store::tags(own, &s.extension_state);
+            let tags = crate::store::tags(own, s.project.as_deref());
             if !tags.is_empty() {
                 rho.insert("tags".into(), tags.into());
             }

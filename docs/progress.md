@@ -9,7 +9,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 3. Narrow visibility, delete dead code: no dead code found; modules the tests do not use are `pub(crate)`
 - [x] 4. Extract `crates/provider` (`rho-provider`): providers, auth, `id_type!`, `Pattern`; rho re-exports it as `crate::provider`
 - [x] 5. Tags in `session_tags`: migration with `json_each`, `Store::tags`/`set_tags`, fork copies tags, ADR 0083 amended
-- [ ] 6. Project as `sessions.project`
+- [x] 6. Project as `sessions.project`: migration, `Context::project`/`set_project`, readers changed, `PROJECT_KEY` gone, ADR 0078 amended
 - [ ] Docs: ADR "One application crate", ADR amendments, README
 
 ## API
@@ -43,3 +43,6 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - rho re-exports `anthropic`, `auth`, `copilot`, `id`, `id_type` and `openai_chat` at the crate root, so existing `crate::anthropic` paths and the tests stay unchanged.
 - `/tag:add` and `/tag:remove` save the session before writing tag rows, because a new session has no row until its first save.
 - `Store::tags` takes a list of ids and returns a map, so `session/list` and the single-session commands use the same query.
+- `sessions.project` has no foreign key to `projects`, unlike the plan: joining creates the project first, projects are never deleted, and the key would force every test that sets a project to create it.
+- The project lives on `Context` (in memory, saved with the session) rather than being written by the projects feature directly, because a new session has no row until its first save.
+- `features::project` is `pub(crate)` again, since the tests no longer use `PROJECT_KEY`.

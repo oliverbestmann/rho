@@ -36,7 +36,7 @@ const DIFF_DAYS: i64 = 7;
 const COLUMNS: &str = "id, cwd, additional_dirs, title, model, thinking, input_tokens, \
     output_tokens, cache_read_tokens, cache_write_tokens, last_input_tokens, last_output_tokens, \
     last_cache_read_tokens, last_cache_write_tokens, cost, epoch, profile, features, \
-    extension_state, created_at, updated_at, alias_of, epoch_requests";
+    extension_state, created_at, updated_at, alias_of, epoch_requests, project";
 
 pub const MASK: &str = "REDACTED";
 
@@ -74,18 +74,14 @@ pub struct SessionInfo {
     pub updated_at: i64,
     /// The session this one joined, see `Store::join`.
     pub alias_of: Option<SessionId>,
+    /// The project it belongs to (ADR 0078).
+    pub project: Option<String>,
 }
 
 /// A session's tags (ADR 0083): its `own` ones, from `Store::tags`, plus
 /// `project:<name>` while it belongs to a project, sorted.
-pub fn tags(
-    mut own: Vec<String>,
-    state: &serde_json::Map<String, serde_json::Value>,
-) -> Vec<String> {
-    if let Some(project) = state
-        .get(crate::features::project::PROJECT_KEY)
-        .and_then(|v| v.as_str())
-    {
+pub fn tags(mut own: Vec<String>, project: Option<&str>) -> Vec<String> {
+    if let Some(project) = project {
         own.push(format!("project:{project}"));
     }
     own.sort();
@@ -137,6 +133,7 @@ pub(crate) struct State {
     pub profile: ProfileId,
     pub features: Vec<FeatureId>,
     pub extension_state: serde_json::Map<String, serde_json::Value>,
+    pub project: Option<String>,
 }
 
 /// A stored session ready to continue: its info, the `seq` of the first
@@ -490,9 +487,9 @@ impl Store {
                      input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
                      last_input_tokens, last_output_tokens, last_cache_read_tokens,
                      last_cache_write_tokens, cost, profile, features, extension_state,
-                     created_at, updated_at, epoch_requests)
+                     created_at, updated_at, epoch_requests, project)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                     ?15, ?17, ?18, ?19, ?16, ?16, ?20)
+                     ?15, ?17, ?18, ?19, ?16, ?16, ?20, ?21)
                  ON CONFLICT (id) DO UPDATE SET
                      additional_dirs = excluded.additional_dirs,
                      title = COALESCE(excluded.title, title),
@@ -511,6 +508,7 @@ impl Store {
                      profile = excluded.profile,
                      features = excluded.features,
                      extension_state = excluded.extension_state,
+                     project = excluded.project,
                      updated_at = excluded.updated_at",
                 params![
                     s.id,
@@ -533,6 +531,7 @@ impl Store {
                     serde_json::to_string(&s.features)?,
                     serde_json::to_string(&s.extension_state)?,
                     s.epoch_requests,
+                    s.project,
                 ],
             )?;
             Ok(())
@@ -1156,6 +1155,7 @@ fn read_info(r: &Row) -> rusqlite::Result<Result<SessionInfo>> {
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
         alias_of: r.get("alias_of")?,
+        project: r.get("project")?,
     };
     Ok((|| {
         Ok(SessionInfo {
@@ -1260,13 +1260,17 @@ pub(crate) mod tests {
                 .as_object()
                 .unwrap()
                 .clone(),
+            project: None,
         }
     }
 
     #[tokio::test]
-    async fn tags_move_to_their_table_and_fork_along() {
+    async fn tags_and_project_move_out_of_extension_state() {
         let conn = Connection::open_in_memory().unwrap();
-        let before = migrations::MIGRATIONS.len() - 1;
+        let before = migrations::MIGRATIONS
+            .iter()
+            .position(|m| m.contains("CREATE TABLE session_tags"))
+            .unwrap();
         for sql in &migrations::MIGRATIONS[..before] {
             conn.execute_batch(sql).unwrap();
         }
@@ -1274,7 +1278,7 @@ pub(crate) mod tests {
             .unwrap();
         conn.execute(
             r#"INSERT INTO sessions (id, cwd, model, thinking, created_at, updated_at, extension_state)
-               VALUES ('s', '/w', 'p/m', 'low', 0, 0, '{"tags":["web","a:b"],"x":1}')"#,
+               VALUES ('s', '/w', 'p/m', 'low', 0, 0, '{"tags":["web","a:b"],"project.name":"rho","x":1}')"#,
             [],
         )
         .unwrap();
@@ -1287,6 +1291,7 @@ pub(crate) mod tests {
         };
         assert_eq!(tags(&["s"]).await[&s], ["a:b", "web"]);
         let info = store.session(&s).await.unwrap().unwrap();
+        assert_eq!(info.project.as_deref(), Some("rho"));
         assert_eq!(
             info.extension_state,
             serde_json::json!({"x": 1}).as_object().unwrap().clone()
@@ -1303,6 +1308,8 @@ pub(crate) mod tests {
             (&all[&s], &all[&to], all.len()),
             (&vec!["z".into()], &vec!["z".into()], 2)
         );
+        let fork = store.session(&to).await.unwrap().unwrap();
+        assert_eq!(fork.project.as_deref(), Some("rho"));
     }
 
     #[tokio::test]

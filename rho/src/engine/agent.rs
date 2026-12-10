@@ -511,6 +511,7 @@ impl Agent {
             }
         }
         session.ctx.restore_stored(info.extension_state);
+        session.ctx.set_project(info.project);
         session.seen = Some((info.profile, info.features));
         session.thinking = info.thinking;
         session.usage = info.usage;

@@ -146,6 +146,7 @@ impl Session {
             profile: self.ctx.profile().id,
             features: self.ctx.active_features(),
             extension_state: self.ctx.all_stored(),
+            project: self.ctx.project(),
         };
         let diffs = std::mem::take(&mut p.diffs);
         let outputs = std::mem::take(&mut p.outputs);

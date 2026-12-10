@@ -467,6 +467,8 @@ struct Inner {
     /// Where the session is saved; unset if it is not.
     store: OnceLock<Store>,
     title: Mutex<Option<String>>,
+    /// The project the session belongs to (ADR 0078).
+    project: Mutex<Option<String>>,
     /// The available profiles and the index of the current one.
     profiles: Mutex<(Vec<Profile>, usize)>,
     /// The available features and the ids of those that are on, in the
@@ -527,6 +529,7 @@ impl Context {
             wake: tokio::sync::Notify::new(),
             store: OnceLock::new(),
             title: Mutex::default(),
+            project: Mutex::default(),
             profiles: Mutex::new((vec![Profile::write()], 0)),
             features: Mutex::default(),
             info: Mutex::default(),
@@ -741,6 +744,15 @@ impl Context {
     /// Sets the title without showing or saving it (restored sessions).
     pub(crate) fn restore_title(&self, title: Option<String>) {
         *self.0.title.lock().unwrap() = title;
+    }
+
+    /// The project the session belongs to (ADR 0078), saved with it.
+    pub fn project(&self) -> Option<String> {
+        self.0.project.lock().unwrap().clone()
+    }
+
+    pub fn set_project(&self, name: Option<String>) {
+        *self.0.project.lock().unwrap() = name;
     }
 
     /// The session's `T`, created with `T::default()` on first use and

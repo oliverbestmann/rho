@@ -60,3 +60,17 @@ The `Projects` extension (agent crate, `project.rs`) adds named projects.
 - `/redact` also masks project texts and log entries.
 - Several sessions editing at once are safe only through the version check;
   there is no lock or merge.
+
+## Amendment: project as a column
+
+A session's project moved from the extension state value `project.name`
+into the `sessions.project` column, so queries by project (History scope,
+`last_project`, the project tag, and the planned API) read a column with an
+index instead of parsing JSON.
+
+- A migration copied `project.name` into the column and removed the key.
+- `Context::project` and `Context::set_project` hold it in memory; the
+  session's save writes it, a load restores it, and `/fork` copies it.
+- The column has no foreign key to `projects`: joining with `/project`
+  creates the project before the session saves, and projects are never
+  deleted.

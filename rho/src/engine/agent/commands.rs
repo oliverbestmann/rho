@@ -266,7 +266,7 @@ async fn tag_list(session: &Session) -> Result<String> {
         }
         None => Vec::new(),
     };
-    let tags = crate::store::tags(own, &session.ctx.all_stored());
+    let tags = crate::store::tags(own, session.ctx.project().as_deref());
     Ok(if tags.is_empty() {
         "No tags.".into()
     } else {

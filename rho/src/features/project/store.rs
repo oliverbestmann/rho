@@ -1,5 +1,5 @@
 //! Named projects: one shared text and a work log per project. Sessions
-//! join a project through their extension state (`project.name`). Unlike
+//! join a project through the `sessions.project` column. Unlike
 //! the rest of the store, extensions write these tables.
 
 use std::path::Path;
@@ -7,7 +7,6 @@ use std::path::Path;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::PROJECT_KEY;
 use crate::store::{SessionId, Store, now_ms, path_str};
 
 pub(crate) const MIGRATION: &str = r#"
@@ -257,10 +256,10 @@ impl Store {
         let cwd = path_str(cwd)?.to_string();
         self.call(move |c| {
             Ok(c.query_row(
-                "SELECT extension_state ->> ?2 FROM sessions
-                 WHERE cwd = ?1 AND extension_state ->> ?2 IS NOT NULL
+                "SELECT project FROM sessions
+                 WHERE cwd = ?1 AND project IS NOT NULL
                  ORDER BY updated_at DESC LIMIT 1",
-                params![cwd, format!("$.\"{PROJECT_KEY}\"")],
+                [cwd],
                 |r| r.get(0),
             )
             .optional()?)
@@ -349,10 +348,7 @@ mod tests {
         let store = Store::memory().unwrap();
         assert_eq!(store.last_project(Path::new("/w")).await.unwrap(), None);
         let mut st = crate::store::tests::state("s1", "/w");
-        st.extension_state = serde_json::json!({ PROJECT_KEY: "rho" })
-            .as_object()
-            .unwrap()
-            .clone();
+        st.project = Some("rho".into());
         store.save_state(st).await.unwrap();
         assert_eq!(
             store
