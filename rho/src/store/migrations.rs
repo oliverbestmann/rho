@@ -1,0 +1,199 @@
+//! The schema of `sessions.db`. Applied in order, never changed once
+//! released: a change is a new migration at the end. Features keep their
+//! migrations next to their code and are listed here.
+
+/// Schema migrations; `PRAGMA user_version` is the number applied.
+pub(super) const MIGRATIONS: &[&str] = &[
+    r#"
+CREATE TABLE sessions (
+    id TEXT NOT NULL PRIMARY KEY CHECK (id <> ''),
+    cwd TEXT NOT NULL CHECK (cwd <> ''),
+    additional_dirs TEXT NOT NULL DEFAULT '[]'
+        CHECK (json_valid(additional_dirs) AND json_type(additional_dirs) = 'array'),
+    title TEXT,
+    model TEXT NOT NULL CHECK (model <> ''),
+    thinking TEXT NOT NULL
+        CHECK (thinking IN ('off', 'low', 'medium', 'high', 'xhigh', 'max')),
+    input_tokens INTEGER NOT NULL DEFAULT 0 CHECK (input_tokens >= 0),
+    output_tokens INTEGER NOT NULL DEFAULT 0 CHECK (output_tokens >= 0),
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_read_tokens >= 0),
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0 CHECK (cache_write_tokens >= 0),
+    cost REAL NOT NULL DEFAULT 0 CHECK (cost >= 0),
+    epoch INTEGER NOT NULL DEFAULT 0 CHECK (epoch >= 0),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX sessions_by_cwd ON sessions (cwd, updated_at DESC, id DESC);
+CREATE INDEX sessions_by_update ON sessions (updated_at DESC, id DESC);
+
+CREATE TABLE messages (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK (seq >= 0),
+    epoch INTEGER NOT NULL CHECK (epoch >= 0),
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    -- Vec<Content> as JSON, the provider wire format.
+    content TEXT NOT NULL CHECK (json_valid(content) AND json_type(content) = 'array'),
+    -- Text and tool calls as plain text, for search.
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, seq)
+) STRICT;
+
+CREATE INDEX messages_by_epoch ON messages (session_id, epoch, seq);
+"#,
+    r#"
+-- The latest request, for the context in use.
+ALTER TABLE sessions ADD COLUMN last_input_tokens INTEGER NOT NULL DEFAULT 0
+    CHECK (last_input_tokens >= 0);
+ALTER TABLE sessions ADD COLUMN last_output_tokens INTEGER NOT NULL DEFAULT 0
+    CHECK (last_output_tokens >= 0);
+ALTER TABLE sessions ADD COLUMN last_cache_read_tokens INTEGER NOT NULL DEFAULT 0
+    CHECK (last_cache_read_tokens >= 0);
+ALTER TABLE sessions ADD COLUMN last_cache_write_tokens INTEGER NOT NULL DEFAULT 0
+    CHECK (last_cache_write_tokens >= 0);
+"#,
+    r#"
+-- `Profile::id`, e.g. 'write' or 'plan'.
+ALTER TABLE sessions ADD COLUMN profile TEXT NOT NULL DEFAULT 'write' CHECK (profile <> '');
+"#,
+    r#"
+-- Ids of the features that are on, a JSON array.
+ALTER TABLE sessions ADD COLUMN features TEXT NOT NULL DEFAULT '[]'
+    CHECK (json_valid(features) AND json_type(features) = 'array');
+"#,
+    r#"
+-- Edit diffs, for the replay; kept for `DIFF_DAYS`.
+CREATE TABLE diffs (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    tool_use_id TEXT NOT NULL,
+    path TEXT NOT NULL,
+    old TEXT NOT NULL,
+    new TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, tool_use_id)
+) STRICT;
+
+CREATE INDEX diffs_by_age ON diffs (created_at);
+"#,
+    r#"
+-- `Context::set_stored` values of extensions, a JSON object.
+ALTER TABLE sessions ADD COLUMN extension_state TEXT NOT NULL DEFAULT '{}'
+    CHECK (json_valid(extension_state) AND json_type(extension_state) = 'object');
+"#,
+    r#"
+-- One row per content block, saved as soon as it is in the history (ADR
+-- 0060). Consecutive blocks of one role are one message. `messages` is no
+-- longer read or written; its rows were not moved.
+CREATE TABLE items (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL CHECK (seq >= 0),
+    epoch INTEGER NOT NULL CHECK (epoch >= 0),
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    -- One Content as JSON, the provider wire format.
+    block TEXT NOT NULL CHECK (json_valid(block) AND json_type(block) = 'object'),
+    -- Text and tool calls as plain text, for search.
+    text TEXT NOT NULL,
+    -- Of tool_use and tool_result blocks.
+    tool_call_id TEXT,
+    -- When a tool_use started to run, after its hooks allowed it.
+    started_at INTEGER,
+    -- What clients show besides the block, a JSON object, kept for
+    -- `DIFF_DAYS`: `{"terminal": ...}`, the output a tool_result's call
+    -- streamed.
+    display TEXT CHECK (display IS NULL OR json_valid(display)),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, seq)
+) STRICT;
+
+CREATE INDEX items_by_epoch ON items (session_id, epoch, seq);
+CREATE INDEX items_by_call ON items (session_id, tool_call_id)
+    WHERE tool_call_id IS NOT NULL;
+CREATE INDEX items_with_display ON items (created_at) WHERE display IS NOT NULL;
+"#,
+    r#"
+-- The session this one joined (ADR 0065): clients that use this id get
+-- that one. Always a session that is no alias itself.
+ALTER TABLE sessions ADD COLUMN alias_of TEXT REFERENCES sessions (id) ON DELETE SET NULL;
+"#,
+    r#"
+-- Thinking blocks of API responses with tool calls, for clients that do not
+-- send them back (ADR 0072). Keyed by a hash of the response's tool calls.
+CREATE TABLE api_thinking (
+    key TEXT PRIMARY KEY,
+    -- The blocks, a JSON array of Content.
+    blocks TEXT NOT NULL CHECK (json_valid(blocks) AND json_type(blocks) = 'array'),
+    created_at INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX api_thinking_by_age ON api_thinking (created_at);
+"#,
+    r#"
+-- What the ACP frontend showed (ADR 0074), so web client cursors stay
+-- valid after an unload or a restart. Valid while the session's `epoch`
+-- and `updated_at` are the ones it was saved with.
+CREATE TABLE transcripts (
+    session_id TEXT NOT NULL PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    -- Entries before the previous epoch, no longer kept.
+    dropped INTEGER NOT NULL CHECK (dropped >= 0),
+    -- Where the current epoch starts, counted from `dropped`.
+    current INTEGER NOT NULL CHECK (current >= 0),
+    epoch INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE transcript_entries (
+    session_id TEXT NOT NULL REFERENCES transcripts (session_id) ON DELETE CASCADE,
+    entry INTEGER NOT NULL CHECK (entry >= 0),
+    data TEXT NOT NULL CHECK (json_valid(data)),
+    PRIMARY KEY (session_id, entry)
+) STRICT;
+"#,
+    r#"
+-- Model requests since the epoch started.
+ALTER TABLE sessions ADD COLUMN epoch_requests INTEGER NOT NULL DEFAULT 0
+    CHECK (epoch_requests >= 0);
+"#,
+    r#"
+-- Model requests, for stats (ADR 0075). Rows `estimated` from turn notes
+-- are one per turn, with `requests` the turn's count.
+CREATE TABLE requests (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    -- NULL for API proxy requests.
+    session_id TEXT REFERENCES sessions (id) ON DELETE SET NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    requests INTEGER NOT NULL DEFAULT 1 CHECK (requests >= 1),
+    estimated INTEGER NOT NULL DEFAULT 0 CHECK (estimated IN (0, 1)),
+    input_tokens INTEGER NOT NULL CHECK (input_tokens >= 0),
+    output_tokens INTEGER NOT NULL CHECK (output_tokens >= 0),
+    cache_read_tokens INTEGER NOT NULL CHECK (cache_read_tokens >= 0),
+    cache_write_tokens INTEGER NOT NULL CHECK (cache_write_tokens >= 0),
+    -- USD in total, and per token type when the price is known.
+    cost REAL NOT NULL CHECK (cost >= 0),
+    input_cost REAL,
+    output_cost REAL,
+    cache_read_cost REAL,
+    cache_write_cost REAL,
+    -- Subscription limits the response reported: share used and reset time.
+    limit_5h REAL,
+    limit_5h_reset INTEGER,
+    limit_7d REAL,
+    limit_7d_reset INTEGER
+) STRICT;
+
+CREATE INDEX requests_by_time ON requests (created_at);
+"#,
+    super::requests::SPLIT_ESTIMATED_COSTS,
+    r#"
+-- For a session's usage, and the ON DELETE SET NULL of sessions.
+CREATE INDEX requests_by_session ON requests (session_id);
+"#,
+    crate::features::project::store::MIGRATION,
+    crate::features::mcp::store::MIGRATION,
+];
+
+/// The migration that adds `requests`; it is filled from turn notes once.
+pub(super) const REQUESTS_MIGRATION: usize = 12;
