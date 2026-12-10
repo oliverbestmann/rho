@@ -40,7 +40,9 @@ use crate::engine::extension::{
 use crate::engine::sandbox::{Access, Paths};
 use crate::engine::tools::{DynTool, Tool, truncate};
 use crate::provider::{ImageSource, ToolName, ToolSpec};
-use crate::store::{McpScope, PROJECT_KEY};
+pub(crate) mod store;
+
+use crate::features::project::PROJECT_KEY;
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::header::{HeaderName, HeaderValue};
 use rmcp::model::{CallToolRequestParams, ClientCapabilities, ClientConfig, Implementation};
@@ -50,6 +52,7 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::{Peer, RoleClient, ServiceExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use store::McpScope;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 /// The config key.

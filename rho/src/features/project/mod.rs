@@ -11,11 +11,14 @@ use crate::engine::extension::{
 };
 use crate::engine::tools::{Tool, input_schema, parse, share_file::PRESENT_DIFF};
 use crate::provider::{Content, NoteType, ToolName, ToolSpec};
-use crate::store::{LogEntry, LogKind, PROJECT_KEY, Project, Store};
+pub(crate) mod store;
+
+use crate::store::Store;
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+use store::{LogEntry, LogKind, Project};
 
 use crate::features::git_gate::{SHELL_TOOLS, runs_git};
 
@@ -41,6 +44,9 @@ const LOG_REQUEST: &str = "<system-reminder>\nThe user asks for a project log en
 
 const LINE_SYSTEM: &str = "You write one line, at most 12 words, that says what was worked on in a conversation. \
     Reply with the line only, no quotes or markdown.";
+
+/// The extension state key that holds a session's project name.
+pub const PROJECT_KEY: &str = "project.name";
 
 pub struct Projects;
 

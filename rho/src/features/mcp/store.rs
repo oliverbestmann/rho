@@ -7,9 +7,9 @@ use anyhow::Result;
 use rusqlite::params;
 use serde_json::Value;
 
-use super::{Store, now_ms, path_str};
+use crate::store::{Store, now_ms, path_str};
 
-pub(super) const MIGRATION: &str = r#"
+pub(crate) const MIGRATION: &str = r#"
 -- MCP servers for the sessions in a directory (and below) or a project.
 CREATE TABLE mcp_servers (
     kind TEXT NOT NULL CHECK (kind IN ('dir', 'project')),

@@ -131,7 +131,7 @@ impl Scope {
     fn of(ctx: &Context) -> Scope {
         Scope {
             root: project_root(ctx.cwd()),
-            project: ctx.stored(crate::store::PROJECT_KEY),
+            project: ctx.stored(crate::features::project::PROJECT_KEY),
         }
     }
 
@@ -139,7 +139,7 @@ impl Scope {
         s.cwd.starts_with(&self.root)
             || self.project.is_some()
                 && s.extension_state
-                    .get(crate::store::PROJECT_KEY)
+                    .get(crate::features::project::PROJECT_KEY)
                     .and_then(Value::as_str)
                     == self.project.as_deref()
     }
@@ -1037,7 +1037,8 @@ mod tests {
                 .await
                 .unwrap();
             if id == "out" {
-                s.ctx.set_stored(crate::store::PROJECT_KEY, "rho");
+                s.ctx
+                    .set_stored(crate::features::project::PROJECT_KEY, "rho");
             }
             agent
                 .run(&mut s, vec![Content::text(prompt)])
@@ -1098,7 +1099,9 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().starts_with("no session out in"), "{err}");
         // Unless it is in the same project.
-        session.ctx.set_stored(crate::store::PROJECT_KEY, "rho");
+        session
+            .ctx
+            .set_stored(crate::features::project::PROJECT_KEY, "rho");
         let out = run(json!({"action": "read", "session": "out", "seq": 0}))
             .await
             .unwrap();
@@ -1110,7 +1113,7 @@ mod tests {
         assert!(out.contains("session out"), "{out}");
         session
             .ctx
-            .set_stored(crate::store::PROJECT_KEY, Value::Null);
+            .set_stored(crate::features::project::PROJECT_KEY, Value::Null);
 
         // Without a marker, the root is the cwd.
         let above = agent

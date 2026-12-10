@@ -1208,7 +1208,9 @@ async fn tag_commands_change_the_stored_tags() {
         .start_session(SessionId::new("s1"), &cwd, vec![], Arc::new(NoFrontend))
         .await
         .unwrap();
-    session.ctx.set_stored(rho::store::PROJECT_KEY, "rho");
+    session
+        .ctx
+        .set_stored(rho::features::project::PROJECT_KEY, "rho");
     let mut run = async |name: &str, args: &str| {
         agent
             .slash_command(&mut session, name, args)

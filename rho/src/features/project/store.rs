@@ -7,9 +7,10 @@ use std::path::Path;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{SessionId, Store, now_ms, path_str};
+use super::PROJECT_KEY;
+use crate::store::{SessionId, Store, now_ms, path_str};
 
-pub(super) const MIGRATION: &str = r#"
+pub(crate) const MIGRATION: &str = r#"
 -- Named projects (ADR 0078): a text all their sessions see.
 CREATE TABLE projects (
     name TEXT NOT NULL PRIMARY KEY CHECK (name <> ''),
@@ -38,9 +39,6 @@ CREATE TABLE project_log (
 
 CREATE INDEX project_log_by_project ON project_log (project, id);
 "#;
-
-/// The extension state key that holds a session's project name.
-pub const PROJECT_KEY: &str = "project.name";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -350,7 +348,7 @@ mod tests {
     async fn last_project_of_a_directory() {
         let store = Store::memory().unwrap();
         assert_eq!(store.last_project(Path::new("/w")).await.unwrap(), None);
-        let mut st = super::super::tests::state("s1", "/w");
+        let mut st = crate::store::tests::state("s1", "/w");
         st.extension_state = serde_json::json!({ PROJECT_KEY: "rho" })
             .as_object()
             .unwrap()

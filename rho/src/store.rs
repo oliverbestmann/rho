@@ -25,12 +25,8 @@ use crate::engine::extension::{Diff, ProfileId};
 use crate::engine::feature::FeatureId;
 use crate::provider::{Content, Message, ModelSpec, Role, Thinking, ToolCallId, Usage};
 
-mod mcps;
-mod projects;
 mod requests;
 mod stats;
-pub use mcps::{McpEntry, McpScope};
-pub use projects::{LogEntry, LogKind, PROJECT_KEY, Project};
 pub use requests::RequestRecord;
 pub use stats::{SessionUsage, Stats};
 
@@ -223,8 +219,8 @@ CREATE INDEX requests_by_time ON requests (created_at);
 -- For a session's usage, and the ON DELETE SET NULL of sessions.
 CREATE INDEX requests_by_session ON requests (session_id);
 "#,
-    projects::MIGRATION,
-    mcps::MIGRATION,
+    crate::features::project::store::MIGRATION,
+    crate::features::mcp::store::MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.
@@ -290,7 +286,10 @@ pub fn tags(state: &serde_json::Map<String, serde_json::Value>) -> Vec<String> {
         .flatten()
         .filter_map(|t| t.as_str().map(Into::into))
         .collect();
-    if let Some(project) = state.get(PROJECT_KEY).and_then(|v| v.as_str()) {
+    if let Some(project) = state
+        .get(crate::features::project::PROJECT_KEY)
+        .and_then(|v| v.as_str())
+    {
         tags.push(format!("project:{project}"));
     }
     tags.sort();
@@ -445,7 +444,7 @@ fn new_session_id() -> String {
     )
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -492,7 +491,7 @@ fn lock(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn path_str(path: &Path) -> Result<&str> {
+pub(crate) fn path_str(path: &Path) -> Result<&str> {
     path.to_str()
         .with_context(|| format!("path is not UTF-8: {}", path.display()))
 }
@@ -558,7 +557,7 @@ impl Store {
     }
 
     /// Runs `f` on the connection off the async runtime.
-    async fn call<T: Send + 'static>(
+    pub(crate) async fn call<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     ) -> Result<T> {
@@ -1401,7 +1400,7 @@ fn plain_text(content: &[Content]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::provider::{ToolCallId, ToolName};
 
@@ -1412,7 +1411,7 @@ mod tests {
         }
     }
 
-    pub(super) fn state(id: &str, cwd: &str) -> State {
+    pub(crate) fn state(id: &str, cwd: &str) -> State {
         State {
             id: SessionId::new(id),
             cwd: cwd.into(),
