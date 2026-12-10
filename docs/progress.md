@@ -76,4 +76,5 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - `wait` above 600 is `400`. Without `wait` the answer is `202`; `GET /runs/{id}` without `wait` answers `200` for an ended run.
 - Until step 5 only `{"type": "text"}` output is accepted; a JSON output (also a preset's default) is `400`.
 - A run's text is the last assistant text since its prompt. A cancelled API prompt stays in the history, and the next prompt joins it, as for ACP prompts.
-- Cancel aborts the session's turns through the hub and marks the run `cancelled`. A run that has not started its turn yet (still opening the session) goes on; marked as a shortcut in `Hub::abort`.
+- Cancel aborts only the API run (an abort handle per run), not a person's turn in the same session, and marks the run `cancelled`. A run cancelled while its session still opens never starts its turn. A client's `session/cancel` also stops an API run.
+- The migrations ran on a copy of the live `sessions.db` (1.7 GB, user_version 16 to 20) in 5 ms: 14 projects and 1 tag moved, integrity and foreign key checks pass.

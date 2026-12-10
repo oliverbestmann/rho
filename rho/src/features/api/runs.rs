@@ -12,6 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use futures::future::{AbortHandle, AbortRegistration};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -33,10 +34,18 @@ const MAX_WAIT: u64 = 600;
 /// (`Hub::state`).
 #[derive(Default)]
 pub(crate) struct Runs {
-    /// To wait for a run: `true` once it finished.
-    active: Mutex<HashMap<String, watch::Receiver<bool>>>,
+    active: Mutex<HashMap<String, Active>>,
     /// Set once the runs a restart cut off are marked failed.
     pub(super) cleaned: tokio::sync::OnceCell<()>,
+}
+
+/// A run of this process.
+#[derive(Clone)]
+struct Active {
+    /// To wait for it: `true` once it finished.
+    finished: watch::Receiver<bool>,
+    /// Stops it, also before its turn started.
+    cancel: AbortHandle,
 }
 
 /// `POST /rho/v1/sessions`.
@@ -182,7 +191,10 @@ pub(super) async fn cancel(
 ) -> Result<Response, Failure> {
     let run = api.own_run(&user, &id).await?;
     if run.status == Status::Running {
-        api.hub.abort(run.session_id.as_str());
+        let active = api.runs.active.lock().unwrap().get(&id).cloned();
+        if let Some(active) = active {
+            active.cancel.abort();
+        }
         // The run's own end then finds it ended.
         api.store
             .finish_api_run(&id, Status::Cancelled, None, None)
@@ -238,14 +250,14 @@ impl Api {
             ));
         }
         let (done, finished) = watch::channel(false);
-        self.runs
-            .active
-            .lock()
-            .unwrap()
-            .insert(run.clone(), finished);
+        let (cancel, registration) = AbortHandle::new_pair();
+        let active = Active { finished, cancel };
+        self.runs.active.lock().unwrap().insert(run.clone(), active);
         let api = self.clone();
         let (run_id, id) = (run.clone(), id.clone());
-        tokio::spawn(async move { api.execute(run_id, id, prompt, features, done).await });
+        tokio::spawn(async move {
+            (api.execute(run_id, id, prompt, features, registration, done)).await
+        });
         Ok(run)
     }
 
@@ -257,9 +269,14 @@ impl Api {
         id: SessionId,
         prompt: String,
         features: Vec<FeatureId>,
+        cancel: AbortRegistration,
         done: watch::Sender<bool>,
     ) {
+        let cancelled = cancel.handle();
         let turn = async {
+            if cancelled.is_aborted() {
+                return Ok(None);
+            }
             let info = self
                 .store
                 .session(&id)
@@ -269,7 +286,11 @@ impl Api {
             for f in &features {
                 ctx.set_feature(f, true)?;
             }
-            anyhow::Ok(self.hub.api_turn(&self.agent, id.as_str(), prompt).await)
+            if cancelled.is_aborted() {
+                return Ok(None);
+            }
+            let turn = self.hub.api_turn(&self.agent, id.as_str(), prompt, cancel);
+            anyhow::Ok(turn.await)
         };
         let (status, text, error) = match turn.await {
             Ok(None) => (Status::Cancelled, None, None),
@@ -293,8 +314,10 @@ impl Api {
         wait: Option<Duration>,
     ) -> Result<Response, Failure> {
         let mut run = self.own_run(user, id).await?;
-        let finished = self.runs.active.lock().unwrap().get(id).cloned();
-        if let (Some(wait), Some(mut finished), Status::Running) = (wait, finished, run.status) {
+        let active = self.runs.active.lock().unwrap().get(id).cloned();
+        if let (Some(wait), Some(Active { mut finished, .. }), Status::Running) =
+            (wait, active, run.status)
+        {
             let ended = async move { finished.wait_for(|done| *done).await.map(drop) };
             let _ = tokio::time::timeout(wait, ended).await;
             run = self.own_run(user, id).await?;
@@ -555,5 +578,26 @@ mod tests {
         );
         let ctx = hub.context(&sid).unwrap();
         assert!(!ctx.tool_available(&ToolName::new("Bash")), "still locked");
+
+        // A run cancelled before its turn starts does not start it.
+        let api = Api {
+            store: store.clone(),
+            agent: agent.clone(),
+            hub: hub.clone(),
+            runs: hub.state(),
+        };
+        assert!(
+            store
+                .start_api_run("run_early", &id, "crm", &text)
+                .await
+                .unwrap()
+        );
+        let (cancel, registration) = AbortHandle::new_pair();
+        cancel.abort();
+        let early = (String::from("run_early"), String::from("early"));
+        let done = watch::channel(false).0;
+        (api.execute(early.0, id, early.1, vec![], registration, done)).await;
+        let early = store.api_run("run_early").await.unwrap().unwrap();
+        assert_eq!((early.status, early.text), (Status::Cancelled, None));
     }
 }

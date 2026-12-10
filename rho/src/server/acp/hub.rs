@@ -309,14 +309,9 @@ impl Hub {
 
     /// Aborts the session's runs, if `conn` opened it.
     pub(super) fn cancel(&self, sid: &SessionId, conn: ConnId) {
-        self.abort_if(sid, |e| e.frontend.viewing(conn));
-    }
-
-    /// Aborts the session's runs and holds its queue, if `pred` allows.
-    pub(super) fn abort_if(&self, sid: &SessionId, pred: impl FnOnce(&Entry) -> bool) {
         let sid = &self.resolve(sid);
         if let Some(entry) = self.sessions.lock().unwrap().get_mut(sid)
-            && pred(entry)
+            && entry.frontend.viewing(conn)
         {
             entry.held = true;
             for (_, abort) in entry.running.drain(..) {

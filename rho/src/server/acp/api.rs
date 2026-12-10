@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{ContentBlock, ContentChunk, SessionId, SessionUpdate};
-use futures::future::Abortable;
+use futures::future::{AbortRegistration, Abortable};
 
 use crate::engine::agent::{Agent, Session};
 use crate::engine::extension::{Context, Frontend};
@@ -71,12 +71,13 @@ impl Hub {
 
     /// Runs `prompt` as a turn of the open session `sid`, marked as a run of
     /// the API (`AcpFrontend::set_api_run`). Returns the model's last text,
-    /// or `None` if the turn was aborted (`abort`).
+    /// or `None` if `cancel` or a client (`session/cancel`) aborted it.
     pub(crate) async fn api_turn(
         self: &Arc<Self>,
         agent: &Arc<Agent>,
         sid: &str,
         prompt: String,
+        cancel: AbortRegistration,
     ) -> Option<anyhow::Result<String>> {
         let sid = SessionId::new(sid);
         let Some((session, frontend, run, registration)) = self.start_run(&sid, None) else {
@@ -91,15 +92,12 @@ impl Hub {
         let mut session = session.lock().await;
         let before = session.history.len();
         // Not `turn`: a prompt of the API runs no slash commands.
-        let outcome = Abortable::new(
-            agent.run(&mut session, vec![Content::text(prompt)]),
-            registration,
-        )
-        .await;
+        let turn = agent.run(&mut session, vec![Content::text(prompt)]);
+        let outcome = Abortable::new(Abortable::new(turn, registration), cancel).await;
         let result = match outcome {
-            Ok(Ok(stop)) => Some(Ok((stop, last_text(&session.history, before)))),
-            Ok(Err(e)) => Some(Err(e)),
-            Err(_aborted) => {
+            Ok(Ok(Ok(stop))) => Some(Ok((stop, last_text(&session.history, before)))),
+            Ok(Ok(Err(e))) => Some(Err(e)),
+            Ok(Err(_)) | Err(_) => {
                 interrupted(&mut session).await;
                 None
             }
@@ -109,13 +107,6 @@ impl Hub {
         let normally = matches!(result, Some(Ok((provider::StopReason::EndTurn, _))));
         next_queued(agent, self, &sid, Some(normally), Some(run));
         result.map(|r| r.map(|(_, text)| text))
-    }
-
-    /// Aborts the runs of the session `sid`, like `session/cancel`.
-    /// shortcut: a run that has not reached `api_turn` yet goes on; check
-    /// a cancelled flag there if clients cancel that early.
-    pub(crate) fn abort(&self, sid: &str) {
-        self.abort_if(&SessionId::new(sid), |_| true);
     }
 }
 
