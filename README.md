@@ -59,35 +59,41 @@ The reasons behind these are in [docs/adr](docs/adr/README.md).
 
 ## Layout
 
-Cargo workspace:
+Cargo workspace (ADR 0084):
 
-- `rho/` - the `rho` crate: library (agent loop, providers, tools, ACP, CLI) and the `rho` binary (`src/main.rs`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
+- `crates/provider/` - the `rho-provider` crate: model providers, auth and `id_type!`. It knows nothing about sessions.
+- `rho/` - the `rho` crate: the application, library and `rho` binary (`src/main.rs` calls `rho::run`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
   `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
   `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `PlanMode`, `Projects`, `Ponytail`,
-  `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order.
+  `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order. A feature keeps its own SQL and migration in its module (`features/project/store.rs`, `features/mcp/store.rs`).
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
 
-- `rho/src/provider.rs` - `Provider` trait (streamed `Event`s) and a `provider/model` registry
-- `rho/src/anthropic.rs` - Anthropic Messages API with Claude Pro/Max subscription shaping
-- `rho/src/copilot.rs` - GitHub Copilot: login, token exchange, Claude via `anthropic`, GPT via `openai.rs` (Responses API)
-- `rho/src/config.rs` - `config.d`: merged JSON config and prompt files
-- `rho/src/models.rs` - `"models"` config: allowed, default and compaction models by path
-- `rho/src/api/` - OpenAI-compatible `/v1` and Ollama's `/api` on the daemon (`"api"` config), thinking store for API clients
-- `rho/src/openai_chat.rs` - Chat Completions client: another rho's `/v1` as provider (`"remotes"` config)
-- `rho/src/auth.rs` - OAuth PKCE login (copy-code flow), refresh, credential file
-- `rho/src/tools/` - `Tool` trait and `builtin()` in `mod.rs`; one file per built-in tool (`Read`, `ReadImage` and `ShowImage`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`); `ToolExtension::from(tool)` makes a tool an extension (ADR 0067)
-- `rho/src/tools/edit.rs` - `Edit`: exact text replacements (pi's edit tool without fuzzy matching); the change goes to ACP clients as a diff
-- `rho/src/agent.rs` - sessions and the agent loop (stream, run tools, repeat); saving in `agent/persist.rs`, slash commands in `agent/commands.rs`, usage reports in `agent/usage.rs`
-- `rho/src/compact.rs` - `/compact` and the `Compact` tool
-- `rho/src/prompt.rs` - the system prompt
-- `rho/src/sandbox.rs`, `rho/src/feature.rs` - Landlock sandbox, `/grant-*`; features and `/enable`
-- `rho/src/cli.rs` - command line, `rho::Options`, one-shot mode
-- `rho/src/extension.rs` - `Extension` hooks, `Context` session handle, `Frontend` trait
-- `rho/src/profile.rs` - `Profile`s and the note that tells the model about a switch
-- `rho/src/form.rs` - forms an extension shows the user (`Context::ask`)
-- `rho/src/store.rs` - session persistence in SQLite
-- `rho/src/acp/` - Agent Client Protocol server: handlers (initialize, session/new, load, resume, list, close, prompt, cancel) in `mod.rs`, load/resume and replay in `load.rs`, config options in `config.rs`, open sessions in `hub.rs`, per-session frontend in `frontend.rs`, the ACP messages in `update.rs`
-- `rho/src/acp_ws.rs` - ACP over WebSocket: `rho daemon` (Unix socket, `--listen` with a bearer token) and `rho acp --daemon`
+Provider crate (`crates/provider/src/`, re-exported as `rho::provider`):
+
+- `lib.rs` - `Provider` trait (streamed `Event`s), a `provider/model` registry and model `Pattern`s
+- `anthropic.rs` - Anthropic Messages API with Claude Pro/Max subscription shaping
+- `copilot.rs` - GitHub Copilot: login, token exchange, Claude via `anthropic`, GPT via `openai.rs` (Responses API)
+- `openai_chat.rs` - Chat Completions client: another rho's `/v1` as provider (`"remotes"` config)
+- `auth.rs` - OAuth PKCE login (copy-code flow), refresh, credential file
+
+Application (`rho/src/`):
+
+- `cli.rs` - command line, `rho::Options`, one-shot mode
+- `config.rs` - `config.d`: merged JSON config and prompt files
+- `engine/agent.rs` - sessions and the agent loop (stream, run tools, repeat); saving in `agent/persist.rs`, slash commands in `agent/commands.rs`, usage reports in `agent/usage.rs`
+- `engine/extension.rs` - `Extension` hooks, `Context` session handle, `Frontend` trait
+- `engine/models.rs` - `"models"` config: allowed, default and compaction models by path
+- `engine/compact.rs` - `/compact` and the `Compact` tool
+- `engine/prompt.rs` - the system prompt
+- `engine/sandbox.rs`, `engine/feature.rs` - Landlock sandbox, `/grant-*`; features and `/enable`
+- `engine/profile.rs` - `Profile`s and the note that tells the model about a switch
+- `engine/form.rs` - forms an extension shows the user (`Context::ask`)
+- `engine/tools/` - `Tool` trait and `builtin()` in `mod.rs`; one file per built-in tool (`Read`, `ReadImage` and `ShowImage`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`); `ToolExtension::from(tool)` makes a tool an extension (ADR 0067)
+- `engine/tools/edit.rs` - `Edit`: exact text replacements (pi's edit tool without fuzzy matching); the change goes to ACP clients as a diff
+- `store.rs`, `store/` - session persistence in SQLite; all migrations in order in `store/migrations.rs`
+- `server/acp/` - Agent Client Protocol server: handlers (initialize, session/new, load, resume, list, close, prompt, cancel) in `mod.rs`, load/resume and replay in `load.rs`, config options in `config.rs`, open sessions in `hub.rs`, per-session frontend in `frontend.rs`, the ACP messages in `update.rs`
+- `server/acp_ws.rs` - ACP over WebSocket: `rho daemon` (Unix socket, `--listen` with a bearer token) and `rho acp --daemon`
+- `server/api/` - OpenAI-compatible `/v1` and Ollama's `/api` on the daemon (`"api"` config), thinking store for API clients
 
 ## Use
 
@@ -384,7 +390,7 @@ tool.
 
 ## Extensions
 
-Implement `rho::extension::Extension` (all hooks optional) in a module of
+Implement `rho::engine::extension::Extension` (all hooks optional) in a module of
 `rho/src/features/` and add it to `features::extensions()`. `rho::Options` also
 sets providers, the default model and the compaction model; its
 `Default` is anthropic and github-copilot + `rho::builtin()`, the built-in
@@ -411,11 +417,7 @@ object-safe twins `DynExtension` / `DynTool`, implemented automatically;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     rho::run(rho::Options {
-        extensions: [
-            rho::builtin(),
-            vec![Arc::new(GitGate), Arc::new(GoCheck::default())],
-        ]
-        .concat(),
+        extensions: rho::features::extensions(),
         ..Default::default()
     })
     .await

@@ -9,7 +9,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | # | Decision | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
-| [0002](0002-library-and-binary-split.md) | A library crate plus a binary that picks the extensions | Accepted |
+| [0002](0002-library-and-binary-split.md) | A library crate plus a binary that picks the extensions | Superseded by 0084 |
 | [0003](0003-acp-native-no-tui.md) | ACP-native, no TUI; frontends behind a `Frontend` trait | Accepted |
 | [0004](0004-pi-as-reference-design.md) | pi is the reference design | Accepted |
 | [0005](0005-anthropic-wire-format-as-core-model.md) | Provider-neutral types in the Anthropic wire format | Accepted, amended by 0048 |
@@ -91,3 +91,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0081](0081-mcp-servers-per-session-project-or-directory.md) | MCP servers per session, project or directory, over HTTP and stdio | Accepted |
 | [0082](0082-generate-images-with-a-swappable-provider.md) | Generate images with a swappable provider | Accepted |
 | [0083](0083-session-tags.md) | Session tags | Accepted |
+| [0084](0084-one-application-crate.md) | One application crate | Accepted |

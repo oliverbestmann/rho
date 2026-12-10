@@ -10,7 +10,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 4. Extract `crates/provider` (`rho-provider`): providers, auth, `id_type!`, `Pattern`; rho re-exports it as `crate::provider`
 - [x] 5. Tags in `session_tags`: migration with `json_each`, `Store::tags`/`set_tags`, fork copies tags, ADR 0083 amended
 - [x] 6. Project as `sessions.project`: migration, `Context::project`/`set_project`, readers changed, `PROJECT_KEY` gone, ADR 0078 amended
-- [ ] Docs: ADR "One application crate", ADR amendments, README
+- [x] Docs: ADR 0084 "One application crate" supersedes ADR 0002, README layout updated
 
 ## API
 
@@ -46,3 +46,4 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - `sessions.project` has no foreign key to `projects`, unlike the plan: joining creates the project first, projects are never deleted, and the key would force every test that sets a project to create it.
 - The project lives on `Context` (in memory, saved with the session) rather than being written by the projects feature directly, because a new session has no row until its first save.
 - `features::project` is `pub(crate)` again, since the tests no longer use `PROJECT_KEY`.
+- Older ADRs keep their old paths. ADR 0084 has a table of where the old paths went, instead of a path amendment in each of the 24 ADRs the plan listed: the ADR README says to add a new ADR rather than rewrite accepted ones.

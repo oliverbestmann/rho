@@ -1,6 +1,6 @@
 # 2. A library crate plus a binary that picks the extensions
 
-- Status: Accepted
+- Status: Superseded by [0084](0084-one-application-crate.md)
 - Date: 2026-10-09
 
 ## Context
