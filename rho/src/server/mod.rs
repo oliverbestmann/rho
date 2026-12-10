@@ -3,5 +3,5 @@
 
 pub mod acp;
 pub mod acp_ws;
-pub mod api;
-pub mod tts;
+pub(crate) mod api;
+pub(crate) mod tts;

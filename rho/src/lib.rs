@@ -1,12 +1,12 @@
 pub mod anthropic;
 pub mod auth;
 pub mod cli;
-pub mod config;
+pub(crate) mod config;
 pub mod copilot;
 pub mod engine;
 pub mod features;
 pub mod id;
-pub mod openai;
+pub(crate) mod openai;
 pub mod openai_chat;
 pub mod provider;
 pub mod server;

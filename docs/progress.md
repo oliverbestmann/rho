@@ -5,8 +5,8 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 ## Restructure
 
 - [x] 1. Merge `agent` into `rho`: features in `rho/src/features/`, `features::extensions()` holds the hook order, `main.rs` only sets the allocator and calls `rho::run`
-- [ ] 2. Group the modules (`engine/`, `server/`, `features/`)
-- [ ] 3. Narrow visibility, delete dead code
+- [x] 2. Group the modules (`engine/`, `server/`, `features/`); project and MCP store code moved into `features/project/store.rs` and `features/mcp/store.rs`; migrations in `store/migrations.rs`
+- [x] 3. Narrow visibility, delete dead code: no dead code found; modules the tests do not use are `pub(crate)`
 - [ ] 4. Extract `crates/provider`
 - [ ] 5. Tags in `session_tags`
 - [ ] 6. Project as `sessions.project`
@@ -33,3 +33,6 @@ After the merge: 33 s after touching `rho/src/lib.rs`, 23 s after touching a fea
 
 - The feature modules are `pub(crate)`; only `features::extensions()` is public, for `main.rs`.
 - `id_type!` allows unused constructors, because id types inside the crate no longer count as public API.
+- Large single-file features (`history.rs`, `memory.rs`) stay single files; only `project` and `mcp` became directories, for their store code.
+- Dead code check: with every module crate-private, the compiler reported only four unused items, and the tests use all four. So step 3 narrows whole modules (`config`, `openai`, `engine::{form, profile, prompt}`, `server::{api, tts}`) instead of rewriting 371 items one by one.
+- `PROJECT_KEY` lives in `features::project`; `store::tags` reads it from there until step 6.
