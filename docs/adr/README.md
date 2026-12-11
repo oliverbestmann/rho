@@ -92,4 +92,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0082](0082-generate-images-with-a-swappable-provider.md) | Generate images with a swappable provider | Accepted |
 | [0083](0083-session-tags.md) | Session tags | Accepted |
 | [0084](0084-one-application-crate.md) | One application crate | Accepted |
-| [0085](0085-remove-plan-mode.md) | Remove plan mode, keep `PresentPlan` | Accepted |
+| [0085](0085-remove-plan-mode.md) | Remove plan mode, keep `PresentPlan` | Accepted, amended (read-only profile) |

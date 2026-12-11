@@ -38,6 +38,7 @@ pub struct Profile {
 
 impl Profile {
     pub const WRITE: ProfileId = ProfileId::from_static("write");
+    pub const READ_ONLY: ProfileId = ProfileId::from_static("read-only");
 
     /// The default: every tool, the full sandbox.
     pub fn write() -> Self {
@@ -49,6 +50,23 @@ impl Profile {
             allowed_tools: None,
             read_only: false,
             instructions: None,
+        }
+    }
+
+    /// No `Write` or `Edit`, and the sandbox only reads.
+    pub fn read_only() -> Self {
+        Self {
+            id: Self::READ_ONLY,
+            name: "Read-only".into(),
+            description: "Look and answer, no changes".into(),
+            hidden_tools: vec![crate::engine::tools::WRITE, crate::engine::tools::EDIT],
+            allowed_tools: None,
+            read_only: true,
+            instructions: Some(
+                "The session is read-only. Explore and answer, but do not change anything: \
+                 no file edits, no commits, no commands with side effects."
+                    .into(),
+            ),
         }
     }
 

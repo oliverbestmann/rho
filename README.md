@@ -564,9 +564,10 @@ pi's `exit` extension is not ported: rho has no interactive TUI.
 
 ## Profiles
 
-A profile decides what the model may do. rho itself has one, `write`:
-every tool, the full sandbox. An API session gets its preset's `api`
-profile instead. Extensions add more in `session_start`
+A profile decides what the model may do. rho itself has two: `write`
+(every tool, the full sandbox) and `read-only` (no `Write` or `Edit`, and
+the sandbox only reads). Only the user switches to `read-only`. An API
+session gets its preset's `api` profile instead. Extensions add more in `session_start`
 (`SessionSetup::profiles`):
 
 Ids are newtypes (`SessionId`, `ToolName`, `ProfileId`, `ModelSpec`, ...); extensions declare

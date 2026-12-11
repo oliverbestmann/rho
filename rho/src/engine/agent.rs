@@ -596,7 +596,7 @@ impl Agent {
             system: String::new(),
             commands: vec![],
             resumed,
-            profiles: vec![Profile::write()],
+            profiles: vec![Profile::write(), Profile::read_only()],
             features: self.features.clone(),
         };
         for ext in &self.extensions {

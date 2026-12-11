@@ -1,6 +1,6 @@
 # 85. Remove plan mode, keep `PresentPlan`
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-11
 - Date: 2026-12-11
 - Amends: [0047](0047-present-plan-with-feedback.md)
 
@@ -28,3 +28,12 @@ selector.
   "Profile unavailable" notice once.
 - `ToolKind::SwitchMode` is now used only by `PresentPlan`, which keeps
   its icon in the web client.
+
+## Amendment (2026-12-11): a read-only profile
+
+rho core offers a `read-only` profile next to `write` in every session
+(`Profile::read_only`). It hides `Write` and `Edit`, makes the sandbox
+read-only and tells the model not to change anything. Unlike `plan`,
+there is no tool to enter or leave it: only the user switches, in the
+profile selector. ACP clients show the selector again, because a session
+has two profiles. API sessions still get only their `api` profile.

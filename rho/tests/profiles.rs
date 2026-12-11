@@ -292,7 +292,10 @@ async fn acp_offers_a_profile_selector_and_follows_switches() {
                 let options = session.config_options.unwrap();
                 assert_eq!(
                     profile_option(&options),
-                    ("write".into(), vec!["write".into(), "look".into()])
+                    (
+                        "write".into(),
+                        vec!["write".into(), "read-only".into(), "look".into()]
+                    )
                 );
 
                 // The model switches: the client gets all options again.
@@ -339,7 +342,7 @@ fn rho_prompt(
 }
 
 #[tokio::test]
-async fn sessions_without_profiles_have_no_selector() {
+async fn sessions_offer_write_and_read_only() {
     let agent = Arc::new(Agent::new(
         Scripted::new(vec![]),
         ModelSpec::new("test", "m"),
@@ -355,7 +358,10 @@ async fn sessions_without_profiles_have_no_selector() {
                 .block_task()
                 .await?;
             let options = session.config_options.unwrap();
-            assert!(options.iter().all(|o| &*o.id.0 != "mode"));
+            assert_eq!(
+                profile_option(&options),
+                ("write".into(), vec!["write".into(), "read-only".into()])
+            );
             Ok(())
         },
     );
