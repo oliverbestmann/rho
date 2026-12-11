@@ -83,10 +83,11 @@ Presets live in the config, under `presets` in a `config.d/*.json` file. They ho
 | `model`, `thinking` | model and thinking level |
 | `system` | text appended to the system prompt |
 | `output` | default output, see "Results" |
+| `read_only` | `true`: no `Write` or `Edit`, and the sandbox only reads |
 
 These are the effects on the session:
 
-- **Tools:** the session gets a locked profile that allows only the tools in `tools` (`Profile::allowed_tools`), also MCP tools that arrive later. A preset with `skills` also gets `ReadSkill`. The profile is the one from `engine/profile.rs`, so a hidden tool fails like any hidden tool. AskUserQuestion, RequestAccess, RequestFeature and PresentPlan are always hidden, because nobody can answer them. The model cannot switch profiles.
+- **Tools:** the session gets a locked profile that allows only the tools in `tools` (`Profile::allowed_tools`), also MCP tools that arrive later. A preset with `skills` also gets `ReadSkill`. The profile is the one from `engine/profile.rs`, so a hidden tool fails like any hidden tool. AskUserQuestion, RequestAccess, RequestFeature and PresentPlan are always hidden, because nobody can answer them. The model cannot switch profiles. With `read_only`, the profile is read-only like the core `read-only` profile: it also hides `Write` and `Edit`, the sandbox only reads, and the model is told not to change anything.
 - **Skills:** the skills feature lists only the named skills for this session.
 - **MCP servers:** they are added as a new source, `preset`, in the MCP sync. Stdio servers run in the session's sandbox, as all stdio servers do.
 - **Features:** the preset's features must be within the user's features, else the run fails at start with `403`. A request can turn on more features, but only ones the user is allowed. Other features stay off, also those the config turns on by default.

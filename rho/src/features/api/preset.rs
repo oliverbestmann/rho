@@ -46,6 +46,10 @@ pub(crate) struct Preset {
     pub system: Option<String>,
     /// The default output (`docs/api.md`, "Results").
     pub output: Option<Value>,
+    /// Like the `read-only` profile: no `Write` or `Edit`, and the sandbox
+    /// only reads.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 /// The presets in the merged `config`, by name.
@@ -87,7 +91,7 @@ fn profile(preset: &Preset) -> Profile {
     if !preset.skills.is_empty() {
         tools.push(crate::features::skills::READ_SKILL);
     }
-    Profile {
+    let mut profile = Profile {
         id: PROFILE,
         name: "API".into(),
         description: format!("the tools of preset {}", preset.name),
@@ -95,7 +99,14 @@ fn profile(preset: &Preset) -> Profile {
         allowed_tools: Some(tools),
         read_only: false,
         instructions: None,
+    };
+    if preset.read_only {
+        let read_only = Profile::read_only();
+        profile.hidden_tools.extend(read_only.hidden_tools);
+        profile.read_only = true;
+        profile.instructions = read_only.instructions;
     }
+    profile
 }
 
 /// The preset of a session of the API, in its `Context::state`.
@@ -182,7 +193,7 @@ mod tests {
             "thinking": "low",
             "tools": ["Read", "mcp__jira__*"],
             "skills": ["deslop"],
-        }}});
+        }, "ro": {"tools": ["Read", "Write"], "read_only": true}}});
         let presets = load(&config).unwrap();
         let t = &presets["t"];
         assert_eq!((t.name.as_str(), t.thinking), ("t", Some(Thinking::Low)));
@@ -196,6 +207,10 @@ mod tests {
         ] {
             assert_eq!(p.shows(&ToolName::new(tool)), shown, "{tool}");
         }
+        assert!(!p.read_only);
+        let ro = profile(&presets["ro"]);
+        assert!(ro.read_only && ro.instructions.is_some());
+        assert!(ro.shows(&ToolName::new("Read")) && !ro.shows(&ToolName::new("Write")));
         let bad = serde_json::json!({"presets": {"t": {"tool": []}}});
         assert!(load(&bad).is_err(), "unknown fields are refused");
     }
