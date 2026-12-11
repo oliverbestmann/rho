@@ -146,7 +146,7 @@ impl Extension for Projects {
             return;
         }
         let finished = call.name == PRESENT_DIFF
-            || call.name == crate::features::plan_mode::PRESENT
+            || call.name == crate::features::plan::PRESENT
             || (SHELL_TOOLS.contains(&call.name)
                 && runs_git(
                     call.input["command"].as_str().unwrap_or_default(),

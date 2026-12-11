@@ -1,6 +1,6 @@
 # 47. `PresentPlan` replaces `ExitPlanMode` and takes feedback
 
-- Status: Accepted, amended by [0054](0054-plan-approval-as-permission-request.md)
+- Status: Accepted, amended by [0054](0054-plan-approval-as-permission-request.md) and [0085](0085-remove-plan-mode.md)
 - Date: 2026-10-15
 
 ## Context

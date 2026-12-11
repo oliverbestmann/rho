@@ -16,7 +16,7 @@ pub(crate) mod image_gen;
 pub(crate) mod index;
 pub(crate) mod mcp;
 pub(crate) mod memory;
-pub(crate) mod plan_mode;
+pub(crate) mod plan;
 pub(crate) mod ponytail;
 pub(crate) mod project;
 pub(crate) mod project_context;
@@ -59,7 +59,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(discard::Discards),
             Arc::new(clear::Clear),
             Arc::new(ask_user::AskUser),
-            Arc::new(plan_mode::PlanMode),
+            Arc::new(plan::Plans),
             Arc::new(review::Review),
             Arc::new(project::Projects),
             Arc::new(ponytail::Ponytail),

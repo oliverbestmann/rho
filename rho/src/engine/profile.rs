@@ -17,7 +17,7 @@ impl Default for ProfileId {
 }
 
 /// A way of working the user (or an extension, `Context::set_profile`) can
-/// switch to during a session, e.g. a read-only "plan" profile. Switching
+/// switch to during a session, e.g. a read-only profile. Switching
 /// tells the model which tools appeared or disappeared, and the profile's
 /// instructions.
 #[derive(Clone, Debug, PartialEq)]

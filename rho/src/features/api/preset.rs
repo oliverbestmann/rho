@@ -71,12 +71,11 @@ pub(crate) fn from_dir(dir: &Path) -> Result<BTreeMap<String, Preset>> {
 }
 
 /// Tools nobody can answer or approve in a session without a user.
-const NEVER: [ToolName; 5] = [
+const NEVER: [ToolName; 4] = [
     crate::features::ask_user::NAME,
     crate::engine::tools::REQUEST_ACCESS,
     crate::engine::feature::REQUEST_FEATURE,
-    crate::features::plan_mode::ENTER,
-    crate::features::plan_mode::PRESENT,
+    crate::features::plan::PRESENT,
 ];
 
 const PROFILE: ProfileId = ProfileId::from_static("api");

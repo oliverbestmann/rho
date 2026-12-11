@@ -64,7 +64,7 @@ Cargo workspace (ADR 0084):
 - `crates/provider/` - the `rho-provider` crate: model providers, auth and `id_type!`. It knows nothing about sessions.
 - `rho/` - the `rho` crate: the application, library and `rho` binary (`src/main.rs` calls `rho::run`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
   `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
-  `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `PlanMode`, `Projects`, `Ponytail`,
+  `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
   `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order. A feature keeps its own SQL and migration in its module (`features/project/store.rs`, `features/mcp/store.rs`).
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
 
@@ -565,7 +565,8 @@ pi's `exit` extension is not ported: rho has no interactive TUI.
 ## Profiles
 
 A profile decides what the model may do. rho itself has one, `write`:
-every tool, the full sandbox. Extensions add more in `session_start`
+every tool, the full sandbox. An API session gets its preset's `api`
+profile instead. Extensions add more in `session_start`
 (`SessionSetup::profiles`):
 
 Ids are newtypes (`SessionId`, `ToolName`, `ProfileId`, `ModelSpec`, ...); extensions declare
@@ -573,9 +574,9 @@ their own with `rho::id_type!`.
 
 ```rust
 session.profiles.push(Profile {
-    id: ProfileId::from_static("plan"),
-    name: "Plan".into(),
-    description: "Read-only: explore and plan, no changes".into(),
+    id: ProfileId::from_static("explore"),
+    name: "Explore".into(),
+    description: "Read-only: look around, no changes".into(),
     hidden_tools: vec![rho::tools::WRITE, rho::tools::EDIT],
     read_only: true,                  // sandboxed tools can only read
     instructions: Some("...".into()), // told to the model on switching here
@@ -592,22 +593,20 @@ history gets a note, appended to the next user message (prompt or tool
 results): the new profile, which tools not to call now and which can be
 called again, whether the sandbox is read-only, and the profile's
 instructions. A new session gets one on its first request if its profile
-restricts anything (e.g. `plan`). Calls to
+restricts anything. Calls to
 hidden tools fail. `read_only` turns every read-write sandbox rule into a
 read-only one (except `/dev/null` and friends), for `Bash`, `Write`,
 background tasks and anything else using `ctx.run_sandboxed` /
 `ctx.sandbox_command`; grants made meanwhile are kept for later. Without a
 sandbox (`"disabled": true`) only the hidden tools apply. The profile is
-saved with the session.
+saved with the session. A stored profile that no longer exists falls back
+to `write`, with a notice.
 
-`PlanMode` (in the `rho` binary) adds `plan`, like Claude Code's plan mode:
-`Write` and `Edit` are hidden and the sandbox is read-only. The model can
-enter it with `EnterPlanMode`. `PresentPlan { plan }` works in every
-profile: the plan is shown on the tool call with a permission request,
-Approve or "Skip, let me add something". Approved: from `plan` back to
-`write`, the model starts implementing. Skipped: the profile stays and the
-run stops, so the next message can add to the plan. Picking `write` in the
-selector needs no approval (ADRs 0047, 0054).
+`PresentPlan { plan }` shows the plan on the tool call with a permission
+request, Approve or "Skip, let me add something". Approved: the model
+starts implementing. Skipped: the run stops, so the next message can add
+to the plan (ADRs 0047, 0054). The read-only `plan` profile and
+`EnterPlanMode` are gone (ADR 0085).
 
 `PresentDiff { path }` asks the user to review a diff that the model wrote
 to a file, for example before a push. It asks Approve or "Request changes"

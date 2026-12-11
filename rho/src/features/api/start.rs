@@ -252,7 +252,7 @@ mod tests {
         agent.sessions_db = Some(Arc::new(move |_| path.clone()));
         agent.extensions = crate::builtin();
         let more: [Arc<dyn crate::engine::extension::DynExtension>; 2] = [
-            Arc::new(crate::features::plan_mode::PlanMode),
+            Arc::new(crate::features::plan::Plans),
             Arc::new(super::super::preset::Lock),
         ];
         agent.extensions.extend(more);
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(session.ctx.profiles().len(), 1, "no other profile");
         assert_eq!(session.thinking, crate::provider::Thinking::Low);
         assert!(session.system.ends_with("Be brief."), "{}", session.system);
-        for (tool, shown) in [("Read", true), ("Bash", false), ("EnterPlanMode", false)] {
+        for (tool, shown) in [("Read", true), ("Bash", false), ("PresentPlan", false)] {
             assert_eq!(session.ctx.tool_available(&ToolName::new(tool)), shown);
         }
 

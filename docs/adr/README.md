@@ -54,7 +54,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0044](0044-tool-call-descriptions.md) | The model titles its tool calls with a `description` argument | Accepted, amended by 0050 |
 | [0045](0045-glob-and-grep.md) | `Glob` and `Grep` split like Claude Code's | Accepted |
 | [0046](0046-model-sets-session-title.md) | The model sets the session title with `SetSessionTitle` | Accepted |
-| [0047](0047-present-plan-with-feedback.md) | `PresentPlan` replaces `ExitPlanMode` and takes feedback | Accepted, amended by 0054 |
+| [0047](0047-present-plan-with-feedback.md) | `PresentPlan` replaces `ExitPlanMode` and takes feedback | Accepted, amended by 0054 and 0085 |
 | [0048](0048-github-copilot-provider.md) | GitHub Copilot as a second provider | Accepted |
 | [0049](0049-helpers-use-the-compaction-model.md) | Extension helpers use the session's compaction model | Accepted |
 | [0050](0050-tools-describe-their-cards.md) | Tools say how their calls are shown | Accepted |
@@ -92,3 +92,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0082](0082-generate-images-with-a-swappable-provider.md) | Generate images with a swappable provider | Accepted |
 | [0083](0083-session-tags.md) | Session tags | Accepted |
 | [0084](0084-one-application-crate.md) | One application crate | Accepted |
+| [0085](0085-remove-plan-mode.md) | Remove plan mode, keep `PresentPlan` | Accepted |
