@@ -1,6 +1,6 @@
 # 24. GoCheck runs in the sandbox
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-11
 - Date: 2026-10-10
 
 ## Context
@@ -29,3 +29,9 @@ user can, although the same code run through `Bash` is restricted.
   the same as when the model runs them with `Bash`.
 
 Code: `agent/src/go_check.rs`.
+
+## Amendment (2026-12-11): off by default
+
+GoCheck no longer runs unless `/go:check` turns it on for the session. The
+stored key changed from `go-check.off` to `go-check.on`, so every saved
+session, including one where the check was on, starts with it off.

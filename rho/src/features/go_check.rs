@@ -1,4 +1,5 @@
-//! After the agent settles in a Go module, runs `go test` and `go vet`. On
+//! Off by default; `/go:check` turns it on for the session. Then, after
+//! the agent settles in a Go module, runs `go test` and `go vet`. On
 //! failure the output goes back to the model and the run continues, at most
 //! `MAX_FAILURES` times in a row per prompt (pi's go-check has no limit).
 //! The model gets the end of the output, as an automated message.
@@ -48,8 +49,8 @@ pub struct GoCheck {
 #[derive(Default)]
 struct Failures(AtomicU32);
 
-/// `Context::stored` key, `true` while `/go:check` turned the check off.
-const OFF: &str = "go-check.off";
+/// `Context::stored` key, `true` while `/go:check` turned the check on.
+const ON: &str = "go-check.on";
 
 const TOGGLE: CommandName = CommandName::from_static("go:check");
 
@@ -66,8 +67,9 @@ impl Extension for GoCheck {
         if session.ctx.cwd().join("go.mod").exists() {
             session.commands.push(SlashCommand {
                 name: TOGGLE,
-                description: "Turn the go test / go vet check at the end of a turn off or on"
-                    .into(),
+                description:
+                    "Turn the go test / go vet check at the end of a turn on or off (off by default)"
+                        .into(),
                 hint: None,
             });
         }
@@ -77,11 +79,11 @@ impl Extension for GoCheck {
         if *name != TOGGLE {
             return None;
         }
-        let was_off = ctx.stored::<bool>(OFF).unwrap_or(false);
-        ctx.set_stored(OFF, !was_off);
+        let was_on = ctx.stored::<bool>(ON).unwrap_or(false);
+        ctx.set_stored(ON, !was_on);
         Some(format!(
             "The go check at the end of a turn is {} for this session.",
-            if was_off { "on" } else { "off" }
+            if was_on { "off" } else { "on" }
         ))
     }
 
@@ -97,7 +99,7 @@ impl Extension for GoCheck {
             .iter()
             .any(|t| *t != crate::engine::tools::READ);
         if !changed
-            || ctx.stored::<bool>(OFF).unwrap_or(false)
+            || !ctx.stored::<bool>(ON).unwrap_or(false)
             || ctx.profile().read_only
             || !ctx.cwd().join("go.mod").exists()
         {
@@ -184,14 +186,16 @@ pub(crate) mod tests {
     use crate::provider::StopReason;
     use crate::store::SessionId;
 
-    /// Sandboxed with the base policy (system dirs and `dir`).
+    /// Sandboxed with the base policy (system dirs and `dir`), check on.
     fn sandboxed(dir: &std::path::Path) -> Context {
-        Context::new(
+        let ctx = Context::new(
             SessionId::new("t"),
             dir,
             Arc::new(NoFrontend),
             Default::default(),
-        )
+        );
+        ctx.set_stored(ON, true);
+        ctx
     }
 
     /// Unsandboxed: the test machine's Go cache may be anywhere.
@@ -266,12 +270,23 @@ pub(crate) mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         passing_module(dir.path());
-        let ctx = ctx(dir.path());
+        let ctx = Context::new(
+            SessionId::new("t"),
+            dir.path(),
+            Arc::new(NoFrontend),
+            Default::default(),
+        );
+        ctx.set_sandbox(None);
+        assert_eq!(
+            check_in(&go, &ctx, &["Write"]).await,
+            None,
+            "off by default"
+        );
         let toggle = async || go.command(&ctx, &TOGGLE, "").await.unwrap();
-        assert!(toggle().await.contains("off"));
-        assert_eq!(check_in(&go, &ctx, &["Write"]).await, None);
         assert!(toggle().await.contains("on"));
         assert!(check_in(&go, &ctx, &["Write"]).await.is_some());
+        assert!(toggle().await.contains("off"));
+        assert_eq!(check_in(&go, &ctx, &["Write"]).await, None);
         let other = CommandName::new("other");
         assert!(go.command(&ctx, &other, "").await.is_none());
     }
