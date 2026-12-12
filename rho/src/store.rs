@@ -27,6 +27,7 @@ mod migrations;
 mod requests;
 mod stats;
 pub use requests::RequestRecord;
+pub(crate) use requests::{Sent, recorded};
 pub use stats::{SessionUsage, Stats};
 
 /// Edit diffs and streamed outputs older than this are deleted; the call

@@ -620,20 +620,24 @@ impl Context {
         request: Request,
     ) -> futures::stream::BoxStream<'static, Result<Event>> {
         let exts = self.0.extensions.get().map_or(&[][..], Vec::as_slice);
+        let bytes = Arc::default();
         let events = provider.stream(request, &|body| {
             for ext in exts {
                 ext.before_send(self, body);
             }
+            crate::metrics::measure(&bytes, body);
         });
-        match self.store() {
-            Some(store) => store.recorded(
-                events,
-                Some(self.0.session_id.clone()),
-                model.clone(),
-                provider.model_info(model.id()),
-            ),
-            None => events,
-        }
+        let source = self
+            .project()
+            .unwrap_or_else(|| self.cwd().display().to_string());
+        let sent = crate::store::Sent {
+            session_id: Some(self.0.session_id.clone()),
+            model: model.clone(),
+            info: provider.model_info(model.id()),
+            source,
+            bytes,
+        };
+        crate::store::recorded(self.store().cloned(), events, sent)
     }
 
     /// The session's model, thinking level, profile and usage right now.

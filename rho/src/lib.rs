@@ -2,6 +2,7 @@ pub mod cli;
 pub(crate) mod config;
 pub mod engine;
 pub mod features;
+pub(crate) mod metrics;
 pub mod server;
 pub mod store;
 

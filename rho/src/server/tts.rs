@@ -48,11 +48,18 @@ pub async fn describe_code(agent: &Agent, text: &str) -> Result<String> {
         thinking: Thinking::Off,
     };
     let info = provider.model_info(&request.model);
-    let mut events = provider.stream(request, &|_| {});
+    let bytes = std::sync::Arc::default();
+    let events = provider.stream(request, &|body| crate::metrics::measure(&bytes, body));
     // Recorded like the API's requests, so the stats include it.
-    if let Ok(Some(store)) = agent.open_store(Path::new("/")).await {
-        events = store.recorded(events, None, model.clone(), info);
-    }
+    let store = agent.open_store(Path::new("/")).await.ok().flatten();
+    let sent = crate::store::Sent {
+        session_id: None,
+        model: model.clone(),
+        info,
+        source: "tts".into(),
+        bytes,
+    };
+    let mut events = crate::store::recorded(store, events, sent);
     let mut out = String::new();
     while let Some(event) = events.next().await {
         if let Event::TextDelta(t) = event? {

@@ -114,11 +114,19 @@ impl Api {
         request: Request,
     ) -> futures::stream::BoxStream<'static, anyhow::Result<Event>> {
         let info = provider.model_info(&request.model);
-        let events = provider.stream(request, &|_| {});
-        match (self.store().await, model.parse::<ModelSpec>()) {
-            (Some(store), Ok(spec)) => store.recorded(events, None, spec, info),
-            _ => events,
-        }
+        let bytes = std::sync::Arc::default();
+        let events = provider.stream(request, &|body| crate::metrics::measure(&bytes, body));
+        let Ok(model) = model.parse::<ModelSpec>() else {
+            return events;
+        };
+        let sent = crate::store::Sent {
+            session_id: None,
+            model,
+            info,
+            source: "proxy".into(),
+            bytes,
+        };
+        crate::store::recorded(self.store().await.cloned(), events, sent)
     }
 
     /// Puts saved thinking blocks back into assistant messages with tool

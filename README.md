@@ -152,7 +152,8 @@ The result has one key per subsystem:
   "models":   { "~/github": { "allow": ["github-copilot/*"] } },
   "mcps":     { "github": { "type": "http", "url": "https://..." } },
   "api":      { "enabled": true, "models": ["anthropic/*"], "token": "..." },
-  "remotes":  { "home": { "url": "http://host:8080/v1", "token": "..." } }
+  "remotes":  { "home": { "url": "http://host:8080/v1", "token": "..." } },
+  "metrics":  { "url": "https://influx:8086", "org": "home", "bucket": "rho", "token": "..." }
 }
 ```
 
@@ -163,6 +164,25 @@ An invalid file stops rho. The old files (`sandbox.json`, `features.json`,
 directly in `~/.config/rho`) stop rho too, with a hint where they go. State
 that rho writes itself (`auth.json`, `sessions.db`, `memory.db`,
 `project_context.json`, `acp-token`) stays in `~/.config/rho`.
+
+### Metrics
+
+With `metrics` set, rho sends points to InfluxDB 2 (`rho/src/metrics.rs`,
+ADR 0086). Every model request with a usage report writes `rho_request`:
+
+- **Tags:** `model` (`provider/id`), `provider`, and `source`. `source` is the
+  session's project, else its directory, or `proxy` for the model API and
+  `tts` for speech.
+- **Fields:** `input_tokens`, `cache_write_tokens`, `cache_read_tokens`,
+  `output_tokens`, `cost_usd` (the API price, also on a subscription),
+  `duration_ms` and `request_bytes` (the JSON body sent).
+
+An Anthropic subscription response also writes `rho_limits` (tag
+`provider`): `five_hour` and `seven_day` (share used, 1.0 is the limit), and
+`five_hour_reset` and `seven_day_reset` (Unix ms). Points queue in memory
+(at most 10,000) and go out every 10 s or at 500. Nothing waits for them:
+a full queue drops new points, and a failed post is tried again at the next
+tick.
 
 ## System prompt
 

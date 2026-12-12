@@ -340,6 +340,11 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     agent.models = crate::config::section(&config, crate::engine::models::Config::KEY)?;
     agent.api = crate::config::section(&config, crate::server::api::Config::KEY)?;
     agent.tts = crate::config::section(&config, crate::server::tts::KEY)?;
+    // shortcut: a one-shot CLI run exits without sending its last points;
+    // flush on exit if those matter.
+    if let Some(metrics) = crate::config::section(&config, crate::metrics::KEY)? {
+        crate::metrics::start(metrics);
+    }
     agent.config_dir = Some(config_dir);
     let compact = match std::env::var("RHO_COMPACT_MODEL") {
         Ok(m) => {

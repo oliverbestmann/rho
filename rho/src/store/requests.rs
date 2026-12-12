@@ -1,8 +1,14 @@
 //! The request log for stats (ADR 0075).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
 use anyhow::Result;
 use futures::stream::{BoxStream, StreamExt};
 use rusqlite::{Connection, params};
+
+use crate::metrics::Point;
 
 use super::{SessionId, Store};
 use crate::provider::{Event, LimitWindow, Limits, ModelInfo, ModelSpec, Usage};
@@ -26,61 +32,75 @@ impl Store {
     pub async fn record_request(&self, r: RequestRecord) -> Result<()> {
         self.call(move |c| insert(c, &r)).await
     }
+}
 
-    /// `events` of one request to `model`, recorded when the stream ends or is
-    /// dropped, if it reported usage.
-    pub(crate) fn recorded(
-        &self,
-        events: BoxStream<'static, Result<Event>>,
-        session_id: Option<SessionId>,
-        model: ModelSpec,
-        info: Option<ModelInfo>,
-    ) -> BoxStream<'static, Result<Event>> {
-        let mut pending = Pending {
-            store: self.clone(),
-            record: RequestRecord {
-                created_at: 0,
-                session_id,
-                model,
-                usage: Usage::default(),
-                cost: 0.0,
-                costs: None,
-                limits: Limits::default(),
-            },
-            info,
-            used: false,
-        };
-        events
-            .inspect(move |event| {
-                // The whole of it, so it drops with the stream.
-                let pending = &mut pending;
-                match event {
-                    // Each report replaces the last.
-                    Ok(Event::Usage(u)) => {
-                        pending.record.usage = *u;
-                        pending.used = true;
-                    }
-                    Ok(Event::Limits(l)) => pending.record.limits = *l,
-                    _ => {}
+/// What is known about a request when it is sent, see `recorded`.
+pub(crate) struct Sent {
+    pub session_id: Option<SessionId>,
+    pub model: ModelSpec,
+    pub info: Option<ModelInfo>,
+    /// The `source` tag of its metrics: the session's project or directory,
+    /// `proxy` or `tts`.
+    pub source: String,
+    /// The size of the body, set by the caller's `before_send` with
+    /// `metrics::measure`.
+    pub bytes: Arc<AtomicU64>,
+}
+
+/// `events` of one request, recorded in `store` and sent as metrics when
+/// the stream ends or is dropped, if it reported usage.
+pub(crate) fn recorded(
+    store: Option<Store>,
+    events: BoxStream<'static, Result<Event>>,
+    sent: Sent,
+) -> BoxStream<'static, Result<Event>> {
+    let mut pending = Pending {
+        store,
+        record: RequestRecord {
+            created_at: 0,
+            session_id: sent.session_id,
+            model: sent.model,
+            usage: Usage::default(),
+            cost: 0.0,
+            costs: None,
+            limits: Limits::default(),
+        },
+        info: sent.info,
+        source: sent.source,
+        bytes: sent.bytes,
+        started: Instant::now(),
+        used: false,
+    };
+    events
+        .inspect(move |event| {
+            // The whole of it, so it drops with the stream.
+            let pending = &mut pending;
+            match event {
+                // Each report replaces the last.
+                Ok(Event::Usage(u)) => {
+                    pending.record.usage = *u;
+                    pending.used = true;
                 }
-            })
-            .boxed()
-    }
+                Ok(Event::Limits(l)) => pending.record.limits = *l,
+                _ => {}
+            }
+        })
+        .boxed()
 }
 
 /// A request being recorded; written when dropped with the stream.
 struct Pending {
-    store: Store,
+    store: Option<Store>,
     record: RequestRecord,
     info: Option<ModelInfo>,
+    source: String,
+    bytes: Arc<AtomicU64>,
+    started: Instant,
     used: bool,
 }
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
         if !self.used {
             return;
         }
@@ -91,12 +111,55 @@ impl Drop for Pending {
             r.cost = costs.iter().sum();
             r.costs = Some(costs);
         }
-        let store = self.store.clone();
+        self.metrics(&r);
+        let (Some(store), Ok(runtime)) = (&self.store, tokio::runtime::Handle::try_current())
+        else {
+            return;
+        };
+        let store = store.clone();
         runtime.spawn(async move {
             if let Err(e) = store.record_request(r).await {
                 eprintln!("rho: recording a request: {e:#}");
             }
         });
+    }
+}
+
+impl Pending {
+    fn metrics(&self, r: &RequestRecord) {
+        if !crate::metrics::enabled() {
+            return;
+        }
+        let provider = r.model.provider().as_str();
+        let u = &r.usage;
+        Point::new("rho_request")
+            .tag("model", &r.model.to_string())
+            .tag("provider", provider)
+            .tag("source", &self.source)
+            .int("input_tokens", u.input as i64)
+            .int("cache_write_tokens", u.cache_write as i64)
+            .int("cache_read_tokens", u.cache_read as i64)
+            .int("output_tokens", u.output as i64)
+            .float("cost_usd", r.cost)
+            .int("duration_ms", self.started.elapsed().as_millis() as i64)
+            .int("request_bytes", self.bytes.load(Ordering::Relaxed) as i64)
+            .send(r.created_at);
+        let Limits {
+            five_hour,
+            seven_day,
+        } = r.limits;
+        if five_hour.is_none() && seven_day.is_none() {
+            return;
+        }
+        let mut point = Point::new("rho_limits").tag("provider", provider);
+        for (name, window) in [("five_hour", five_hour), ("seven_day", seven_day)] {
+            if let Some(w) = window {
+                point = point
+                    .float(name, w.utilization)
+                    .int(&format!("{name}_reset"), w.resets_at);
+            }
+        }
+        point.send(r.created_at);
     }
 }
 
