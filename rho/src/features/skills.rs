@@ -6,6 +6,10 @@
 //! sandbox access. `/skill:<name> args` grants read access to the skill dir
 //! and starts a run with the skill's SKILL.md (unless it is already in the
 //! context) and the args. See ADR 0036.
+//!
+//! A feature's `skills` dirs (ADR 0087) are not in the system prompt: the
+//! feature's instructions list them, so the model learns of them when the
+//! feature is turned on. They work only while it is on.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -14,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use crate::engine::extension::{
     CommandName, Context, Extension, NoteType, SessionSetup, SlashCommand, ToolOutput,
 };
+use crate::engine::feature::{Feature, FeatureId};
 use crate::engine::sandbox::Access;
 use crate::engine::tools::{REQUEST_ACCESS, Tool, input_schema, parse, truncate};
 use crate::provider::{Content, Request, ToolName, ToolSpec};
@@ -37,9 +42,30 @@ struct Skill {
     /// `disable-model-invocation`: not listed in the system prompt, only
     /// usable with `/skill:<name>`.
     hidden: bool,
+    /// The feature whose `skills` dir it is in; usable only while it is on.
+    feature: Option<FeatureId>,
 }
 
 impl Skill {
+    fn listed(&self) -> String {
+        format!(
+            "<skill><name>{}</name><description>{}</description></skill>",
+            self.name,
+            escape(&self.description)
+        )
+    }
+
+    /// Why it cannot be used now: its feature is off.
+    fn locked(&self, ctx: &Context) -> Option<String> {
+        let f = self.feature.as_ref()?;
+        (!ctx.active_features().contains(f)).then(|| {
+            format!(
+                "the skill {} needs the {f} feature, which is off",
+                self.name
+            )
+        })
+    }
+
     /// SKILL.md without its frontmatter, wrapped so `before_request` can
     /// tell it is in the context.
     fn block(&self) -> Result<String> {
@@ -77,16 +103,32 @@ pub struct Skills {
 impl Skills {
     pub fn from_config() -> Self {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
-        Self::load(&[
-            crate::config_dir().join("skills"),
-            home.join(".agents/skills"),
-        ])
+        // A broken features config stops rho at startup, see `cli`.
+        let features = crate::config::load(&crate::config_dir())
+            .and_then(|c| crate::engine::feature::load(&c))
+            .unwrap_or_default();
+        Self::load(
+            &[
+                crate::config_dir().join("skills"),
+                home.join(".agents/skills"),
+            ],
+            &features,
+        )
     }
 
-    fn load(roots: &[PathBuf]) -> Self {
+    fn load(roots: &[PathBuf], features: &[Feature]) -> Self {
         let (mut skills, mut problems, mut seen) = (vec![], vec![], HashSet::new());
         for root in roots {
             scan(root, &mut skills, &mut problems, &mut seen);
+        }
+        for f in features {
+            let first = skills.len();
+            for root in &f.skills {
+                scan(root, &mut skills, &mut problems, &mut seen);
+            }
+            for s in &mut skills[first..] {
+                s.feature = Some(f.id.clone());
+            }
         }
         Self {
             skills: Arc::new(skills),
@@ -189,6 +231,7 @@ fn load_skill(file: &Path) -> Result<Skill> {
         description: description.trim().into(),
         dir,
         hidden: fm.disable_model_invocation,
+        feature: None,
     })
 }
 
@@ -227,21 +270,37 @@ impl Extension for Skills {
         if skills.is_empty() {
             return;
         }
-        let listed: Vec<_> = skills.iter().filter(|s| !s.hidden).collect();
-        if !listed.is_empty() {
-            let mut system = "\n\n<skills>\nSkills give instructions for specific tasks. \
+        let listed = |feature: Option<&FeatureId>| -> Vec<String> {
+            (skills.iter())
+                .filter(|s| !s.hidden && s.feature.as_ref() == feature)
+                .map(Skill::listed)
+                .collect()
+        };
+        let general = listed(None);
+        if !general.is_empty() {
+            session.system += &format!(
+                "\n\n<skills>\nSkills give instructions for specific tasks. \
                 When a task matches a skill's description, load it with ReadSkill before you start.\n\
-                <available_skills>\n"
-                .to_string();
-            for s in listed {
-                system += &format!(
-                    "<skill><name>{}</name><description>{}</description></skill>\n",
-                    s.name,
-                    escape(&s.description)
-                );
+                <available_skills>\n{}\n</available_skills>\n</skills>",
+                general.join("\n")
+            );
+        }
+        // Told when the feature is turned on, so the system prompt stays the same.
+        for f in &mut session.features {
+            let own = listed(Some(&f.id));
+            if own.is_empty() {
+                continue;
             }
-            system += "</available_skills>\n</skills>";
-            session.system += &system;
+            let text = format!(
+                "Skills of the {} feature; when a task matches one, load it with ReadSkill \
+                 before you start:\n<available_skills>\n{}\n</available_skills>",
+                f.id,
+                own.join("\n")
+            );
+            f.instructions = Some(match f.instructions.take() {
+                Some(i) => format!("{i}\n\n{text}"),
+                None => text,
+            });
         }
         for s in skills.iter() {
             session.commands.push(SlashCommand {
@@ -281,6 +340,12 @@ impl Extension for Skills {
 
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
         let skill = self.skill(name.as_str().strip_prefix(COMMAND_PREFIX)?)?;
+        if let Some(why) = skill.locked(ctx) {
+            let f = skill.feature.as_ref()?;
+            return Some(format!(
+                "Cannot load it: {why}. Turn it on with /enable {f}."
+            ));
+        }
         let msg = match self.message(ctx, skill, args) {
             Ok(msg) => msg,
             Err(e) => return Some(format!("Could not read the skill {}: {e:#}", skill.name)),
@@ -326,6 +391,9 @@ impl Tool for ReadSkill {
             .find(|s| s.name == i.name)
             .filter(|s| !s.hidden)
             .with_context(|| format!("unknown skill {:?}", i.name))?;
+        if let Some(why) = skill.locked(ctx) {
+            bail!("{why}; ask for it with RequestFeature");
+        }
         let path = i.path.unwrap_or_else(|| SKILL_FILE.into());
         let file = skill
             .dir
@@ -394,7 +462,66 @@ mod tests {
             &root.join("b/gh-stack/SKILL.md"),
             "---\nname: gh-stack\ndescription: other\n---\n",
         );
-        Skills::load(&[a, root.join("b"), root.join("missing")])
+        Skills::load(&[a, root.join("b"), root.join("missing")], &[])
+    }
+
+    fn work(root: &Path) -> Feature {
+        Feature {
+            id: FeatureId::new("work"),
+            description: String::new(),
+            enabled: false,
+            read: vec![],
+            read_write: vec![],
+            tools: vec![],
+            instructions: Some("Use Jira.".into()),
+            mcps: Default::default(),
+            skills: vec![root.join("team")],
+        }
+    }
+
+    #[tokio::test]
+    async fn feature_skills_are_told_and_usable_while_it_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            &dir.path().join("general/a/SKILL.md"),
+            "---\ndescription: General\n---\n",
+        );
+        write(
+            &dir.path().join("team/t/SKILL.md"),
+            "---\ndescription: Team\n---\nbody",
+        );
+        let skills = Skills::load(&[dir.path().join("general")], &[work(dir.path())]);
+        let mut setup = SessionSetup {
+            ctx: ctx(dir.path()),
+            tools: vec![],
+            system: String::new(),
+            commands: vec![],
+            resumed: false,
+            profiles: vec![Profile::write()],
+            features: vec![work(dir.path())],
+        };
+        skills.session_start(&mut setup).await;
+        assert!(setup.system.contains("<name>a</name>") && !setup.system.contains("Team"));
+        let told = setup.features[0].instructions.as_deref().unwrap();
+        assert!(
+            told.starts_with("Use Jira.\n\nSkills of the work feature")
+                && told.contains("<skill><name>t</name><description>Team</description></skill>"),
+            "{told}"
+        );
+
+        let ctx = setup.ctx;
+        ctx.set_features(setup.features);
+        let read = async || setup.tools[0].run(json!({"name": "t"}), &ctx).await;
+        let err = read().await.unwrap_err().to_string();
+        assert!(err.contains("needs the work feature"), "{err}");
+        let name = CommandName::new("skill:t");
+        let reply = skills.command(&ctx, &name, "").await.unwrap();
+        assert!(reply.ends_with("/enable work."), "{reply}");
+
+        ctx.set_feature(&FeatureId::new("work"), true).unwrap();
+        assert!(read().await.unwrap().output.contains("body"));
+        let reply = skills.command(&ctx, &name, "").await.unwrap();
+        assert_eq!(reply, "Skill t loaded.");
     }
 
     #[test]

@@ -238,6 +238,8 @@ mod tests {
             read_write: vec![],
             tools: vec![],
             instructions: None,
+            mcps: BTreeMap::new(),
+            skills: vec![],
         }
     }
 

@@ -68,6 +68,8 @@ async fn features_unlock_tools_and_sandbox_until_turned_off() {
         read_write: vec![other.clone()],
         tools: vec![ToolName::new("Write")],
         instructions: Some("Be careful.".into()),
+        mcps: Default::default(),
+        skills: vec![],
     }];
     let db = dir.path().join("sessions.db");
     agent.sessions_db = Some(Arc::new(move |_| db.clone()));

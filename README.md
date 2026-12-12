@@ -391,6 +391,10 @@ under `"features"` in the config, with paths like in `"sandbox"`:
       "paths": { "~/.ssh": "read" },
       "tools": ["mcp__github__create_pull_request"],
       "instructions": "Use SSH remotes."
+    },
+    "work": {
+      "mcps": { "jira": { "url": "https://mcp.example.com/jira" } },
+      "skills": ["~/github/team/agent-skills"]
     }
   }
 }
@@ -407,6 +411,12 @@ the session. Extensions add features through `SessionSetup::features` and
 switch them with `ctx.set_feature(&id, on)`; register them before
 `FeatureCommands`, or their features are missing from the prompt and the
 tool.
+
+A feature can also bring MCP servers (`mcps`, entries as in the top-level
+`"mcps"`) and skill directories (`skills`). Its servers run only while it is
+on. Its skills are listed in the note that tells the model the feature is
+on, not in the system prompt, and `ReadSkill` and `/skill:<name>` refuse
+them while it is off (ADR 0087).
 
 ## Extensions
 
@@ -566,14 +576,14 @@ Ports of the other pi extensions:
   `mcp__<server>__<tool>`. Servers are entries as in Claude's `mcpServers`
   (`url` and `headers`, or `command`, `args` and `env`; `${VAR}` from the
   environment; stdio servers may add sandbox `paths`). They come from
-  `"mcps"` in the config, the editor's `mcpServers` (ACP), and `/mcp:add
+  `"mcps"` in the config, features that are on, the editor's `mcpServers` (ACP), and `/mcp:add
   [--project | --dir[=PATH]] <name> <url | command args... | {json}>`, which
   saves a server for the session (default), the current project or a
   directory in `sessions.db`. `/mcp` lists them, `/mcp:remove <name>`
   removes one. Stdio servers run once per session under its sandbox (ADR
   0031, 0081).
 - `Skills` loads [Agent Skills](https://agentskills.io) from `skills` in the
-  config dir and `~/.agents/skills`. The system prompt lists them, the
+  config dir, `~/.agents/skills` and features. The system prompt lists them, the
   `ReadSkill` tool reads their files without sandbox access, and
   `/skill:<name> [request]` grants read access to the skill dir and sends the
   skill to the model (ADR 0036).

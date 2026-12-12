@@ -11,8 +11,8 @@
 //!
 //! Servers come from, lowest precedence first (the later of two with the
 //! same name wins): the `mcps` config in `config.d`, `/mcp:add --dir` for
-//! this directory or a parent, `/mcp:add --project`, the preset of a
-//! session of the API, the ACP client (`ClientMcpServers`), and `/mcp:add`
+//! this directory or a parent, `/mcp:add --project`, the `mcps` of the
+//! features that are on (ADR 0087), the preset of a session of the API, the ACP client (`ClientMcpServers`), and `/mcp:add`
 //! for the session.
 //!
 //! `${VAR}` in url, headers, command, args and env comes from the
@@ -24,7 +24,8 @@
 //! call.
 //!
 //! Config and directory servers are tools from the session's start. The
-//! others are added before the next prompt (the stored values of a resumed
+//! others are added before the next prompt, a feature's also after the tool
+//! call that turned it on or off (the stored values of a resumed
 //! session come back after `session_start`) or by the commands, from the
 //! next model request on. Problems are shown as notices.
 
@@ -36,8 +37,9 @@ use std::time::Duration;
 
 use crate::engine::extension::{
     ClientMcpServers, CommandName, Context, Extension, NoteType, PromptSetup, SessionSetup,
-    SlashCommand, ToolOutput,
+    SlashCommand, ToolCall, ToolOutput,
 };
+use crate::engine::feature::FeatureId;
 use crate::engine::sandbox::{Access, Paths};
 use crate::engine::tools::{DynTool, Tool, truncate};
 use crate::provider::{ImageSource, ToolName, ToolSpec};
@@ -74,6 +76,8 @@ enum Source {
     Config,
     Dir(PathBuf),
     Project(String),
+    /// A feature that is on.
+    Feature(FeatureId),
     /// The preset of a session of the API.
     Preset(String),
     Client,
@@ -86,6 +90,7 @@ impl std::fmt::Display for Source {
             Source::Config => f.write_str("config.d"),
             Source::Dir(d) => write!(f, "directory {}", d.display()),
             Source::Project(p) => write!(f, "project {p}"),
+            Source::Feature(id) => write!(f, "feature {id}"),
             Source::Preset(p) => write!(f, "preset {p}"),
             Source::Client => f.write_str("editor"),
             Source::Session => f.write_str("session"),
@@ -182,6 +187,10 @@ pub struct Mcp {
 #[derive(Default)]
 struct Loaded(tokio::sync::Mutex<BTreeMap<String, Server>>);
 
+/// The features that were on at the last `sync`.
+#[derive(Default)]
+struct Synced(Mutex<Vec<FeatureId>>);
+
 struct Server {
     source: Source,
     config: Value,
@@ -227,6 +236,16 @@ impl Mcp {
                 Err(e) => problems.push(format!("saved MCP servers: {e:#}")),
             }
         }
+        let active = ctx.active_features();
+        for f in ctx
+            .features()
+            .into_iter()
+            .filter(|f| active.contains(&f.id))
+        {
+            for (name, c) in f.mcps {
+                wanted.insert(name, (Source::Feature(f.id.clone()), c));
+            }
+        }
         if let Some(preset) = crate::features::api::preset::Active::of(ctx) {
             for (name, c) in &preset.mcps {
                 let source = Source::Preset(preset.name.clone());
@@ -247,6 +266,7 @@ impl Mcp {
     /// Brings the session's servers in line with `wanted`. Returns the
     /// tools to add and the names of those to remove.
     async fn sync(&self, ctx: &Context) -> (Vec<Arc<dyn DynTool>>, Vec<ToolName>) {
+        *ctx.state::<Synced>().0.lock().unwrap() = ctx.active_features();
         let (wanted, mut problems) = self.wanted(ctx).await;
         let state = ctx.state::<Loaded>();
         let mut loaded = state.0.lock().await;
@@ -439,6 +459,9 @@ impl Mcp {
             Source::Config => bail!("{name} is in the {KEY} config in config.d; remove it there"),
             Source::Client => bail!("{name} comes from the editor; remove it there"),
             Source::Preset(p) => bail!("{name} comes from preset {p}; remove it there"),
+            Source::Feature(f) => {
+                bail!("{name} comes from feature {f}; turn it off with /disable {f}")
+            }
             Source::Session => None,
             Source::Dir(d) => Some(McpScope::Dir(d.clone())),
             Source::Project(p) => Some(McpScope::Project(p.clone())),
@@ -509,6 +532,15 @@ impl Extension for Mcp {
     async fn before_prompt(&self, ctx: &Context, _prompt: &mut PromptSetup) {
         // Tool definitions are enough after a resume or a project switch.
         self.sync_live(ctx).await;
+    }
+
+    async fn tool_result(&self, ctx: &Context, _call: &ToolCall, _result: &mut ToolOutput) {
+        // A feature turned on or off during the run (RequestFeature) brings
+        // or takes its servers from the next model request on.
+        let synced = ctx.state::<Synced>().0.lock().unwrap().clone();
+        if synced != ctx.active_features() {
+            self.sync_live(ctx).await;
+        }
     }
 
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
@@ -1222,5 +1254,58 @@ done
         assert!(mcp_tools(&b).is_empty(), "{:?}", mcp_tools(&b));
         let reply = command(&b, &REMOVE, "two".into()).await;
         assert_eq!(reply, "there is no MCP server two");
+    }
+
+    #[tokio::test]
+    async fn feature_servers_load_while_the_feature_is_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let work = tmp.path().canonicalize().unwrap();
+        let script = work.join("server.sh");
+        std::fs::write(&script, SERVER).unwrap();
+        let mcp = Arc::new(Mcp {
+            config: Ok(BTreeMap::new()),
+            http: Mutex::default(),
+            tools: Mutex::default(),
+        });
+        let mut agent = Agent::new(Arc::new(Echo), ModelSpec::new("test", "m"));
+        agent.extensions.push(mcp.clone());
+        let id = FeatureId::new("work");
+        agent.features = vec![crate::engine::feature::Feature {
+            id: id.clone(),
+            description: String::new(),
+            enabled: false,
+            read: vec![],
+            read_write: vec![],
+            tools: vec![],
+            instructions: None,
+            mcps: BTreeMap::from([("four".into(), json!({"command": "sh", "args": [script]}))]),
+            skills: vec![],
+        }];
+        let mut s = agent
+            .start_session(SessionId::new("s"), &work, vec![], Arc::new(NoFrontend))
+            .await
+            .unwrap();
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert!(mcp_tools(&s).is_empty());
+
+        // Turned on by a tool call: loaded right after it.
+        s.ctx.set_feature(&id, true).unwrap();
+        let call = ToolCall {
+            id: crate::provider::ToolCallId::new("c"),
+            name: ToolName::new("RequestFeature"),
+            input: json!({}),
+        };
+        mcp.tool_result(&s.ctx, &call, &mut ToolOutput::default())
+            .await;
+        let list = mcp.list(&s.ctx).await;
+        assert_eq!(list, "four (stdio, feature work): 1 tools");
+        let reply = mcp.remove(&s.ctx, "four").await.unwrap_err().to_string();
+        assert!(reply.contains("/disable work"), "{reply}");
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert_eq!(mcp_tools(&s), ["mcp__four__pwd"]);
+
+        s.ctx.set_feature(&id, false).unwrap();
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert!(mcp_tools(&s).is_empty());
     }
 }

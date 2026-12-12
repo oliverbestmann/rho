@@ -41,12 +41,19 @@ pub struct Feature {
     pub tools: Vec<ToolName>,
     /// Told to the model when the feature is turned on.
     pub instructions: Option<String>,
+    /// MCP servers loaded while the feature is on, as in `mcps`.
+    pub mcps: BTreeMap<String, Value>,
+    /// Skill directories; their skills are told when the feature is turned
+    /// on and usable while it is on.
+    pub skills: Vec<PathBuf>,
 }
 
 /// The config key: features by id. Paths are absolute or start with `~/`.
 ///
 /// ```json
-/// { "features": { "ssh": { "description": "SSH keys", "paths": { "~/.ssh": "read" } } } }
+/// { "features": {
+///     "ssh": { "description": "SSH keys", "paths": { "~/.ssh": "read" } },
+///     "work": { "mcps": { "jira": { "url": "https://..." } }, "skills": ["~/team/skills"] } } }
 /// ```
 pub const KEY: &str = "features";
 
@@ -63,6 +70,10 @@ struct RawFeature {
     tools: Vec<ToolName>,
     #[serde(default)]
     instructions: Option<String>,
+    #[serde(default)]
+    mcps: BTreeMap<String, Value>,
+    #[serde(default)]
+    skills: Vec<PathBuf>,
 }
 
 /// The features in the merged `config`; none without the key.
@@ -70,12 +81,13 @@ pub fn load(config: &Value) -> Result<Vec<Feature>> {
     let raw: BTreeMap<FeatureId, RawFeature> = crate::config::section(config, KEY)?;
     let at = |id: &FeatureId| format!("{}: {KEY}: {id}", crate::config::DIR);
     raw.into_iter()
-        .map(|(id, f)| {
+        .map(|(id, mut f)| {
             if id.as_str().is_empty() || id.as_str().contains(char::is_whitespace) {
                 bail!("{}: invalid feature id", at(&id));
             }
             let (read, read_write) =
                 crate::engine::sandbox::split(f.paths).with_context(|| at(&id))?;
+            crate::engine::sandbox::expand(f.skills.iter_mut()).with_context(|| at(&id))?;
             Ok(Feature {
                 id,
                 description: f.description,
@@ -84,6 +96,8 @@ pub fn load(config: &Value) -> Result<Vec<Feature>> {
                 read_write,
                 tools: f.tools,
                 instructions: f.instructions,
+                mcps: f.mcps,
+                skills: f.skills,
             })
         })
         .collect()
@@ -324,12 +338,15 @@ mod tests {
         use serde_json::json;
         assert!(load(&json!({})).unwrap().is_empty());
         let features = load(&json!({KEY: {
-            "ssh": {"paths": {"~/.ssh": "read", "/w": "readwrite"}, "tools": ["X"]}
+            "ssh": {"paths": {"~/.ssh": "read", "/w": "readwrite"}, "tools": ["X"],
+                "mcps": {"m": {"url": "u"}}, "skills": ["~/s"]}
         }}))
         .unwrap();
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         assert_eq!(features[0].id, FeatureId::new("ssh"));
         assert_eq!(features[0].read, [home.join(".ssh")]);
+        assert_eq!(features[0].mcps["m"]["url"], "u");
+        assert_eq!(features[0].skills, [home.join("s")]);
         assert_eq!(features[0].read_write, [PathBuf::from("/w")]);
         assert!(!features[0].enabled);
 
@@ -338,6 +355,7 @@ mod tests {
             json!({"a": {"paths": {"rel": "read"}}}),
             json!({"a": {"read": ["/x"]}}),
             json!({"a": {"nope": 1}}),
+            json!({"a": {"skills": ["rel"]}}),
         ] {
             assert!(load(&json!({KEY: bad})).is_err(), "{bad}");
         }
@@ -352,6 +370,8 @@ mod tests {
             read_write: vec![],
             tools: tools.iter().map(|t| ToolName::new(*t)).collect(),
             instructions: None,
+            mcps: BTreeMap::new(),
+            skills: vec![],
         }
     }
 
@@ -442,6 +462,8 @@ mod tests {
             read_write: vec![],
             tools: tools.iter().map(|t| ToolName::new(*t)).collect(),
             instructions: None,
+            mcps: BTreeMap::new(),
+            skills: vec![],
         };
         let features = [f("a", &["T"]), f("b", &["T", "U"]), f("m", &["mcp__x__*"])];
         let (t, u, free) = (ToolName::new("T"), ToolName::new("U"), ToolName::new("V"));
