@@ -16,7 +16,7 @@ A small ACP-native coding agent in Rust. Prototype.
   access.
 - Sessions in SQLite: list, load, resume, close. Compaction keeps the old
   messages.
-- Profiles and a plan mode with a read-only sandbox.
+- Profiles: `write`, and `read-only` with a sandbox that only reads.
 - Features: bundles of sandbox access and tools, turned on with `/enable`.
 - An HTTP API (`/rho/v1`) for other applications: start a session from a
   preset with a prompt and get the answer or validated JSON back.
