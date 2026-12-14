@@ -23,6 +23,7 @@ pub(crate) mod project_context;
 pub(crate) mod review;
 pub(crate) mod ripgrep_find;
 pub(crate) mod secrets;
+pub(crate) mod session_message;
 pub(crate) mod session_title;
 pub(crate) mod skills;
 pub(crate) mod web_search;
@@ -54,6 +55,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(memory::Memory::default()),
             Arc::new(history::History::default()),
             Arc::new(session_title::SessionTitle),
+            Arc::new(session_message::SessionMessage),
             Arc::new(background_task::BackgroundTasks),
             Arc::new(context_notice::ContextNotice),
             Arc::new(discard::Discards),

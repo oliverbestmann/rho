@@ -34,6 +34,7 @@ mod images;
 mod join;
 mod load;
 mod mcp;
+mod message;
 mod queue;
 mod shell;
 mod stats;
@@ -44,6 +45,7 @@ use frontend::{AcpFrontend, To, Viewer};
 use hub::Entry;
 pub use hub::Hub;
 use load::{Replay, attach};
+pub(crate) use message::{Message, deliver};
 use update::{meta, to_stop, turn_usage};
 
 type SharedSession = Arc<tokio::sync::Mutex<Session>>;
@@ -602,6 +604,7 @@ fn register(
     commands: Vec<AvailableCommand>,
 ) -> SharedSession {
     let ctx = session.ctx.clone();
+    message::Messenger::set(&ctx, agent, hub);
     let tools = session.tools().map(|(n, t)| (n.clone(), t.clone()));
     let _ = frontend.tools.set(tools.collect());
     let session = Arc::new(tokio::sync::Mutex::new(session));

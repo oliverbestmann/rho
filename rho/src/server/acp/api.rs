@@ -40,8 +40,9 @@ impl Hub {
         Ok(ctx)
     }
 
-    /// Opens the stored session `info` for a run of the API, unless it is
-    /// open already, and returns its context.
+    /// Opens the stored session `info` for a run of the API or a message
+    /// (`message::deliver`), unless it is open already, and returns its
+    /// context.
     pub(crate) async fn open_api_session(
         self: &Arc<Self>,
         agent: &Arc<Agent>,

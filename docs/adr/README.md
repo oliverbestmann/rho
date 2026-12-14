@@ -95,3 +95,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0085](0085-remove-plan-mode.md) | Remove plan mode, keep `PresentPlan` | Accepted, amended (read-only profile) |
 | [0086](0086-request-metrics-to-influxdb.md) | Request metrics to InfluxDB 2 | Accepted |
 | [0087](0087-mcp-servers-and-skills-from-features.md) | MCP servers and skills from features | Accepted |
+| [0088](0088-messages-between-sessions.md) | Messages between sessions | Accepted |

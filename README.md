@@ -64,7 +64,7 @@ Cargo workspace (ADR 0084):
 - `crates/provider/` - the `rho-provider` crate: model providers, auth and `id_type!`. It knows nothing about sessions.
 - `rho/` - the `rho` crate: the application, library and `rho` binary (`src/main.rs` calls `rho::run`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
   `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
-  `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
+  `SessionMessage`, `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
   `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order. A feature keeps its own SQL and migration in its module (`features/project/store.rs`, `features/mcp/store.rs`).
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
 
@@ -520,7 +520,17 @@ the user's own.
 `SessionTitle` adds `SetSessionTitle`: the system prompt tells the model to
 set a title right away and update it when the conversation drifts. After the
 first turn, every input reminds the model while there is no title. A
-compaction summary ends with the current title. `BackgroundTasks` adds `BackgroundTask`, `BackgroundTaskList` and
+compaction summary ends with the current title.
+
+`SessionMessage` adds `SendMessage` (ADR 0088), daemon only: a session sends
+a message to another one, which the hub opens without a client if it is not
+loaded. The target's user sees the message as a note, its model gets it as a
+system note, with a turn now (`start_turn`, the default) or with its next
+prompt. Only with `expect_reply` does the target learn the sender's session
+id. Sessions in the History scope and sessions the user mentioned as
+`@<id>` need no approval; for others the user is asked.
+
+`BackgroundTasks` adds `BackgroundTask`, `BackgroundTaskList` and
 `BackgroundTaskCancel`: commands run sandboxed in their own process group, the
 result (exit status + last 10 lines) is sent with `trigger_turn`, and running
 tasks are killed when the session ends.

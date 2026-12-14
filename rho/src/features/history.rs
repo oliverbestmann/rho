@@ -122,20 +122,20 @@ fn project_root(cwd: &Path) -> PathBuf {
 
 /// The sessions a session searches: those under `root`, and those of its
 /// `project`.
-struct Scope {
+pub(crate) struct Scope {
     root: PathBuf,
     project: Option<String>,
 }
 
 impl Scope {
-    fn of(ctx: &Context) -> Scope {
+    pub(crate) fn of(ctx: &Context) -> Scope {
         Scope {
             root: project_root(ctx.cwd()),
             project: ctx.project(),
         }
     }
 
-    fn contains(&self, s: &SessionInfo) -> bool {
+    pub(crate) fn contains(&self, s: &SessionInfo) -> bool {
         s.cwd.starts_with(&self.root) || self.project.is_some() && s.project == self.project
     }
 }
