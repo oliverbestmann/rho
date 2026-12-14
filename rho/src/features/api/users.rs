@@ -1,4 +1,4 @@
-//! `rho user`: API users and their tokens (`docs/api.md`).
+//! `rho user`: API users and their tokens (ADR 0089).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

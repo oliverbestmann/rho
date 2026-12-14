@@ -1,4 +1,4 @@
-//! Starting a session of the API from a preset (`docs/api.md`): the checks
+//! Starting a session of the API from a preset (ADR 0089): the checks
 //! against the user, the working directory and the setup.
 
 use std::collections::BTreeMap;

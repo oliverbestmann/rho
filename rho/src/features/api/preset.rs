@@ -1,4 +1,4 @@
-//! Presets (`docs/api.md`): what a session of the API may do, from
+//! Presets (ADR 0089): what a session of the API may do, from
 //! `presets` in the config. A session started from a preset gets it in its
 //! `Context::state` before the `session_start` hooks run, so the skills
 //! and MCP features can read it; `Lock` then locks the session to it.
@@ -44,7 +44,7 @@ pub(crate) struct Preset {
     pub features: Vec<FeatureId>,
     /// Appended to the system prompt.
     pub system: Option<String>,
-    /// The default output (`docs/api.md`, "Results").
+    /// The default output (ADR 0089).
     pub output: Option<Value>,
     /// Like the `read-only` profile: no `Write` or `Edit`, and the sandbox
     /// only reads.

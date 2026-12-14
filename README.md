@@ -18,6 +18,8 @@ A small ACP-native coding agent in Rust. Prototype.
   messages.
 - Profiles and a plan mode with a read-only sandbox.
 - Features: bundles of sandbox access and tools, turned on with `/enable`.
+- An HTTP API (`/rho/v1`) for other applications: start a session from a
+  preset with a prompt and get the answer or validated JSON back.
 - Extensions with pi-style hooks, compiled into the binary. The `rho`
   binary brings a git commit/push gate, Go checks and docs, `Grep`, URL
   fetching, local memories, search over a project's past sessions, MCP
@@ -790,6 +792,91 @@ The same listeners serve Ollama's `/api/tags`, `/api/show`, `/api/chat`
 (NDJSON stream by default, tools, `think`, images) and basic
 `/api/generate`, with the same models and token. Point an Ollama client at
 `http://ADDR` with the token as bearer.
+
+### API for other applications
+
+The daemon also serves `/rho/v1` on both listeners, so another
+application can start a rho session from a preset, send a prompt and get
+the answer or validated JSON back (ADR 0089). Sessions of the API are
+normal sessions: the web client shows them with the tags `api` and
+`user:<name>` and can watch them live.
+
+A preset in a `config.d` file says what such a session may do. A request
+picks one by name and cannot add tools, MCP servers or features:
+
+```json
+{
+  "presets": {
+    "summarize-ticket": {
+      "description": "Summarize a support ticket",
+      "model": "anthropic/claude-sonnet-5-5",
+      "tools": ["Read", "Grep", "mcp__jira__*"],
+      "skills": ["deslop"],
+      "mcps": { "jira": { "url": "https://mcp.example.com/jira" } },
+      "system": "You summarize tickets for the support team.",
+      "output": { "type": "json", "schema": { "type": "object", "required": ["summary"] } }
+    }
+  }
+}
+```
+
+Other preset fields are `thinking`, `features` (on at the start) and
+`read_only`. Then create a user with a directory and the presets it may
+use. `add` and `token` print the token once:
+
+```sh
+rho user add crm --dir ~/work/tickets --preset summarize-ticket \
+  [--feature f] [--allow-model 'anthropic/*'] [--max-runs 2] \
+  [--run-timeout 1800] [--max-cost 1.5] [--temp-days 7]
+rho user set crm --max-runs 4     # changes only the given settings
+rho user token crm                # new token, the old one stops working
+rho user list
+rho user remove crm
+```
+
+Start a session and wait up to 120 seconds for the result:
+
+```sh
+curl http://ADDR/rho/v1/sessions -H "Authorization: Bearer $RHO_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"preset": "summarize-ticket", "prompt": "Ticket text ...", "wait": 120}'
+```
+
+```json
+{
+  "id": "run_5f0c...", "session_id": "01a2...", "status": "done",
+  "result": { "summary": "..." }, "text": "the model's last answer",
+  "attempts": 1, "error": null,
+  "usage": { "input_tokens": 1200, "output_tokens": 80, "cache_read_tokens": 0, "cache_write_tokens": 0 },
+  "cost": 0.012, "created_at": "...", "finished_at": "..."
+}
+```
+
+Only `preset` and `prompt` are required. A request can also set `output`
+(`{"type": "text"}` or `{"type": "json", "schema": {...}}` with an object
+schema; the default is the preset's, else text), `workdir` (a
+subdirectory of the user's directory, or `"temp"` for a new one),
+`features`, `model`, `title` and `tags`. Without `wait` the answer is
+`202` at once; with it, `202` means the run still runs. The other
+endpoints:
+
+- `POST /rho/v1/sessions/{id}/runs` with `{prompt, output?, features?, wait?}` continues a session (`409` while it has a running run).
+- `GET /rho/v1/runs/{id}?wait=30` reads a run, waiting for it to end.
+- `GET /rho/v1/sessions/{id}` returns the session and its runs.
+- `POST /rho/v1/runs/{id}/cancel` stops a run.
+- `GET /rho/v1/user` returns the token's user.
+
+For JSON output the model calls a `SubmitResult` tool with the caller's
+schema. rho validates each call and gives the model two corrections;
+after that the run is `failed` with the validation errors in `error`. A
+run also fails when it passes the user's `run_timeout` or `max_cost`. A
+user with `max_runs` running runs gets `429`. Errors are `{"error":
+{"code", "message"}}`.
+
+Nobody watches these sessions: permission requests are denied and
+questions declined while a run is active. Prompts can carry text that
+tries to instruct the model, so keep the preset's tools to what the task
+needs, and leave Bash out for untrusted text.
 
 ### Remote rho as provider
 

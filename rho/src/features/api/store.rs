@@ -1,4 +1,4 @@
-//! The tables of the API (`docs/api.md`). API users: one row per user with
+//! The tables of the API (ADR 0089). API users: one row per user with
 //! their settings and the hash of their token. `rho user` writes them, the
 //! daemon reads them on each request. Sessions of the API, and their runs.
 

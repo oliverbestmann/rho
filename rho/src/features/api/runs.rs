@@ -1,4 +1,4 @@
-//! The sessions and runs of the API (`docs/api.md`, "HTTP API"): a run is
+//! The sessions and runs of the API (ADR 0089): a run is
 //! a turn of a session in the hub, started by a request and finished in
 //! the background; requests can wait for it.
 

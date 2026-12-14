@@ -1,4 +1,4 @@
-//! The HTTP API for other applications under `/rho/v1` (`docs/api.md`).
+//! The HTTP API for other applications under `/rho/v1` (ADR 0089).
 //! Every request needs the token of an API user (`rho user`); the ACP token
 //! does not open it, and API tokens open nothing else.
 

@@ -1,4 +1,4 @@
-//! JSON output of a run (`docs/api.md`, "Results"): for the run the
+//! JSON output of a run (ADR 0089): for the run the
 //! session gets a `SubmitResult` tool with the caller's schema, and rho
 //! asks for it until the model submits a valid result or the corrections
 //! are used up.

@@ -73,3 +73,17 @@ Rules:
 
 Code: `Cargo.toml`, `crates/provider/`, `rho/src/lib.rs`,
 `rho/src/features/mod.rs`, `docs/restructure.md`.
+
+## Amendment 1 (2026-12-14): plan documents removed
+
+The plan in `docs/restructure.md` and the API design in `docs/api.md` were
+removed once the work was done. ADR 0089 holds the API decisions. Notes
+from the work that still apply:
+
+- `rho-provider` depends on `rusqlite`, because the id types and
+  `ModelSpec` implement the SQLite conversions, and only the crate that
+  defines a type may implement a foreign trait for it.
+- `AuthStore::default_path` takes rho's config dir as an argument, so the
+  provider crate never looks up rho's config location.
+- rho re-exports `anthropic`, `auth`, `copilot`, `id`, `id_type` and
+  `openai_chat` at the crate root, so `crate::anthropic` paths still work.

@@ -285,7 +285,7 @@ pub(super) struct AcpFrontend {
     /// A run is registered (see `Hub::start_run`).
     busy: AtomicBool,
     /// A run of the API is active: nobody answers, and clients may not
-    /// prompt (`docs/api.md`).
+    /// prompt (ADR 0089).
     api_run: AtomicBool,
     /// The queue as last sent, see `Hub::enqueue`.
     queue: Mutex<Vec<Queued>>,
