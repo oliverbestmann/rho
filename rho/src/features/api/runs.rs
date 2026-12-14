@@ -20,8 +20,9 @@ use tokio::sync::watch;
 
 use super::preset::Preset;
 use super::start::{self, Choice};
-use super::store::{ApiRun, ApiSession, ApiUser, Finish, Status};
+use super::store::{ApiRun, ApiSession, ApiUser, Finish, Started, Status};
 use super::{Api, Failure, json, submit};
+use crate::engine::extension::Context;
 use crate::engine::feature::FeatureId;
 use crate::provider::ModelSpec;
 use crate::server::acp::rfc3339;
@@ -71,6 +72,56 @@ struct Turn {
     /// The schema of `SubmitResult`, `None` for text output.
     schema: Option<Value>,
     features: Vec<FeatureId>,
+    /// The user's `run_timeout` and `max_cost`.
+    timeout: Duration,
+    max_cost: Option<f64>,
+}
+
+/// The `max_cost` of the session's running run, in its `Context::state`.
+#[derive(Default)]
+pub(super) struct Budget(Mutex<Option<Limit>>);
+
+struct Limit {
+    /// The session's cost when the run started.
+    start: f64,
+    max: f64,
+    /// Set once the run cost more.
+    passed: Option<String>,
+}
+
+impl Budget {
+    fn begin(ctx: &Context, max: Option<f64>) {
+        let start = ctx.session_info().cost;
+        *ctx.state::<Budget>().0.lock().unwrap() = max.map(|max| Limit {
+            start,
+            max,
+            passed: None,
+        });
+    }
+
+    /// Stops the run once it cost more than its limit; `preset::Lock` calls
+    /// it after each model request.
+    pub(super) fn check(ctx: &Context) {
+        let state = ctx.state::<Budget>();
+        let mut limit = state.0.lock().unwrap();
+        let Some(limit) = limit.as_mut().filter(|l| l.passed.is_none()) else {
+            return;
+        };
+        let cost = ctx.session_info().cost - limit.start;
+        if cost > limit.max {
+            let passed = format!(
+                "the run cost {cost:.4} USD, more than max_cost {} USD",
+                limit.max
+            );
+            ctx.stop(passed.clone());
+            limit.passed = Some(passed);
+        }
+    }
+
+    /// Ends the limit; why the run passed it, if it did.
+    fn end(ctx: &Context) -> Option<String> {
+        ctx.state::<Budget>().0.lock().unwrap().take()?.passed
+    }
 }
 
 /// `POST /rho/v1/sessions/{id}/runs`.
@@ -94,6 +145,10 @@ pub(super) async fn start(
     let wait = wait(req.wait)?;
     check_prompt(&req.prompt)?;
     check_tags(&req.tags)?;
+    // Before the session exists; `launch` checks again, atomically.
+    if api.store.active_api_runs(&user.name).await? >= user.max_runs {
+        return Err(Failure::too_many_runs(user.max_runs));
+    }
     let presets = api.presets()?;
     let output = output(req.output, presets.get(&req.preset))?;
     let choice = Choice {
@@ -249,16 +304,19 @@ impl Api {
         let schema = submit::schema(&output).map_err(Failure::bad_request)?;
         let random = getrandom::u64().map_err(|e| anyhow::anyhow!("getrandom: {e}"))?;
         let run = format!("run_{random:016x}");
-        if !self
-            .store
-            .start_api_run(&run, id, &user.name, &output)
-            .await?
-        {
-            return Err(Failure(
-                StatusCode::CONFLICT,
-                "conflict",
-                "the session has an active run".into(),
-            ));
+        let started = (self.store)
+            .start_api_run(&run, id, &user.name, user.max_runs, &output)
+            .await?;
+        match started {
+            Started::Yes => {}
+            Started::SessionBusy => {
+                return Err(Failure(
+                    StatusCode::CONFLICT,
+                    "conflict",
+                    "the session has an active run".into(),
+                ));
+            }
+            Started::UserFull => return Err(Failure::too_many_runs(user.max_runs)),
         }
         let (done, finished) = watch::channel(false);
         let (cancel, registration) = AbortHandle::new_pair();
@@ -269,6 +327,8 @@ impl Api {
             prompt,
             schema,
             features,
+            timeout: Duration::from_secs(user.run_timeout.into()),
+            max_cost: user.max_cost,
         };
         tokio::spawn(api.execute(run_id, id, turn, registration, done));
         Ok(run)
@@ -284,7 +344,8 @@ impl Api {
         done: watch::Sender<bool>,
     ) {
         let api = self.clone();
-        let turn = tokio::spawn(async move { api.turn(&id, turn, cancel).await });
+        let timeout = turn.timeout;
+        let mut turn = tokio::spawn(async move { api.turn(&id, turn, cancel).await });
         let failed = |error| {
             let end = Finish {
                 error: Some(error),
@@ -292,7 +353,17 @@ impl Api {
             };
             (Status::Failed, end)
         };
-        let (status, end) = match turn.await {
+        let ended = match tokio::time::timeout(timeout, &mut turn).await {
+            Ok(ended) => ended,
+            Err(_) => {
+                let active = self.runs.active.lock().unwrap().get(&run).cloned();
+                active.inspect(|a| a.cancel.abort());
+                let _ = turn.await;
+                let limit = timeout.as_secs();
+                Ok(Ok(Some(failed(format!("run_timeout of {limit} s passed")))))
+            }
+        };
+        let (status, end) = match ended {
             Ok(Ok(Some(ended))) => ended,
             Ok(Ok(None)) => (Status::Cancelled, Finish::default()),
             Ok(Err(e)) => failed(format!("{e:#}")),
@@ -327,13 +398,23 @@ impl Api {
             return Ok(None);
         }
         submit::begin(&ctx, turn.schema)?;
+        Budget::begin(&ctx, turn.max_cost);
         let text = (self.hub)
             .api_turn(&self.agent, id.as_str(), turn.prompt, cancel)
             .await;
-        let job = submit::end(&ctx);
+        let (job, passed) = (submit::end(&ctx), Budget::end(&ctx));
         let Some(text) = text.transpose()? else {
             return Ok(None);
         };
+        if let Some(passed) = passed {
+            let end = Finish {
+                text: Some(text),
+                error: Some(passed),
+                attempts: job.map_or(0, |j| j.attempts),
+                ..Finish::default()
+            };
+            return Ok(Some((Status::Failed, end)));
+        }
         let mut end = Finish {
             text: Some(text),
             ..Finish::default()
@@ -454,13 +535,17 @@ mod tests {
     use crate::engine::extension::DynExtension;
     use crate::features::api::preset::{Lock, Restore};
     use crate::features::api::{router, users};
-    use crate::provider::{Content, Event, Provider, Request, StopReason, ToolCallId, ToolName};
+    use crate::provider::{
+        Content, Event, ModelId, ModelInfo, Price, Provider, Request, StopReason, ToolCallId,
+        ToolName, Usage,
+    };
     use crate::server::acp::Hub;
     use crate::store::Store;
 
-    /// Answers "ok", never if the last prompt says "slow", and panics if
-    /// it says "panic". In a session that says "json-bad" it submits an
+    /// Answers "ok", never if the last prompt says "slow" or the session
+    /// says "hang", and panics if the last prompt says "panic". In a session that says "json-bad" it submits an
     /// invalid result, with "json-fix" a valid one after an invalid one.
+    /// Each request of a session that says "costly" costs 1 USD.
     struct Gate;
 
     impl Provider for Gate {
@@ -472,10 +557,10 @@ mod tests {
             // After a cancel the next prompt joins the dangling one.
             let last = req.messages.last().and_then(|m| m.content.last());
             assert!(!format!("{last:?}").contains("panic"), "a bug in a turn");
-            if format!("{last:?}").contains("slow") {
+            let all = format!("{:?}", req.messages);
+            if format!("{last:?}").contains("slow") || all.contains("hang") {
                 return stream::pending().boxed();
             }
-            let all = format!("{:?}", req.messages);
             let submit = |input: Value| {
                 let id = ToolCallId::new(format!("c{}", req.messages.len()));
                 let name = submit::NAME;
@@ -494,7 +579,27 @@ mod tests {
                 Event::Block(_) => StopReason::ToolUse,
                 _ => StopReason::EndTurn,
             };
-            stream::iter([events, Event::Done(stop)].map(Ok)).boxed()
+            let usage = Usage {
+                output: u64::from(all.contains("costly")) * 1_000_000,
+                ..Usage::default()
+            };
+            stream::iter([events, Event::Usage(usage), Event::Done(stop)].map(Ok)).boxed()
+        }
+
+        fn model_info(&self, id: &ModelId) -> Option<ModelInfo> {
+            let price = Price {
+                input: 0.0,
+                output: 1.0,
+                cache_read: 0.0,
+                cache_write: 0.0,
+            };
+            Some(ModelInfo {
+                id: id.clone(),
+                name: "m".into(),
+                context_window: 1_000_000,
+                price: Some(price),
+                price_above: None,
+            })
         }
     }
 
@@ -516,7 +621,8 @@ mod tests {
         (res.status().as_u16(), res.json().await.unwrap())
     }
 
-    /// A daemon with preset `t` and users `crm` and `other`, and its URL.
+    /// A daemon with preset `t`, users `crm` and `other`, user `tight` with
+    /// one run of at most 1 s and 0.5 USD, and its URL.
     async fn setup() -> (tempfile::TempDir, Arc<Agent>, Store, Arc<Hub>, String) {
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().canonicalize().unwrap();
@@ -534,15 +640,58 @@ mod tests {
         agent.extensions = [vec![restore], crate::builtin(), vec![Arc::new(Lock)]].concat();
         let agent = Arc::new(agent);
         let store = Store::open(&db).unwrap();
-        for name in ["crm", "other"] {
+        for name in ["crm", "other", "tight"] {
             let mut user = ApiUser::new(name, dir.clone());
             user.presets = vec!["t".into()];
+            if name == "tight" {
+                (user.max_runs, user.run_timeout, user.max_cost) = (1, 1, Some(0.5));
+            }
             let token = format!("{}{name}", users::TOKEN_PREFIX);
             store.add_api_user(user, users::hash(&token)).await.unwrap();
         }
         let hub = Arc::new(Hub::default());
         let url = serve(&agent, &hub).await;
         (home, agent, store, hub, url)
+    }
+
+    #[tokio::test]
+    async fn limits() {
+        let (_home, _, _, _, url) = setup().await;
+        let sessions = format!("{url}/sessions");
+        let start = |prompt: &str| {
+            let body = json!({"preset": "t", "prompt": prompt});
+            call(Method::POST, &sessions, "tight", Some(body))
+        };
+        let (status, costly) = start("costly").await;
+        assert_eq!(status, 202, "{costly}");
+        let costly = format!("{url}/runs/{}?wait=10", costly["id"].as_str().unwrap());
+        let (_, costly) = call(Method::GET, &costly, "tight", None).await;
+        assert_eq!(costly["status"], "failed", "{costly}");
+        assert!(
+            costly["error"].as_str().unwrap().contains("max_cost"),
+            "{costly}"
+        );
+
+        let (_, slow) = start("hang").await;
+        let (status, full) = start("hi").await;
+        assert_eq!(status, 429, "{full}");
+        let slow = format!("{url}/runs/{}?wait=10", slow["id"].as_str().unwrap());
+        let (_, slow) = call(Method::GET, &slow, "tight", None).await;
+        assert_eq!(slow["status"], "failed", "{slow}");
+        assert!(
+            slow["error"].as_str().unwrap().contains("run_timeout"),
+            "{slow}"
+        );
+
+        let big = json!({"preset": "t", "prompt": "x".repeat(1 << 20)});
+        let res = reqwest::Client::new()
+            .post(&sessions)
+            .bearer_auth(format!("{}tight", users::TOKEN_PREFIX))
+            .json(&big)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status().as_u16(), 413);
     }
 
     #[tokio::test]
@@ -686,12 +835,8 @@ mod tests {
         // still locked to its preset.
         let text = json!({"type": "text"});
         let id = SessionId::new(sid.clone());
-        assert!(
-            store
-                .start_api_run("run_cut", &id, "crm", &text)
-                .await
-                .unwrap()
-        );
+        let started = store.start_api_run("run_cut", &id, "crm", 2, &text).await;
+        assert_eq!(started.unwrap(), Started::Yes);
         let hub = Arc::new(Hub::default());
         let url = serve(&agent, &hub).await;
         let (_, cut) = call(Method::GET, &format!("{url}/runs/run_cut"), "crm", None).await;
@@ -714,18 +859,16 @@ mod tests {
             hub: hub.clone(),
             runs: hub.state(),
         });
-        assert!(
-            store
-                .start_api_run("run_early", &id, "crm", &text)
-                .await
-                .unwrap()
-        );
+        let started = store.start_api_run("run_early", &id, "crm", 2, &text).await;
+        assert_eq!(started.unwrap(), Started::Yes);
         let (cancel, registration) = AbortHandle::new_pair();
         cancel.abort();
         let early = Turn {
             prompt: "early".into(),
             schema: None,
             features: vec![],
+            timeout: Duration::from_secs(60),
+            max_cost: None,
         };
         let done = watch::channel(false).0;
         (api.execute("run_early".into(), id, early, registration, done)).await;

@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::engine::extension::{Context, Extension, SessionSetup, Settle};
+use crate::engine::extension::{Context, Extension, SessionSetup, Settle, TurnEnd};
 use crate::engine::feature::FeatureId;
 use crate::engine::profile::{Profile, ProfileId};
 use crate::provider::{ModelSpec, Thinking, ToolName};
@@ -165,7 +165,8 @@ const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this ses
 
 /// Locks a session of the API to its preset: one profile, only the
 /// preset's features on, a note that it runs unattended, and the preset's
-/// system text. Reminds a run that wants JSON to call `SubmitResult`.
+/// system text. Stops a run that costs more than `max_cost`, and reminds
+/// a run that wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;
 
 impl Extension for Lock {
@@ -181,6 +182,10 @@ impl Extension for Lock {
         if let Some(system) = &preset.system {
             session.system += &format!("\n\n{}", system.trim());
         }
+    }
+
+    async fn turn_end(&self, ctx: &Context, _: &TurnEnd<'_>) {
+        super::runs::Budget::check(ctx);
     }
 
     async fn before_settle(&self, ctx: &Context, _: &Settle<'_>) -> Option<String> {

@@ -19,7 +19,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
 - [x] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
 - [x] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections (`features/api/submit.rs`)
-- [ ] 6. Limits: `max_runs`, `run_timeout`, `max_cost`
+- [x] 6. Limits: `max_runs`, `run_timeout`, `max_cost`, 1 MB bodies
 - [ ] 7. Derived tags `api` and `user:<name>`, `tagKind` chips
 - [ ] 8. ADR and README section
 
@@ -83,3 +83,7 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - A JSON schema must have `"type": "object"` at the top, because providers take only object schemas as tool input. `output` objects with unknown fields are `400`.
 - "After 2 corrections the run fails" means the model has two chances: the third invalid call, or the third turn end without a valid result, fails the run. A valid call stops the run at once (`Context::stop`), so viewers see a "Run stopped: result accepted" note.
 - `SubmitResult` is a per-run tool (`Context::add_tools`/`remove_tools`); the API profile always allows the name. The reminder comes from `preset::Lock::before_settle`. A run cancelled or failed with an error keeps `attempts` at 0.
+- API step 6: the run insert counts the user's running runs in the same statement, so two requests cannot pass `max_runs` together. `POST /sessions` also checks before it creates the session, so a full user gets `429` without a new session.
+- `run_timeout` counts from the start of the run's task, including opening the session. When it passes, rho aborts the run like a cancel and saves it `failed`.
+- `max_cost` compares the session's cost (`SessionInfo::cost`, updated as usage arrives) with its cost at the run's start, in `preset::Lock::turn_end`, so after each model request and its tool calls. A model whose price rho does not know costs 0 and never passes the limit.
+- A body over 1 MB gets axum's `413` with a plain text body, not the JSON error format.

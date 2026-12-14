@@ -3,7 +3,7 @@
 //! does not open it, and API tokens open nothing else.
 
 pub(crate) mod preset;
-mod runs;
+pub(crate) mod runs;
 pub(crate) mod start;
 pub(crate) mod store;
 mod submit;
@@ -12,7 +12,7 @@ pub(crate) mod users;
 use std::path::Path;
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -23,6 +23,9 @@ use crate::engine::agent::Agent;
 use crate::server::acp::Hub;
 use crate::store::Store;
 use store::ApiUser;
+
+/// The largest request body: 1 MB.
+const MAX_BODY: usize = 1 << 20;
 
 struct Api {
     store: Store,
@@ -61,6 +64,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         .route("/rho/v1/runs/{id}", get(runs::run))
         .route("/rho/v1/runs/{id}/cancel", post(runs::cancel))
         .route_layer(middleware::from_fn_with_state(api.clone(), authenticate))
+        .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(api);
     Some(routes)
 }
@@ -129,6 +133,11 @@ impl Failure {
 
     fn forbidden(message: impl Into<String>) -> Self {
         Self(StatusCode::FORBIDDEN, "forbidden", message.into())
+    }
+
+    fn too_many_runs(max_runs: u32) -> Self {
+        let message = format!("the user has {max_runs} active runs, the most allowed");
+        Self(StatusCode::TOO_MANY_REQUESTS, "too_many_runs", message)
     }
 
     /// Also for another user's ids, so they cannot be probed.

@@ -293,6 +293,14 @@ impl Status {
     }
 }
 
+/// How `Store::start_api_run` went.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Started {
+    Yes,
+    SessionBusy,
+    UserFull,
+}
+
 /// What a run left when it ended.
 #[derive(Debug, Default)]
 pub(crate) struct Finish {
@@ -393,32 +401,45 @@ impl Store {
         .await
     }
 
-    /// Adds run `id` of `user` in `session` as running; `false` if the
-    /// session has an active run already.
+    /// Adds run `id` of `user` in `session` as running, unless the session
+    /// has an active run or the user has `max_runs`.
     pub(crate) async fn start_api_run(
         &self,
         id: &str,
         session: &SessionId,
         user: &str,
+        max_runs: u32,
         output: &Value,
-    ) -> Result<bool> {
+    ) -> Result<Started> {
         let (id, session, user) = (id.to_string(), session.clone(), user.to_string());
         let output = serde_json::to_string(output)?;
         self.call(move |c| {
             let inserted = c.execute(
                 "INSERT INTO api_runs (id, session_id, user, status, output, created_at)
-                 VALUES (?1, ?2, ?3, 'running', ?4, ?5)",
-                params![id, session, user, output, now_ms()],
+                 SELECT ?1, ?2, ?3, 'running', ?4, ?5
+                 WHERE (SELECT count(*) FROM api_runs WHERE user = ?3 AND status = 'running') < ?6",
+                params![id, session, user, output, now_ms(), max_runs],
             );
             match inserted {
-                Ok(_) => Ok(true),
+                Ok(0) => Ok(Started::UserFull),
+                Ok(_) => Ok(Started::Yes),
                 Err(rusqlite::Error::SqliteFailure(e, _))
                     if e.code == ErrorCode::ConstraintViolation =>
                 {
-                    Ok(false)
+                    Ok(Started::SessionBusy)
                 }
                 Err(e) => Err(e.into()),
             }
+        })
+        .await
+    }
+
+    /// The number of running runs of `user`.
+    pub(crate) async fn active_api_runs(&self, user: &str) -> Result<u32> {
+        let user = user.to_string();
+        self.call(move |c| {
+            let sql = "SELECT count(*) FROM api_runs WHERE user = ?1 AND status = 'running'";
+            Ok(c.query_row(sql, [user], |r| r.get(0))?)
         })
         .await
     }
@@ -521,10 +542,25 @@ mod tests {
         assert_eq!(store.api_session(&id).await.unwrap(), Some(session));
 
         let text = serde_json::json!({"type": "text"});
-        assert!(store.start_api_run("r1", &id, "crm", &text).await.unwrap());
+        let started = store.start_api_run("r1", &id, "crm", 2, &text).await;
+        assert_eq!(started.unwrap(), Started::Yes);
         assert!(
-            !store.start_api_run("r2", &id, "crm", &text).await.unwrap(),
+            store
+                .start_api_run("r2", &id, "crm", 2, &text)
+                .await
+                .unwrap()
+                == Started::SessionBusy,
             "one active run per session"
+        );
+        assert_eq!(store.active_api_runs("crm").await.unwrap(), 1);
+        let other = SessionId::new("s2");
+        assert!(
+            store
+                .start_api_run("r3", &other, "crm", 1, &text)
+                .await
+                .unwrap()
+                == Started::UserFull,
+            "max_runs"
         );
         // A request of the run counts, one before it does not.
         store
@@ -561,7 +597,8 @@ mod tests {
                 .await
                 .unwrap()
         );
-        assert!(store.start_api_run("r2", &id, "crm", &text).await.unwrap());
+        let started = store.start_api_run("r2", &id, "crm", 2, &text).await;
+        assert_eq!(started.unwrap(), Started::Yes);
         assert_eq!(store.fail_running_api_runs().await.unwrap(), 1);
         let runs = store.api_runs(&id).await.unwrap();
         let summary: Vec<_> = runs.iter().map(|r| (r.id.as_str(), r.status)).collect();
