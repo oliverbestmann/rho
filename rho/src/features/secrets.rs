@@ -277,6 +277,17 @@ mod tests {
     }
 
     #[test]
+    fn redacts_api_tokens() {
+        let s = Secrets::new();
+        let token = crate::features::api::users::new_token().unwrap();
+        for line in [token.clone(), format!("Authorization: Bearer {token}")] {
+            let mut text = line.clone();
+            let rules = s.redact(&mut text);
+            assert!(!text.contains(&token[4..]), "{line} -> {text} {rules:?}");
+        }
+    }
+
+    #[test]
     fn rules_compile() {
         assert!(SCANNER.rule_count() > 200);
     }
