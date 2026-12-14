@@ -16,7 +16,7 @@ import {
   siTypescript,
   type SimpleIcon,
 } from 'simple-icons';
-import { blockText, imageRefs } from './session-state';
+import { blockText, imageRefs, rhoTool } from './session-state';
 
 const KIND_ICONS: Record<string, string> = {
   read: 'description',
@@ -133,6 +133,7 @@ export class ToolBodyPipe implements PipeTransform {
 export function hasBody(call: acp.ToolCall) {
   return (
     imageRefs(call).length > 0 ||
+    submitted(call) !== undefined ||
     (call.content ?? []).some(
       (c) => c.type === 'diff' || (c.type === 'content' && !!blockText(c.content)),
     )
@@ -158,7 +159,15 @@ export function toolBody(call: acp.ToolCall) {
   const path = call.locations?.[0]?.path;
   if (call.kind === 'edit' && typeof written === 'string' && written && path)
     parts.unshift(fence(written, ext(path)));
+  const result = submitted(call);
+  if (result !== undefined) parts.unshift(fence(result, 'json'));
   return parts.filter((t) => t).join('\n\n');
+}
+
+/** The input of an API run's `SubmitResult` call (its JSON result), indented by 2. */
+function submitted(call: acp.ToolCall) {
+  if (rhoTool(call) !== 'SubmitResult' || call.rawInput == null) return undefined;
+  return JSON.stringify(call.rawInput, null, 2);
 }
 
 /**

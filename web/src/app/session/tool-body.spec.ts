@@ -106,6 +106,20 @@ describe('toolBody', () => {
     expect(body).toBe('```c\nint x;\n```\n\nwrote 6 bytes to main.c');
   });
 
+  it('shows the submitted JSON result indented above the result', () => {
+    const call: acp.ToolCall = {
+      toolCallId: 't',
+      title: 'SubmitResult',
+      _meta: { rho: { tool: 'SubmitResult' } },
+      rawInput: { ok: true, tags: ['a'] },
+      content: [text('Result accepted')],
+    };
+    expect(hasBody({ ...call, content: [] })).toBe(true);
+    expect(toolBody(call)).toBe(
+      '```json\n{\n  "ok": true,\n  "tags": [\n    "a"\n  ]\n}\n```\n\nResult accepted',
+    );
+  });
+
   it('fences a read file with its extension', () => {
     const read = (path: string, status: acp.ToolCallStatus = 'completed') =>
       toolBody({
