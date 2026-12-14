@@ -293,6 +293,15 @@ impl Status {
     }
 }
 
+/// What a run left when it ended.
+#[derive(Debug, Default)]
+pub(crate) struct Finish {
+    pub text: Option<String>,
+    pub result: Option<Value>,
+    pub error: Option<String>,
+    pub attempts: u32,
+}
+
 /// A run of the API, with the usage of the session's requests while it ran.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ApiRun {
@@ -419,15 +428,24 @@ impl Store {
         &self,
         id: &str,
         status: Status,
-        text: Option<String>,
-        error: Option<String>,
+        end: Finish,
     ) -> Result<bool> {
         let id = id.to_string();
+        let result = end.result.map(|r| r.to_string());
         self.call(move |c| {
             let n = c.execute(
-                "UPDATE api_runs SET status = ?2, text = ?3, error = ?4, finished_at = ?5
+                "UPDATE api_runs SET status = ?2, text = ?3, error = ?4, finished_at = ?5,
+                    result = ?6, attempts = ?7
                  WHERE id = ?1 AND status = 'running'",
-                params![id, status.as_str(), text, error, now_ms()],
+                params![
+                    id,
+                    status.as_str(),
+                    end.text,
+                    end.error,
+                    now_ms(),
+                    result,
+                    end.attempts
+                ],
             )?;
             Ok(n > 0)
         })
@@ -529,15 +547,17 @@ mod tests {
         );
 
         let done = Some("ok".to_string());
-        assert!(
-            store
-                .finish_api_run("r1", Status::Done, done.clone(), None)
-                .await
-                .unwrap()
-        );
+        let end = Finish {
+            text: done.clone(),
+            result: Some(serde_json::json!({"a": 1})),
+            attempts: 2,
+            ..Finish::default()
+        };
+        assert!(store.finish_api_run("r1", Status::Done, end).await.unwrap());
+        let failed = Finish::default();
         assert!(
             !store
-                .finish_api_run("r1", Status::Failed, None, None)
+                .finish_api_run("r1", Status::Failed, failed)
                 .await
                 .unwrap()
         );
@@ -548,6 +568,10 @@ mod tests {
         assert_eq!(summary, [("r2", Status::Failed), ("r1", Status::Done)]);
         assert_eq!(runs[0].error.as_deref(), Some("interrupted by a restart"));
         assert_eq!((runs[1].text.clone(), runs[1].output.clone()), (done, text));
+        assert_eq!(
+            (runs[1].result.clone(), runs[1].attempts),
+            (Some(serde_json::json!({"a": 1})), 2)
+        );
     }
 
     #[tokio::test]

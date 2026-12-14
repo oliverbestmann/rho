@@ -18,7 +18,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 2. Presets and session setup from a preset (`features/api/{preset,start}.rs`)
 - [x] 3. Unattended frontend, ACP prompts refused during API runs, web composer disabled
 - [x] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
-- [ ] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections
+- [x] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections (`features/api/submit.rs`)
 - [ ] 6. Limits: `max_runs`, `run_timeout`, `max_cost`
 - [ ] 7. Derived tags `api` and `user:<name>`, `tagKind` chips
 - [ ] 8. ADR and README section
@@ -74,9 +74,12 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - A resumed session of the API gets its preset from `api_sessions` in `preset::Restore`, the first extension, so a session a web client opens after a restart stays locked too. A preset that is gone from the config leaves the session with no tools.
 - Request features of a follow-up are checked like at the start and turned on in the session before the run; they stay on.
 - `wait` above 600 is `400`. Without `wait` the answer is `202`; `GET /runs/{id}` without `wait` answers `200` for an ended run.
-- Until step 5 only `{"type": "text"}` output is accepted; a JSON output (also a preset's default) is `400`.
 - A run's text is the last assistant text since its prompt. A cancelled API prompt stays in the history, and the next prompt joins it, as for ACP prompts.
 - Cancel aborts only the API run (an abort handle per run), not a person's turn in the same session, and marks the run `cancelled`. A run cancelled while its session still opens never starts its turn. A client's `session/cancel` also stops an API run.
 - The migrations ran on a copy of the live `sessions.db` (1.7 GB, user_version 16 to 20) in 5 ms: 14 projects and 1 tag moved, integrity and foreign key checks pass.
 - The `api_sessions` row is written before the session starts (so it has no foreign key to `sessions`). If writing it fails, no session exists; if the start fails, an unused row stays. Written after the start, a failure would leave a session that a client could later open without its preset.
 - A run's turn runs in its own task. If it panics, the run ends `failed` with "rho failed: ..." and the session takes new runs; a guard in `api_turn` clears the API run mark, so clients can prompt again.
+- API step 5: `jsonschema` 0.66.1 (as of 2026-12-14) without default features, so it never fetches remote `$ref`s; such a schema is `400`.
+- A JSON schema must have `"type": "object"` at the top, because providers take only object schemas as tool input. `output` objects with unknown fields are `400`.
+- "After 2 corrections the run fails" means the model has two chances: the third invalid call, or the third turn end without a valid result, fails the run. A valid call stops the run at once (`Context::stop`), so viewers see a "Run stopped: result accepted" note.
+- `SubmitResult` is a per-run tool (`Context::add_tools`/`remove_tools`); the API profile always allows the name. The reminder comes from `preset::Lock::before_settle`. A run cancelled or failed with an error keeps `attempts` at 0.

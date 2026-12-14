@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::engine::extension::{Context, Extension, SessionSetup};
+use crate::engine::extension::{Context, Extension, SessionSetup, Settle};
 use crate::engine::feature::FeatureId;
 use crate::engine::profile::{Profile, ProfileId};
 use crate::provider::{ModelSpec, Thinking, ToolName};
@@ -84,10 +84,11 @@ const NEVER: [ToolName; 4] = [
 
 const PROFILE: ProfileId = ProfileId::from_static("api");
 
-/// The session's only profile: the preset's tools, plus `ReadSkill` if
-/// it lists skills.
+/// The session's only profile: the preset's tools, `SubmitResult` while a
+/// run wants JSON, plus `ReadSkill` if it lists skills.
 fn profile(preset: &Preset) -> Profile {
     let mut tools = preset.tools.clone();
+    tools.push(super::submit::NAME);
     if !preset.skills.is_empty() {
         tools.push(crate::features::skills::READ_SKILL);
     }
@@ -164,7 +165,7 @@ const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this ses
 
 /// Locks a session of the API to its preset: one profile, only the
 /// preset's features on, a note that it runs unattended, and the preset's
-/// system text.
+/// system text. Reminds a run that wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;
 
 impl Extension for Lock {
@@ -180,6 +181,10 @@ impl Extension for Lock {
         if let Some(system) = &preset.system {
             session.system += &format!("\n\n{}", system.trim());
         }
+    }
+
+    async fn before_settle(&self, ctx: &Context, _: &Settle<'_>) -> Option<String> {
+        super::submit::remind(ctx)
     }
 }
 
@@ -202,6 +207,7 @@ mod tests {
             ("Read", true),
             ("mcp__jira__get", true),
             ("ReadSkill", true),
+            ("SubmitResult", true),
             ("Bash", false),
             ("AskUserQuestion", false),
         ] {

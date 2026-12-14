@@ -20,8 +20,8 @@ use tokio::sync::watch;
 
 use super::preset::Preset;
 use super::start::{self, Choice};
-use super::store::{ApiRun, ApiSession, ApiUser, Status};
-use super::{Api, Failure, json};
+use super::store::{ApiRun, ApiSession, ApiUser, Finish, Status};
+use super::{Api, Failure, json, submit};
 use crate::engine::feature::FeatureId;
 use crate::provider::ModelSpec;
 use crate::server::acp::rfc3339;
@@ -63,6 +63,14 @@ struct Start {
     #[serde(default)]
     tags: Vec<String>,
     wait: Option<u64>,
+}
+
+/// What a run asks of its turn.
+struct Turn {
+    prompt: String,
+    /// The schema of `SubmitResult`, `None` for text output.
+    schema: Option<Value>,
+    features: Vec<FeatureId>,
 }
 
 /// `POST /rho/v1/sessions/{id}/runs`.
@@ -199,7 +207,7 @@ pub(super) async fn cancel(
         }
         // The run's own end then finds it ended.
         api.store
-            .finish_api_run(&id, Status::Cancelled, None, None)
+            .finish_api_run(&id, Status::Cancelled, Finish::default())
             .await?;
     }
     api.answer(&user, &id, None).await
@@ -238,6 +246,7 @@ impl Api {
         output: Value,
         features: Vec<FeatureId>,
     ) -> Result<String, Failure> {
+        let schema = submit::schema(&output).map_err(Failure::bad_request)?;
         let random = getrandom::u64().map_err(|e| anyhow::anyhow!("getrandom: {e}"))?;
         let run = format!("run_{random:016x}");
         if !self
@@ -256,7 +265,12 @@ impl Api {
         let active = Active { finished, cancel };
         self.runs.active.lock().unwrap().insert(run.clone(), active);
         let (api, run_id, id) = (self.clone(), run.clone(), id.clone());
-        tokio::spawn(api.execute(run_id, id, prompt, features, registration, done));
+        let turn = Turn {
+            prompt,
+            schema,
+            features,
+        };
+        tokio::spawn(api.execute(run_id, id, turn, registration, done));
         Ok(run)
     }
 
@@ -265,20 +279,26 @@ impl Api {
         self: Arc<Self>,
         run: String,
         id: SessionId,
-        prompt: String,
-        features: Vec<FeatureId>,
+        turn: Turn,
         cancel: AbortRegistration,
         done: watch::Sender<bool>,
     ) {
         let api = self.clone();
-        let turn = tokio::spawn(async move { api.turn(&id, prompt, &features, cancel).await });
-        let (status, text, error) = match turn.await {
-            Ok(Ok(None)) => (Status::Cancelled, None, None),
-            Ok(Ok(Some(Ok(text)))) => (Status::Done, Some(text), None),
-            Ok(Ok(Some(Err(e))) | Err(e)) => (Status::Failed, None, Some(format!("{e:#}"))),
-            Err(panic) => (Status::Failed, None, Some(format!("rho failed: {panic}"))),
+        let turn = tokio::spawn(async move { api.turn(&id, turn, cancel).await });
+        let failed = |error| {
+            let end = Finish {
+                error: Some(error),
+                ..Finish::default()
+            };
+            (Status::Failed, end)
         };
-        let saved = self.store.finish_api_run(&run, status, text, error).await;
+        let (status, end) = match turn.await {
+            Ok(Ok(Some(ended))) => ended,
+            Ok(Ok(None)) => (Status::Cancelled, Finish::default()),
+            Ok(Err(e)) => failed(format!("{e:#}")),
+            Err(panic) => failed(format!("rho failed: {panic}")),
+        };
+        let saved = self.store.finish_api_run(&run, status, end).await;
         if let Err(e) = saved {
             eprintln!("rho: API run {run} not saved: {e:#}");
         }
@@ -286,29 +306,50 @@ impl Api {
         let _ = done.send(true);
     }
 
-    /// Opens the session if it is not, turns on `features` and runs the
-    /// turn, unless `cancel` stopped the run first.
+    /// Opens the session if it is not, turns on the run's features and runs
+    /// the turn, unless `cancel` stopped the run first. `None` if cancelled.
     async fn turn(
         &self,
         id: &SessionId,
-        prompt: String,
-        features: &[FeatureId],
+        turn: Turn,
         cancel: AbortRegistration,
-    ) -> anyhow::Result<Option<anyhow::Result<String>>> {
+    ) -> anyhow::Result<Option<(Status, Finish)>> {
         let cancelled = cancel.handle();
         if cancelled.is_aborted() {
             return Ok(None);
         }
         let info = (self.store.session(id).await?).context("the session is gone")?;
         let ctx = self.hub.open_api_session(&self.agent, &info).await?;
-        for f in features {
+        for f in &turn.features {
             ctx.set_feature(f, true)?;
         }
         if cancelled.is_aborted() {
             return Ok(None);
         }
-        let turn = self.hub.api_turn(&self.agent, id.as_str(), prompt, cancel);
-        Ok(turn.await)
+        submit::begin(&ctx, turn.schema)?;
+        let text = (self.hub)
+            .api_turn(&self.agent, id.as_str(), turn.prompt, cancel)
+            .await;
+        let job = submit::end(&ctx);
+        let Some(text) = text.transpose()? else {
+            return Ok(None);
+        };
+        let mut end = Finish {
+            text: Some(text),
+            ..Finish::default()
+        };
+        let Some(job) = job else {
+            return Ok(Some((Status::Done, end)));
+        };
+        end.attempts = job.attempts;
+        let status = match job.result {
+            Some(_) => Status::Done,
+            None => Status::Failed,
+        };
+        end.result = job.result;
+        end.error = (status == Status::Failed)
+            .then(|| job.error.unwrap_or_else(|| "no result submitted".into()));
+        Ok(Some((status, end)))
     }
 
     /// Answers with run `id` of `user`: `200` if it ended, else `202`.
@@ -397,14 +438,8 @@ fn check_tags(tags: &[String]) -> Result<(), Failure> {
 
 /// The run's output: the request's, else the preset's, else text.
 fn output(asked: Option<Value>, preset: Option<&Preset>) -> Result<Value, Failure> {
-    let text = json!({"type": "text"});
-    let output = (asked.or_else(|| preset?.output.clone())).unwrap_or_else(|| text.clone());
-    // shortcut: text only; JSON output comes with `docs/api.md` step 5.
-    if output != text {
-        return Err(Failure::bad_request(
-            "output must be {\"type\": \"text\"}; JSON output is not supported yet",
-        ));
-    }
+    let output = (asked.or_else(|| preset?.output.clone())).unwrap_or(json!({"type": "text"}));
+    submit::schema(&output).map_err(Failure::bad_request)?;
     Ok(output)
 }
 
@@ -419,12 +454,13 @@ mod tests {
     use crate::engine::extension::DynExtension;
     use crate::features::api::preset::{Lock, Restore};
     use crate::features::api::{router, users};
-    use crate::provider::{Event, Provider, Request, StopReason, ToolName};
+    use crate::provider::{Content, Event, Provider, Request, StopReason, ToolCallId, ToolName};
     use crate::server::acp::Hub;
     use crate::store::Store;
 
     /// Answers "ok", never if the last prompt says "slow", and panics if
-    /// it says "panic".
+    /// it says "panic". In a session that says "json-bad" it submits an
+    /// invalid result, with "json-fix" a valid one after an invalid one.
     struct Gate;
 
     impl Provider for Gate {
@@ -439,11 +475,26 @@ mod tests {
             if format!("{last:?}").contains("slow") {
                 return stream::pending().boxed();
             }
-            let events = [
-                Event::TextDelta("ok".into()),
-                Event::Done(StopReason::EndTurn),
-            ];
-            stream::iter(events.map(Ok)).boxed()
+            let all = format!("{:?}", req.messages);
+            let submit = |input: Value| {
+                let id = ToolCallId::new(format!("c{}", req.messages.len()));
+                let name = submit::NAME;
+                Event::Block(Content::ToolUse { id, name, input })
+            };
+            let events = match () {
+                _ if all.contains("json-fix") && format!("{last:?}").contains("does not match") => {
+                    submit(json!({"a": 1}))
+                }
+                _ if all.contains("json-fix") || all.contains("json-bad") => {
+                    submit(json!({"a": "x"}))
+                }
+                _ => Event::TextDelta("ok".into()),
+            };
+            let stop = match events {
+                Event::Block(_) => StopReason::ToolUse,
+                _ => StopReason::EndTurn,
+            };
+            stream::iter([events, Event::Done(stop)].map(Ok)).boxed()
         }
     }
 
@@ -465,8 +516,8 @@ mod tests {
         (res.status().as_u16(), res.json().await.unwrap())
     }
 
-    #[tokio::test]
-    async fn sessions_and_runs() {
+    /// A daemon with preset `t` and users `crm` and `other`, and its URL.
+    async fn setup() -> (tempfile::TempDir, Arc<Agent>, Store, Arc<Hub>, String) {
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().canonicalize().unwrap();
         let config = dir.join("config");
@@ -491,6 +542,63 @@ mod tests {
         }
         let hub = Arc::new(Hub::default());
         let url = serve(&agent, &hub).await;
+        (home, agent, store, hub, url)
+    }
+
+    #[tokio::test]
+    async fn json_results() {
+        let (_home, _, _, _, url) = setup().await;
+        let url = format!("{url}/sessions");
+        let schema = json!({"type": "object", "properties": {"a": {"type": "number"}},
+            "required": ["a"]});
+        let output = json!({"type": "json", "schema": schema});
+        let start = |prompt: &str, output: &Value| {
+            let body = json!({"preset": "t", "prompt": prompt, "output": output, "wait": 10});
+            call(Method::POST, &url, "crm", Some(body))
+        };
+        let (status, fixed) = start("json-fix", &output).await;
+        assert_eq!(
+            (status, fixed["status"].as_str()),
+            (200, Some("done")),
+            "{fixed}"
+        );
+        assert_eq!(
+            (&fixed["result"], &fixed["attempts"]),
+            (&json!({"a": 1}), &json!(2))
+        );
+
+        let (_, bad) = start("json-bad", &output).await;
+        assert_eq!(
+            (bad["status"].as_str(), &bad["attempts"]),
+            (Some("failed"), &json!(3)),
+            "{bad}"
+        );
+        assert!(
+            bad["error"].as_str().unwrap().contains("not of type"),
+            "{bad}"
+        );
+
+        let (_, lazy) = start("json-lazy", &output).await;
+        assert_eq!(
+            (lazy["status"].as_str(), &lazy["attempts"]),
+            (Some("failed"), &json!(2)),
+            "{lazy}"
+        );
+        assert_eq!(lazy["text"], "ok");
+
+        let (_, text) = start("plain", &json!({"type": "text"})).await;
+        assert_eq!(
+            (&text["result"], &text["attempts"]),
+            (&Value::Null, &json!(0)),
+            "{text}"
+        );
+        let string = json!({"type": "json", "schema": {"type": "string"}});
+        assert_eq!(start("hi", &string).await.0, 400);
+    }
+
+    #[tokio::test]
+    async fn sessions_and_runs() {
+        let (_home, agent, store, hub, url) = setup().await;
         let post = |path: &str, token: &'static str, body: Value| {
             let url = format!("{url}{path}");
             async move { call(Method::POST, &url, token, Some(body)).await }
@@ -614,9 +722,13 @@ mod tests {
         );
         let (cancel, registration) = AbortHandle::new_pair();
         cancel.abort();
-        let early = (String::from("run_early"), String::from("early"));
+        let early = Turn {
+            prompt: "early".into(),
+            schema: None,
+            features: vec![],
+        };
         let done = watch::channel(false).0;
-        (api.execute(early.0, id, early.1, vec![], registration, done)).await;
+        (api.execute("run_early".into(), id, early, registration, done)).await;
         let early = store.api_run("run_early").await.unwrap().unwrap();
         assert_eq!((early.status, early.text), (Status::Cancelled, None));
     }

@@ -6,6 +6,7 @@ pub(crate) mod preset;
 mod runs;
 pub(crate) mod start;
 pub(crate) mod store;
+mod submit;
 pub(crate) mod users;
 
 use std::path::Path;
