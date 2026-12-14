@@ -92,3 +92,11 @@ preset, runs a prompt in it and returns the result.
 Code: `rho/src/features/api/` (`users.rs`, `preset.rs`, `start.rs`,
 `runs.rs`, `submit.rs`, `store.rs`), `rho/src/server/acp/api.rs`,
 `web/src/app/sessions/list.ts` (`tagKind`).
+
+## Amendment 1 (2026-12-14): preset tag, hidden in the overview
+
+Sessions of the API also get the derived tag `preset:<name>`, read from
+`api_sessions` with the other tags, so the overview can filter by preset;
+older sessions of the API get it too. The web overview hides sessions of
+the API until an API tag (`api`, `user:<name>` or `preset:<name>`) is
+selected, so they do not crowd out the sessions people work in.

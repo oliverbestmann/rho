@@ -24,11 +24,11 @@ export function tagsOf(s: acp.SessionInfo): string[] {
   return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
 }
 
-/** Icon and label of a derived tag (`project:<name>`, `user:<name>`, `api`), else undefined. */
+/** Icon and label of a derived tag (`project:`, `user:`, `preset:`, `api`), else undefined. */
 export function tagKind(tag: string): { icon: string; label: string } | undefined {
   if (tag === 'api') return { icon: 'api', label: 'api' };
   const i = tag.indexOf(':');
-  const icon = { project: 'folder_special', user: 'person' }[tag.slice(0, i)];
+  const icon = { project: 'folder_special', user: 'person', preset: 'tune' }[tag.slice(0, i)];
   return icon ? { icon, label: tag.slice(i + 1) } : undefined;
 }
 
@@ -53,9 +53,18 @@ export function matches(s: acp.SessionInfo, query: string) {
   return words(query).every((w) => fields.some((f) => f.includes(w)));
 }
 
-/** The sessions that have every `selected` tag. */
+/** A tag only sessions of the API have (ADR 0089). */
+function apiTag(tag: string) {
+  return tag === 'api' || tag.startsWith('user:') || tag.startsWith('preset:');
+}
+
+/** The sessions that have every `selected` tag. Sessions of the API show only once an API tag is selected. */
 export function withTags(sessions: acp.SessionInfo[], selected: string[]) {
-  return sessions.filter((s) => selected.every((t) => tagsOf(s).includes(t)));
+  const api = selected.some(apiTag);
+  return sessions.filter((s) => {
+    const tags = tagsOf(s);
+    return (api || !tags.includes('api')) && selected.every((t) => tags.includes(t));
+  });
 }
 
 /** A hue (0-359) from the working directory, so sessions of one directory share a color. */

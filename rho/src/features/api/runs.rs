@@ -769,6 +769,10 @@ mod tests {
         let sid = run["session_id"].as_str().unwrap().to_string();
         for (body, code) in [
             (json!({"preset": "t", "prompt": "hi", "tags": ["api"]}), 400),
+            (
+                json!({"preset": "t", "prompt": "hi", "tags": ["preset:x"]}),
+                400,
+            ),
             (json!({"preset": "t", "prompt": " "}), 400),
             (json!({"preset": "t", "prompt": "hi", "wait": 601}), 400),
             (json!({"preset": "t", "prompt": "hi", "tools": []}), 400),
@@ -789,7 +793,10 @@ mod tests {
             (info["title"].as_str(), info["preset"].as_str()),
             (Some("Ticket 1"), Some("t"))
         );
-        assert_eq!(info["tags"], json!(["api", "ticket", "user:crm"]));
+        assert_eq!(
+            info["tags"],
+            json!(["api", "preset:t", "ticket", "user:crm"])
+        );
         assert_eq!(info["runs"].as_array().unwrap().len(), 1);
 
         // A slow run: a second one conflicts until it is cancelled.

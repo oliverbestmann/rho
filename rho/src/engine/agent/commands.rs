@@ -203,7 +203,7 @@ async fn list(session: &Session) -> Result<()> {
 }
 
 /// `/tag:add` and `/tag:remove` (ADR 0083). Derived tags (`project:`,
-/// `api`, `user:`) cannot be changed here.
+/// `api`, `user:`, `preset:`) cannot be changed here.
 async fn change_tags(session: &mut Session, add: bool, args: &str) -> Result<()> {
     let names: Vec<&str> = args.split_whitespace().collect();
     if names.is_empty() {

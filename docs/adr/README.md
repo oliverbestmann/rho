@@ -96,4 +96,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0086](0086-request-metrics-to-influxdb.md) | Request metrics to InfluxDB 2 | Accepted |
 | [0087](0087-mcp-servers-and-skills-from-features.md) | MCP servers and skills from features | Accepted |
 | [0088](0088-messages-between-sessions.md) | Messages between sessions | Accepted, amended (messages look like prompts) |
-| [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted |
+| [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted, amended (preset tag, hidden in the overview) |

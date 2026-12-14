@@ -798,8 +798,9 @@ The same listeners serve Ollama's `/api/tags`, `/api/show`, `/api/chat`
 The daemon also serves `/rho/v1` on both listeners, so another
 application can start a rho session from a preset, send a prompt and get
 the answer or validated JSON back (ADR 0089). Sessions of the API are
-normal sessions: the web client shows them with the tags `api` and
-`user:<name>` and can watch them live.
+normal sessions with the tags `api`, `user:<name>` and `preset:<name>`.
+The web overview hides them until you select one of these tags, and the
+web client can watch them live.
 
 A preset in a `config.d` file says what such a session may do. A request
 picks one by name and cannot add tools, MCP servers or features:

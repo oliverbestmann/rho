@@ -19,6 +19,7 @@ describe('session tags', () => {
   it('gives derived tags an icon and a label', () => {
     expect(tagKind('project:rho')).toEqual({ icon: 'folder_special', label: 'rho' });
     expect(tagKind('user:crm')).toEqual({ icon: 'person', label: 'crm' });
+    expect(tagKind('preset:ticket')).toEqual({ icon: 'tune', label: 'ticket' });
     expect(tagKind('api')).toEqual({ icon: 'api', label: 'api' });
     expect(tagKind('web')).toBeUndefined();
     expect(tagKind('a:b')).toBeUndefined();
@@ -59,5 +60,15 @@ describe('session tags', () => {
     expect(ids(['web'])).toEqual(['a', 'b']);
     expect(ids(['web', 'project:rho'])).toEqual(['a']);
     expect(ids(['gone'])).toEqual([]);
+  });
+
+  it('shows sessions of the API only once an API tag is selected', () => {
+    const all = [...sessions, session('e', ['api', 'preset:t', 'user:crm', 'web'])];
+    const ids = (selected: string[]) => withTags(all, selected).map((s) => s.sessionId);
+    expect(ids([])).toEqual(['a', 'b', 'c', 'd']);
+    expect(ids(['web'])).toEqual(['a', 'b']);
+    expect(ids(['api'])).toEqual(['e']);
+    expect(ids(['user:crm', 'web'])).toEqual(['e']);
+    expect(ids(['preset:t'])).toEqual(['e']);
   });
 });
