@@ -44,3 +44,11 @@ start_turn = true, expect_reply}`. `expect_reply` is required.
   If a turn holds it longer, the message goes to the inbox and is lost if
   the session unloads before its next turn.
 - The target cannot read the source's history; it only gets the message.
+
+## Amendment 1 (2026-12-14): messages look like prompts
+
+The target's user note has its own kind, `NoteType::Message`. ACP sends it
+as a text note with `_meta.rho.class = "message"`, and the web client shows
+it expanded, on the right like a prompt, on a neutral background with an
+outline in the prompt colour. Messages delivered before this change keep
+the collapsed card.

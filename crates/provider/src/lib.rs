@@ -91,6 +91,8 @@ pub enum NoteType {
     Text,
     /// A suggestion to the user: shown as text, highlighted.
     Hint,
+    /// A message from another session: shown as text, like a prompt.
+    Message,
 }
 
 impl Content {

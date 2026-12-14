@@ -208,6 +208,16 @@ import { Speech } from './speech';
       background: var(--mat-sys-surface-container);
       color: var(--mat-sys-on-surface-variant);
     }
+    /* A message from another session: placed like a prompt, outlined in its colour. */
+    :host(.note.message) {
+      align-self: flex-end;
+      max-width: 85%;
+      font-style: normal;
+      background: var(--mat-sys-surface-container-low);
+      color: var(--mat-sys-on-surface);
+      outline: 2px solid var(--mat-sys-primary-container);
+      outline-offset: -2px;
+    }
     /* A suggestion from rho, e.g. which project to join. */
     :host(.note.hint) {
       font-style: normal;

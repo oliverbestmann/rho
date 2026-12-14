@@ -51,7 +51,7 @@ pub(crate) async fn deliver(
         bail!("messages to other sessions work only in the daemon");
     };
     let ctx = hub.open_api_session(&agent, target).await?;
-    ctx.notify(NoteType::Info, &msg.title, &msg.text, false);
+    ctx.notify(NoteType::Message, &msg.title, &msg.text, false);
     let sid = SessionId::new(target.id.as_str());
     // A running turn gets it with its next tool result; an idle one with a
     // triggered run (`watch_inbox`).

@@ -336,14 +336,16 @@ pub(super) fn to_update(
         }
         // A whole note in one chunk; `_meta.rho.note` and `class` let clients style it.
         AgentEvent::Notice {
-            kind: kind @ (NoteType::Text | NoteType::Hint),
+            kind: kind @ (NoteType::Text | NoteType::Hint | NoteType::Message),
             title,
             text,
             ..
         } => {
             let mut rho = serde_json::json!({ "note": true });
-            if kind == NoteType::Hint {
-                rho["class"] = "hint".into();
+            match kind {
+                NoteType::Hint => rho["class"] = "hint".into(),
+                NoteType::Message => rho["class"] = "message".into(),
+                _ => {}
             }
             let text = match (title.is_empty(), text.is_empty()) {
                 (true, _) => text.to_string(),
@@ -600,6 +602,8 @@ mod tests {
         assert_eq!(hint["content"]["text"], "**T**\n\nx");
         assert_eq!(hint["_meta"]["rho"], json!({"note": true, "class": "hint"}));
         assert_eq!(note(NoteType::Text)["_meta"]["rho"], json!({"note": true}));
+        let message = note(NoteType::Message)["_meta"]["rho"].clone();
+        assert_eq!(message, json!({"note": true, "class": "message"}));
     }
     #[test]
     fn tool_end_sends_the_diff() {
