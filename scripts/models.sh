@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the Anthropic and Copilot models from models.dev to rho/src/models.json,
+# Writes the Anthropic and Copilot models from models.dev to crates/provider/src/models.json,
 # which rho embeds:
 #   { "anthropic": [{ id, name, contextWindow, price, priceAbove }], "github-copilot": [...] }
 # price is USD per million tokens [input, output, cache read, cache write];
@@ -27,4 +27,4 @@ curl -fsS https://models.dev/api.json | jq '
     anthropic: (.anthropic | models(.release_date >= "2026-02-04" and (.id | test("-[0-9]{8}$") | not))),
     "github-copilot": (."github-copilot" | models(.id | test("^(gpt|claude|gemini)-")))
   }
-' > rho/src/models.json
+' > crates/provider/src/models.json
