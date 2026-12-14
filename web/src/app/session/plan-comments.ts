@@ -74,7 +74,12 @@ export interface Block {
       border-radius: var(--mat-sys-corner-small);
       transition: background 0.15s;
     }
+    /* Items sit as close as in the rendered response; a highlighted one gets room around its text. */
     .item {
+      padding-block: 0;
+    }
+    .item.selected,
+    .item.commented {
       padding-block: 0.25em;
     }
     .item.first {

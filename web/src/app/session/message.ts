@@ -1,10 +1,12 @@
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import {
+  afterNextRender,
   Component,
   computed,
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   input,
   linkedSignal,
   signal,
@@ -33,7 +35,14 @@ import { Speech } from './speech';
     MatIconModule,
     PlanComments,
   ],
-  host: { '[class]': "from() + ' ' + cls()", '[class.speakable]': 'speakable()' },
+  host: {
+    '[class]': "from() + ' ' + cls()",
+    '[class.speakable]': 'speakable()',
+    '(pointerdown)': 'press($event)',
+    '(pointermove)': 'moved($event)',
+    '(pointerup)': 'release($event)',
+    '(pointercancel)': 'release()',
+  },
   template: `
     @let html = linked() | markdown;
     @if (from() === 'agent') {
@@ -125,6 +134,8 @@ import { Speech } from './speech';
       color: var(--mat-sys-on-primary-container);
     }
     :host(.agent) {
+      /* No double-tap zoom: a double tap opens comment mode. */
+      touch-action: manipulation;
       position: relative;
       /* Contains the floated buttons. */
       display: flow-root;
@@ -247,6 +258,8 @@ export class ChatMessage {
   });
   private readonly acp = inject(Acp);
   private readonly router = inject(Router);
+  private readonly host = inject(ElementRef);
+  private readonly injector = inject(Injector);
   /** The text with `@<session id>` mentions as links named by the session title. */
   protected readonly linked = computed(() => linkSessions(this.text(), (id) => this.acp.title(id)));
   protected readonly speech = signal<Speech | undefined>(undefined);
@@ -292,6 +305,71 @@ export class ChatMessage {
     await this.acp.send(this.sessionId(), text);
   }
 
+  /** A mouse button held down on the response. */
+  private pressed?: { x: number; y: number; timer: ReturnType<typeof setTimeout> };
+  /** The last tap, to tell a double tap. */
+  private tapped?: { x: number; y: number; at: number };
+
+  /**
+   * Holding the mouse still on a response opens comment mode; dragging selects text.
+   * Touch uses a double tap (`release`), since a long touch selects text.
+   */
+  protected press(e: PointerEvent) {
+    this.release();
+    if (!this.canComment(e) || e.pointerType !== 'mouse' || e.button !== 0) return;
+    const timer = setTimeout(() => this.startCommenting(e.clientY), LONG_PRESS_MS);
+    this.pressed = { x: e.clientX, y: e.clientY, timer };
+  }
+
+  protected moved(e: PointerEvent) {
+    const p = this.pressed;
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) this.release();
+  }
+
+  protected release(e?: PointerEvent) {
+    clearTimeout(this.pressed?.timer);
+    this.pressed = undefined;
+    if (!e || e.pointerType === 'mouse' || !this.canComment(e)) return;
+    const t = this.tapped;
+    const at = Date.now();
+    if (t && at - t.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 30) {
+      this.tapped = undefined;
+      this.startCommenting(e.clientY);
+    } else {
+      this.tapped = { x: e.clientX, y: e.clientY, at };
+    }
+  }
+
+  /** An agent response, not already commented, and not a press on its buttons or links. */
+  private canComment(e: Event) {
+    const target = e.target as Element | null;
+    return this.from() === 'agent' && !this.commenting() && !target?.closest?.('a, button');
+  }
+
+  /** Opens comment mode with the comment box of the block at height `y`. */
+  private startCommenting(y: number) {
+    this.pressed = undefined;
+    // Holding or tapping may have selected a word.
+    window.getSelection()?.removeAllRanges();
+    this.commenting.set(true);
+    afterNextRender(() => this.selectAt(y), { injector: this.injector });
+  }
+
+  /** Selects the block at height `y`, or the closest one if `y` is between blocks. */
+  private selectAt(y: number) {
+    const host = this.host.nativeElement as HTMLElement;
+    const blocks = [...host.querySelectorAll<HTMLElement>('app-plan-comments .block')];
+    const distance = (b: HTMLElement) => {
+      const r = b.getBoundingClientRect();
+      return Math.max(0, r.top - y, y - r.bottom);
+    };
+    const closest = blocks.reduce<HTMLElement | undefined>(
+      (best, b) => (!best || distance(b) < distance(best) ? b : best),
+      undefined,
+    );
+    closest?.click();
+  }
+
   /** Session links open in the app, not in a new tab. */
   protected follow(e: MouseEvent) {
     const href = (e.target as Element).closest('a')?.getAttribute('href');
@@ -306,6 +384,9 @@ export class ChatMessage {
     setTimeout(() => this.done.set(false), 1500);
   }
 }
+
+const LONG_PRESS_MS = 500;
+const DOUBLE_TAP_MS = 300;
 
 /** FNV-1a over the UTF-16 code units, as hex: a short key for a text. */
 function hash(text: string) {

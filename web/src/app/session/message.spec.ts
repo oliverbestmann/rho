@@ -46,6 +46,77 @@ describe('ChatMessage comments', () => {
   });
 });
 
+describe('ChatMessage comment gestures', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    TestBed.configureTestingModule({
+      providers: [{ provide: Acp, useValue: { title: () => undefined } }],
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // jsdom may lack PointerEvent.
+  const pointer = (type: string, pointerType: string, x = 0) =>
+    Object.assign(new Event(type), { pointerType, button: 0, clientX: x, clientY: 0 });
+  const commenting = (el: HTMLElement) => !!el.querySelector('app-plan-comments');
+
+  it('opens comment mode when the mouse is held still, not while it drags', async () => {
+    const { el, stable } = await render('First');
+    vi.useFakeTimers();
+    el.dispatchEvent(pointer('pointerdown', 'mouse'));
+    el.dispatchEvent(pointer('pointermove', 'mouse', 30));
+    vi.advanceTimersByTime(1000);
+    await stable();
+    expect(commenting(el)).toBe(false);
+
+    el.dispatchEvent(pointer('pointerdown', 'mouse'));
+    vi.advanceTimersByTime(600);
+    await stable();
+    expect(commenting(el)).toBe(true);
+  });
+
+  it('opens the comment box of the block that was double tapped', async () => {
+    // jsdom has no layout: each block is 20px high, in order.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const i = [...(this.parentElement?.querySelectorAll('.block') ?? [])].indexOf(this);
+      return { top: i * 20, bottom: i * 20 + 20 } as DOMRect;
+    });
+    const { el, stable } = await render('First\n\n- one\n- two\n\nLast');
+    const tap = () =>
+      el.dispatchEvent(
+        Object.assign(new Event('pointerup'), { pointerType: 'touch', clientX: 0, clientY: 45 }),
+      );
+    tap();
+    tap();
+    await stable();
+    const selected = el.querySelector('.block.selected');
+    expect(selected?.textContent?.trim()).toBe('two');
+    expect(el.querySelector('textarea.comment-input')).not.toBeNull();
+  });
+
+  it('opens comment mode on a double tap, not on two slow taps', async () => {
+    const { el, stable } = await render('First');
+    let now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const tap = (after: number) => {
+      now += after;
+      el.dispatchEvent(pointer('pointerup', 'touch'));
+    };
+    tap(0);
+    tap(500);
+    await stable();
+    expect(commenting(el)).toBe(false);
+    tap(200);
+    await stable();
+    expect(commenting(el)).toBe(true);
+  });
+});
+
 describe('ChatMessage session links', () => {
   it('shows @<id> as a link with the title and opens it in the app', async () => {
     const id = '019b1c2e-7a3f-7c41-9d2e-5f6a7b8c9d0e';
