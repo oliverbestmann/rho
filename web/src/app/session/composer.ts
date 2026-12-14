@@ -30,7 +30,7 @@ export function readImage(file: File): Promise<Image> {
   });
 }
 
-/** The message field with slash command suggestions, send and stop. */
+/** The message field with slash command and `@` session suggestions, send and stop. */
 @Component({
   selector: 'app-composer',
   imports: [
@@ -105,6 +105,12 @@ export function readImage(file: File): Promise<Image> {
             <span class="slash-description">{{
               c.description.length > 120 ? c.description.slice(0, 120) + '…' : c.description
             }}</span>
+          </mat-option>
+        }
+        @for (s of mentions(); track s.sessionId) {
+          <mat-option [value]="s">
+            <span class="slash-name">@{{ s.title || s.sessionId.slice(0, 8) }}</span>
+            <span class="slash-description">{{ s.cwd }}</span>
           </mat-option>
         }
       </mat-autocomplete>
@@ -195,6 +201,8 @@ export function readImage(file: File): Promise<Image> {
 export class Composer {
   readonly draft = model.required<string>();
   readonly commands = input<acp.AvailableCommand[]>([]);
+  /** Sessions to mention with `@`, newest first. */
+  readonly sessions = input<acp.SessionInfo[]>([]);
   /** A turn runs: sending queues, and stop shows. */
   readonly running = input(false);
   /** The session takes prompts. */
@@ -215,6 +223,19 @@ export class Composer {
     const prefix = match[1].toLowerCase();
     return this.commands()
       .filter((c) => c.name.toLowerCase().startsWith(prefix))
+      .slice(0, 8);
+  });
+
+  /**
+   * Sessions whose title holds the `@word` that ends the draft.
+   * shortcut: only at the end of the draft, not at the cursor; track the cursor if mentions mid-text are common.
+   */
+  protected readonly mentions = computed(() => {
+    const match = /(?:^|\s)@([^\s@]*)$/.exec(this.draft());
+    if (!match) return [];
+    const word = match[1].toLowerCase();
+    return this.sessions()
+      .filter((s) => (s.title ?? s.sessionId).toLowerCase().includes(word))
       .slice(0, 8);
   });
 
@@ -252,7 +273,13 @@ export class Composer {
   }
 
   protected pick(e: MatAutocompleteSelectedEvent) {
-    const name = (e.option.value as acp.AvailableCommand).name;
+    const value = e.option.value as acp.AvailableCommand | acp.SessionInfo;
+    if ('sessionId' in value) {
+      // Messages show the id as a link with the session title.
+      this.draft.set(this.draft().replace(/@[^\s@]*$/, `@${value.sessionId} `));
+      return;
+    }
+    const name = value.name;
     // A command without input gets a trailing space; one with input a space to type into.
     this.draft.set(`/${name} `);
   }

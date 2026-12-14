@@ -110,6 +110,10 @@ export class Session {
     params: () => this.acp.agent(),
     loader: ({ params: agent }) => this.acp.listSessions(agent),
   });
+  /** The other sessions, for `@` mentions in the composer. */
+  protected readonly others = computed(() =>
+    (this.sessions.value() ?? []).filter((s) => s.sessionId !== this.id()),
+  );
   /** The five last updated sessions, plus this one if it is older. */
   protected readonly recent = computed(() =>
     (this.sessions.value() ?? []).filter((s, i) => i < 5 || s.sessionId === this.id()),

@@ -66,4 +66,23 @@ describe('Composer', () => {
     )!;
     expect(queue.disabled).toBe(true);
   });
+
+  it('suggests sessions for @ and inserts the id', async () => {
+    const fixture = TestBed.createComponent(Composer);
+    const sessions = [
+      { sessionId: 's1', cwd: '/a', title: 'Backend API' },
+      { sessionId: 's2', cwd: '/b', title: 'Web client' },
+    ];
+    fixture.componentRef.setInput('sessions', sessions);
+    fixture.componentRef.setInput('draft', 'ask @ap');
+    const c = fixture.componentInstance as unknown as {
+      mentions(): { sessionId: string }[];
+      pick(e: { option: { value: unknown } }): void;
+    };
+    expect(c.mentions().map((s) => s.sessionId)).toEqual(['s1']);
+    c.pick({ option: { value: sessions[0] } });
+    expect(fixture.componentInstance.draft()).toBe('ask @s1 ');
+    fixture.componentRef.setInput('draft', 'mail@ap');
+    expect(c.mentions()).toEqual([]);
+  });
 });
