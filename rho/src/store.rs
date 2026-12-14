@@ -79,6 +79,12 @@ pub struct SessionInfo {
     pub project: Option<String>,
 }
 
+/// Tags rho derives from the session: `project:<name>` from its project,
+/// `api` and `user:<name>` from its row in `api_sessions`.
+pub(crate) fn derived_tag(tag: &str) -> bool {
+    tag == "api" || tag.starts_with("project:") || tag.starts_with("user:")
+}
+
 /// A session's tags (ADR 0083): its `own` ones, from `Store::tags`, plus
 /// `project:<name>` while it belongs to a project, sorted.
 pub fn tags(mut own: Vec<String>, project: Option<&str>) -> Vec<String> {
@@ -1006,13 +1012,18 @@ impl Store {
         .await
     }
 
-    /// The own tags of each of `ids` that has any (ADR 0083), sorted.
+    /// The own tags of each of `ids` that has any (ADR 0083), plus `api`
+    /// and `user:<name>` for sessions of the API, sorted.
     pub async fn tags(&self, ids: &[SessionId]) -> Result<HashMap<SessionId, Vec<String>>> {
         let ids = serde_json::to_string(ids)?;
         self.call(move |c| {
             let mut stmt = c.prepare(
-                "SELECT session_id, tag FROM session_tags
-                 WHERE session_id IN (SELECT value FROM json_each(?1)) ORDER BY tag",
+                "WITH ids AS (SELECT value FROM json_each(?1))
+                 SELECT session_id, tag FROM session_tags WHERE session_id IN ids
+                 UNION SELECT session_id, 'api' FROM api_sessions WHERE session_id IN ids
+                 UNION SELECT session_id, 'user:' || user FROM api_sessions
+                     WHERE session_id IN ids
+                 ORDER BY tag",
             )?;
             let mut tags = HashMap::<SessionId, Vec<String>>::new();
             for row in stmt.query_map([ids], |r| Ok((r.get(0)?, r.get(1)?)))? {
@@ -1024,8 +1035,9 @@ impl Store {
         .await
     }
 
-    /// Replaces the session's own tags.
-    pub(crate) async fn set_tags(&self, id: &SessionId, tags: Vec<String>) -> Result<()> {
+    /// Replaces the session's own tags; derived ones in `tags` are skipped.
+    pub(crate) async fn set_tags(&self, id: &SessionId, mut tags: Vec<String>) -> Result<()> {
+        tags.retain(|t| !derived_tag(t));
         let id = id.clone();
         self.call(move |c| {
             let tx = c.transaction()?;
@@ -1324,7 +1336,10 @@ pub(crate) mod tests {
             serde_json::json!({"x": 1}).as_object().unwrap().clone()
         );
 
-        store.set_tags(&s, vec!["z".into()]).await.unwrap();
+        store
+            .set_tags(&s, vec!["z".into(), "api".into()])
+            .await
+            .unwrap();
         let to = SessionId::new("f");
         store
             .fork(&s, &to, "fork", Content::text("n"))

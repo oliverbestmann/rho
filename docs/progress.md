@@ -20,7 +20,7 @@ Tracks the work from `docs/restructure.md` and `docs/api.md`. Each step is one o
 - [x] 4. `api_sessions`, `api_runs`, endpoints, sync/async waiting, cancel, follow-ups, restart cleanup
 - [x] 5. JSON output with `SubmitResult` and `jsonschema`, two corrections (`features/api/submit.rs`)
 - [x] 6. Limits: `max_runs`, `run_timeout`, `max_cost`, 1 MB bodies
-- [ ] 7. Derived tags `api` and `user:<name>`, `tagKind` chips
+- [x] 7. Derived tags `api` and `user:<name>`, `tagKind` chips
 - [ ] 8. ADR and README section
 
 ## Measurements
@@ -87,3 +87,5 @@ After step 4: 24 s after touching `rho/src/lib.rs`, 19 s after touching a featur
 - `run_timeout` counts from the start of the run's task, including opening the session. When it passes, rho aborts the run like a cancel and saves it `failed`.
 - `max_cost` compares the session's cost (`SessionInfo::cost`, updated as usage arrives) with its cost at the run's start, in `preset::Lock::turn_end`, so after each model request and its tool calls. A model whose price rho does not know costs 0 and never passes the limit.
 - A body over 1 MB gets axum's `413` with a plain text body, not the JSON error format.
+- API step 7: `Store::tags` returns the derived `api` and `user:<name>` with the own tags (one query with `UNION`), so `session/list`, `/tags:list` and `GET /rho/v1/sessions/{id}` show them. `project:<name>` is still added by `store::tags`, since it comes from `sessions.project`. `Store::set_tags` skips derived tags, because `/tag:add` writes back what `Store::tags` read; `/tag:add` and `/tag:remove` refuse them.
+- Web: derived chips have the class `derived` (was `project`); the Material Symbols font has the `api` and `person` icons.

@@ -504,7 +504,7 @@ fn check_prompt(prompt: &str) -> Result<(), Failure> {
 /// reserved.
 fn check_tags(tags: &[String]) -> Result<(), Failure> {
     for tag in tags {
-        if tag == "api" || tag.starts_with("project:") || tag.starts_with("user:") {
+        if crate::store::derived_tag(tag) {
             return Err(Failure::bad_request(format!("tag {tag} is reserved")));
         }
         if !crate::engine::agent::valid_tag(tag) {
@@ -789,7 +789,7 @@ mod tests {
             (info["title"].as_str(), info["preset"].as_str()),
             (Some("Ticket 1"), Some("t"))
         );
-        assert_eq!(info["tags"], json!(["ticket"]));
+        assert_eq!(info["tags"], json!(["api", "ticket", "user:crm"]));
         assert_eq!(info["runs"].as_array().unwrap().len(), 1);
 
         // A slow run: a second one conflicts until it is cancelled.

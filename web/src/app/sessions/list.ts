@@ -24,9 +24,12 @@ export function tagsOf(s: acp.SessionInfo): string[] {
   return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
 }
 
-/** The project name of a `project:<name>` tag, else undefined. */
-export function projectOf(tag: string) {
-  return tag.startsWith('project:') ? tag.slice('project:'.length) : undefined;
+/** Icon and label of a derived tag (`project:<name>`, `user:<name>`, `api`), else undefined. */
+export function tagKind(tag: string): { icon: string; label: string } | undefined {
+  if (tag === 'api') return { icon: 'api', label: 'api' };
+  const i = tag.indexOf(':');
+  const icon = { project: 'folder_special', user: 'person' }[tag.slice(0, i)];
+  return icon ? { icon, label: tag.slice(i + 1) } : undefined;
 }
 
 /** The lowercase words of a search query. */
