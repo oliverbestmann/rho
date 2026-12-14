@@ -104,6 +104,8 @@ export class Acp {
   private readonly windows = new Map<string, number>();
   /** Directory and title per session, from `session/list`: `session/load` needs the directory. */
   private readonly infos = new Map<string, acp.SessionInfo>();
+  /** Bumped when `infos` changes, so `title` readers update. */
+  private readonly infosChanged = signal(0);
   private url?: string;
   private connection?: acp.ClientConnection;
   private timer?: ReturnType<typeof setTimeout>;
@@ -204,6 +206,13 @@ export class Acp {
   /** Keeps a session's directory and title, e.g. of a new session, so loading it needs no list. */
   remember(info: acp.SessionInfo) {
     this.infos.set(info.sessionId, info);
+    this.infosChanged.update((n) => n + 1);
+  }
+
+  /** A known session's title, e.g. for `@<id>` links; reactive. */
+  title(sessionId: string) {
+    this.infosChanged();
+    return this.infos.get(sessionId)?.title ?? undefined;
   }
 
   private key(sessionId: string) {

@@ -22,15 +22,34 @@ const marked = new Marked({
         .map((l) => `<span class="${DIFF_LINES[l[0]] ?? 'ctx'}">${escape(l)}</span>`);
       return `<pre><code class="language-diff">${lines.join('')}</code></pre>\n`;
     },
-    // Links open in a new tab, so the session stays open.
+    // Links open in a new tab, so the session stays open; session links open in the app.
     link(token) {
       const html = Renderer.prototype.link.call(this, token) as string;
+      if (token.href.startsWith(SESSION_LINK)) return html;
       return html.replace(/^<a /, '<a target="_blank" rel="noopener noreferrer" ');
     },
     // Angular strips `<input>`, so task list boxes are characters.
     checkbox: ({ checked }) => (checked ? '☑ ' : '☐ '),
   },
 });
+
+/** The path of links to a session, which `ChatMessage` opens with the router. */
+export const SESSION_LINK = '/session/';
+
+/**
+ * Turns `@<session id>` mentions into markdown links named `@<title>`, or the id's start if the
+ * title is unknown.
+ * shortcut: also inside code; skip code spans if ids in code show up.
+ */
+export function linkSessions(text: string, title: (id: string) => string | undefined): string {
+  return text.replace(
+    /@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/g,
+    (_, id: string) => {
+      const name = (title(id) ?? id.slice(0, 8)).replace(/[[\]\\]/g, '\\$&');
+      return `[@${name}](${SESSION_LINK}${id})`;
+    },
+  );
+}
 
 /** Markdown to HTML; Angular's [innerHTML] sanitizer strips anything unsafe. */
 @Pipe({ name: 'markdown' })

@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 import { Acp } from '../acp';
 import { ChatMessage } from './message';
 
@@ -20,7 +21,9 @@ describe('ChatMessage comments', () => {
 
   it('comments on a block, keeps the draft and sends it', async () => {
     const send = vi.fn().mockResolvedValue(undefined);
-    TestBed.configureTestingModule({ providers: [{ provide: Acp, useValue: { send } }] });
+    TestBed.configureTestingModule({
+      providers: [{ provide: Acp, useValue: { send, title: () => undefined } }],
+    });
     const { el, stable } = await render('First\n\n- item');
     el.querySelector<HTMLButtonElement>('.edit')!.click();
     await stable();
@@ -40,5 +43,22 @@ describe('ChatMessage comments', () => {
     await stable();
     expect(el.querySelector('app-plan-comments')).toBeNull();
     expect(localStorage.length).toBe(0);
+  });
+});
+
+describe('ChatMessage session links', () => {
+  it('shows @<id> as a link with the title and opens it in the app', async () => {
+    const id = '019b1c2e-7a3f-7c41-9d2e-5f6a7b8c9d0e';
+    const title = (s: string) => (s === id ? 'Backend [api]' : undefined);
+    TestBed.configureTestingModule({ providers: [{ provide: Acp, useValue: { title } }] });
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    const other = id.replace('019b', '019c');
+    const { el } = await render(`ask @${id} and @${other}`);
+    const links = el.querySelectorAll('.markdown a');
+    expect([...links].map((a) => a.textContent)).toEqual(['@Backend [api]', '@019c1c2e']);
+    expect(links[0].getAttribute('href')).toBe(`/session/${id}`);
+    expect(links[0].hasAttribute('target')).toBe(false);
+    (links[0] as HTMLElement).click();
+    expect(navigate).toHaveBeenCalledWith(`/session/${id}`);
   });
 });

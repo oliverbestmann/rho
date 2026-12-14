@@ -13,11 +13,12 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { Router } from '@angular/router';
 import { Acp } from '../acp';
 import { drafts, written } from '../review/drafts';
 import { PlanComments, planBlocks, planMessage } from './plan-comments';
 import { HighlightCode } from '../highlight';
-import { MarkdownPipe } from '../markdown';
+import { linkSessions, MarkdownPipe, SESSION_LINK } from '../markdown';
 import { Settings } from '../settings';
 import { Speech } from './speech';
 
@@ -34,7 +35,7 @@ import { Speech } from './speech';
   ],
   host: { '[class]': "from() + ' ' + cls()", '[class.speakable]': 'speakable()' },
   template: `
-    @let html = text() | markdown;
+    @let html = linked() | markdown;
     @if (from() === 'agent') {
       <!-- Floated, so the text runs full width below the buttons. -->
       <div class="actions">
@@ -66,6 +67,7 @@ import { Speech } from './speech';
       [hidden]="commenting()"
       [innerHTML]="html"
       [appHighlight]="html"
+      (click)="follow($event)"
     ></div>
     @if (commenting()) {
       <div class="markdown comments">
@@ -234,6 +236,9 @@ export class ChatMessage {
     return untracked(() => this.commented() > 0);
   });
   private readonly acp = inject(Acp);
+  private readonly router = inject(Router);
+  /** The text with `@<session id>` mentions as links named by the session title. */
+  protected readonly linked = computed(() => linkSessions(this.text(), (id) => this.acp.title(id)));
   protected readonly speech = signal<Speech | undefined>(undefined);
   /** Shows the speaker button at the bottom; after an error it shows again beside the status. */
   protected readonly speakable = computed(() => this.from() === 'agent' && !this.speech());
@@ -275,6 +280,14 @@ export class ChatMessage {
     this.comments.set({});
     this.commenting.set(false);
     await this.acp.send(this.sessionId(), text);
+  }
+
+  /** Session links open in the app, not in a new tab. */
+  protected follow(e: MouseEvent) {
+    const href = (e.target as Element).closest('a')?.getAttribute('href');
+    if (!href?.startsWith(SESSION_LINK)) return;
+    e.preventDefault();
+    void this.router.navigateByUrl(href);
   }
 
   protected copied(ok: boolean) {
