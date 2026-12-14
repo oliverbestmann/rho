@@ -32,29 +32,32 @@ import { Speech } from './speech';
     MatIconModule,
     PlanComments,
   ],
-  host: { '[class]': "from() + ' ' + cls()" },
+  host: { '[class]': "from() + ' ' + cls()", '[class.speakable]': 'speakable()' },
   template: `
     @let html = text() | markdown;
     @if (from() === 'agent') {
-      <button
-        class="copy"
-        type="button"
-        title="Copy"
-        aria-label="Copy response"
-        [cdkCopyToClipboard]="text()"
-        (cdkCopyToClipboardCopied)="copied($event)"
-      >
-        <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
-      </button>
-      <button
-        class="edit"
-        type="button"
-        title="Comment"
-        aria-label="Comment on response"
-        (click)="commenting.set(!commenting())"
-      >
-        <mat-icon>rate_review</mat-icon>
-      </button>
+      <!-- Floated, so the text runs full width below the buttons. -->
+      <div class="actions">
+        <button
+          class="copy"
+          type="button"
+          title="Copy"
+          aria-label="Copy response"
+          [cdkCopyToClipboard]="text()"
+          (cdkCopyToClipboardCopied)="copied($event)"
+        >
+          <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
+        </button>
+        <button
+          class="edit"
+          type="button"
+          title="Comment"
+          aria-label="Comment on response"
+          (click)="commenting.set(!commenting())"
+        >
+          <mat-icon>rate_review</mat-icon>
+        </button>
+      </div>
     }
     <!-- Hidden, not removed: reading aloud takes its text. -->
     <div
@@ -94,7 +97,7 @@ import { Speech } from './speech';
       </div>
     }
     <!-- Hidden while the player shows; after an error it tries again. -->
-    @if (from() === 'agent' && (!speech() || speech()?.error())) {
+    @if (speakable() || speech()?.error()) {
       <button
         class="speak"
         type="button"
@@ -121,7 +124,8 @@ import { Speech } from './speech';
     }
     :host(.agent) {
       position: relative;
-      padding-right: 36px;
+      /* Contains the floated buttons. */
+      display: flow-root;
       /* Room for the copy, comment and speaker buttons. */
       min-height: 92px;
       align-self: flex-start;
@@ -129,12 +133,21 @@ import { Speech } from './speech';
       background: var(--mat-sys-tertiary-container);
       color: var(--mat-sys-on-tertiary-container);
     }
+    /* Text keeps the usual 16px from the edge; the buttons sit 4px from it. */
+    .actions {
+      float: right;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 2px -12px 0 4px;
+    }
+    /* The last line ends above the speaker button. */
+    :host(.agent.speakable) {
+      padding-bottom: 16px;
+    }
     .copy,
     .edit,
     .speak {
-      position: absolute;
-      top: 4px;
-      right: 4px;
       display: flex;
       padding: 4px;
       border: none;
@@ -144,11 +157,9 @@ import { Speech } from './speech';
       opacity: 0.5;
       cursor: pointer;
     }
-    .edit {
-      top: 32px;
-    }
     .speak {
-      top: auto;
+      position: absolute;
+      right: 4px;
       bottom: 4px;
     }
     .copy:hover,
@@ -224,6 +235,8 @@ export class ChatMessage {
   });
   private readonly acp = inject(Acp);
   protected readonly speech = signal<Speech | undefined>(undefined);
+  /** Shows the speaker button at the bottom; after an error it shows again beside the status. */
+  protected readonly speakable = computed(() => this.from() === 'agent' && !this.speech());
   private readonly settings = inject(Settings);
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
 
