@@ -1,5 +1,6 @@
 import { Component, computed, input, model, output } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
+import { tagsOf } from '../sessions/list';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import {
   MatAutocompleteModule,
@@ -227,7 +228,7 @@ export class Composer {
   });
 
   /**
-   * Sessions whose title holds the `@word` that ends the draft.
+   * Sessions whose title holds the `@word` that ends the draft, without sessions of the API (ADR 0089).
    * shortcut: only at the end of the draft, not at the cursor; track the cursor if mentions mid-text are common.
    */
   protected readonly mentions = computed(() => {
@@ -235,6 +236,7 @@ export class Composer {
     if (!match) return [];
     const word = match[1].toLowerCase();
     return this.sessions()
+      .filter((s) => !tagsOf(s).includes('api'))
       .filter((s) => (s.title ?? s.sessionId).toLowerCase().includes(word))
       .slice(0, 8);
   });

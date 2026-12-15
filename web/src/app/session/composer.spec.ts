@@ -72,6 +72,7 @@ describe('Composer', () => {
     const sessions = [
       { sessionId: 's1', cwd: '/a', title: 'Backend API' },
       { sessionId: 's2', cwd: '/b', title: 'Web client' },
+      { sessionId: 's3', cwd: '/c', title: 'API ticket', _meta: { rho: { tags: ['api'] } } },
     ];
     fixture.componentRef.setInput('sessions', sessions);
     fixture.componentRef.setInput('draft', 'ask @ap');
