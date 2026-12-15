@@ -25,7 +25,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { Acp, Ask, Opened } from '../acp';
 import type { Entry } from './session-state';
 import { loadHighlighter } from '../highlight';
-import { dir } from '../sessions/list';
+import { dir, recentSessions } from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { ContextUsage } from './context-usage';
@@ -114,9 +114,9 @@ export class Session {
   protected readonly others = computed(() =>
     (this.sessions.value() ?? []).filter((s) => s.sessionId !== this.id()),
   );
-  /** The five last updated sessions, plus this one if it is older. */
+  /** For the switcher. */
   protected readonly recent = computed(() =>
-    (this.sessions.value() ?? []).filter((s, i) => i < 5 || s.sessionId === this.id()),
+    recentSessions(this.sessions.value() ?? [], this.id()),
   );
 
   /**

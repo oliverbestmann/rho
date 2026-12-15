@@ -67,6 +67,12 @@ export function withTags(sessions: acp.SessionInfo[], selected: string[]) {
   });
 }
 
+/** The five last updated sessions plus `current` if it is older, leaving out other sessions of the API. */
+export function recentSessions(sessions: acp.SessionInfo[], current: string) {
+  const shown = sessions.filter((s) => s.sessionId === current || !tagsOf(s).includes('api'));
+  return shown.filter((s, i) => i < 5 || s.sessionId === current);
+}
+
 /** A hue (0-359) from the working directory, so sessions of one directory share a color. */
 export function hue(cwd: string) {
   let h = 0;

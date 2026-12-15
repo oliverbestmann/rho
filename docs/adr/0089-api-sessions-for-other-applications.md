@@ -101,10 +101,12 @@ older sessions of the API get it too. The web overview hides sessions of
 the API until an API tag (`api`, `user:<name>` or `preset:<name>`) is
 selected, so they do not crowd out the sessions people work in.
 
-## Amendment 2 (2026-12-14): hidden in the quick switch and `@` suggestions
+## Amendment 2 (2026-12-14): hidden in the quick switch, `@` suggestions and session switcher
 
 The Ctrl-K quick switch hides sessions of the API too, unless a word of
 the query is `api`. It now also matches the query against a session's
 tags, so `api crm` finds the sessions of the user `crm`.
 
-The `@` session suggestions in the composer leave them out as well.
+The `@` session suggestions in the composer and the session switcher in
+a session's toolbar leave them out as well; the switcher still shows the
+current session if it is one.

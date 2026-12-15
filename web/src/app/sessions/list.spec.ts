@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { allTags, matches, tagKind, tagsOf, withTags } from './list';
+import { allTags, matches, recentSessions, tagKind, tagsOf, withTags } from './list';
 
 const session = (sessionId: string, tags?: unknown, title?: string): acp.SessionInfo => ({
   sessionId,
@@ -70,5 +70,15 @@ describe('session tags', () => {
     expect(ids(['api'])).toEqual(['e']);
     expect(ids(['user:crm', 'web'])).toEqual(['e']);
     expect(ids(['preset:t'])).toEqual(['e']);
+  });
+});
+
+describe('recentSessions', () => {
+  it('lists five sessions without other sessions of the API, plus the current one', () => {
+    const all = [session('a1', ['api']), ...'bcdefg'.split('').map((id) => session(id))];
+    const ids = (current: string) => recentSessions(all, current).map((s) => s.sessionId);
+    expect(ids('b')).toEqual(['b', 'c', 'd', 'e', 'f']);
+    expect(ids('g')).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
+    expect(ids('a1')).toEqual(['a1', 'b', 'c', 'd', 'e']);
   });
 });
