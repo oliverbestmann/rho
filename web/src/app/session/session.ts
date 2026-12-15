@@ -25,7 +25,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { Acp, Ask, Opened } from '../acp';
 import type { Entry } from './session-state';
 import { loadHighlighter } from '../highlight';
-import { dir, recentSessions } from '../sessions/list';
+import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { ContextUsage } from './context-usage';
@@ -202,6 +202,12 @@ export class Session {
       if (draft) localStorage.setItem(key, draft);
       else localStorage.removeItem(key);
     });
+    // The project tag comes from the session list, the directory from the open session.
+    effect(() => {
+      const info = this.sessions.value()?.find((s) => s.sessionId === this.id());
+      document.title = pageTitle(info ? tagsOf(info) : [], this.cwd());
+    });
+    destroyRef.onDestroy(() => (document.title = 'rho'));
     // The switcher keeps this component: start the next session at its end.
     afterRenderEffect(() => {
       this.id();

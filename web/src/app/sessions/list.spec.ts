@@ -1,5 +1,5 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { allTags, matches, recentSessions, tagKind, tagsOf, withTags } from './list';
+import { allTags, matches, pageTitle, recentSessions, tagKind, tagsOf, withTags } from './list';
 
 const session = (sessionId: string, tags?: unknown, title?: string): acp.SessionInfo => ({
   sessionId,
@@ -80,5 +80,13 @@ describe('recentSessions', () => {
     expect(ids('b')).toEqual(['b', 'c', 'd', 'e', 'f']);
     expect(ids('g')).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
     expect(ids('a1')).toEqual(['a1', 'b', 'c', 'd', 'e']);
+  });
+});
+
+describe('pageTitle', () => {
+  it('names the project, else the directory', () => {
+    expect(pageTitle(['x', 'project:weaseway'], '/w/rho')).toBe('rho (weaseway)');
+    expect(pageTitle([], '/w/player-service')).toBe('rho (player-service)');
+    expect(pageTitle([], '')).toBe('rho');
   });
 });

@@ -73,6 +73,12 @@ export function recentSessions(sessions: acp.SessionInfo[], current: string) {
   return shown.filter((s, i) => i < 5 || s.sessionId === current);
 }
 
+/** The page title of a session: `rho (<project>)`, else `rho (<last part of cwd>)`. */
+export function pageTitle(tags: string[], cwd: string) {
+  const where = tags.find((t) => t.startsWith('project:'))?.slice(8) || (cwd && dir(cwd));
+  return where ? `rho (${where})` : 'rho';
+}
+
 /** A hue (0-359) from the working directory, so sessions of one directory share a color. */
 export function hue(cwd: string) {
   let h = 0;
