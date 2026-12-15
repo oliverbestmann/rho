@@ -63,17 +63,14 @@ describe('ChatMessage comment gestures', () => {
     Object.assign(new Event(type), { pointerType, button: 0, clientX: x, clientY: 0 });
   const commenting = (el: HTMLElement) => !!el.querySelector('app-plan-comments');
 
-  it('opens comment mode when the mouse is held still, not while it drags', async () => {
+  it('opens comment mode on a double click, not on mouse clicks counted as taps', async () => {
     const { el, stable } = await render('First');
-    vi.useFakeTimers();
-    el.dispatchEvent(pointer('pointerdown', 'mouse'));
-    el.dispatchEvent(pointer('pointermove', 'mouse', 30));
-    vi.advanceTimersByTime(1000);
+    el.dispatchEvent(pointer('pointerup', 'mouse'));
+    el.dispatchEvent(pointer('pointerup', 'mouse'));
     await stable();
     expect(commenting(el)).toBe(false);
 
-    el.dispatchEvent(pointer('pointerdown', 'mouse'));
-    vi.advanceTimersByTime(600);
+    el.dispatchEvent(new MouseEvent('dblclick', { clientY: 0 }));
     await stable();
     expect(commenting(el)).toBe(true);
   });

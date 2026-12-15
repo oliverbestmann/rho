@@ -39,10 +39,8 @@ import { Speech } from './speech';
     '[class]': "from() + ' ' + cls()",
     '[class.speakable]': 'speakable()',
     '[class.commenting]': 'commenting()',
-    '(pointerdown)': 'press($event)',
-    '(pointermove)': 'moved($event)',
+    '(dblclick)': 'doubleClicked($event)',
     '(pointerup)': 'release($event)',
-    '(pointercancel)': 'release()',
   },
   template: `
     @let html = linked() | markdown;
@@ -311,31 +309,17 @@ export class ChatMessage {
     await this.acp.send(this.sessionId(), text);
   }
 
-  /** A mouse button held down on the response. */
-  private pressed?: { x: number; y: number; timer: ReturnType<typeof setTimeout> };
   /** The last tap, to tell a double tap. */
   private tapped?: { x: number; y: number; at: number };
 
-  /**
-   * Holding the mouse still on a response opens comment mode; dragging selects text.
-   * Touch uses a double tap (`release`), since a long touch selects text.
-   */
-  protected press(e: PointerEvent) {
-    this.release();
-    if (!this.canComment(e) || e.pointerType !== 'mouse' || e.button !== 0) return;
-    const timer = setTimeout(() => this.startCommenting(e.clientY), LONG_PRESS_MS);
-    this.pressed = { x: e.clientX, y: e.clientY, timer };
+  /** A double click on a response opens comment mode. */
+  protected doubleClicked(e: MouseEvent) {
+    if (this.canComment(e)) this.startCommenting(e.clientY);
   }
 
-  protected moved(e: PointerEvent) {
-    const p = this.pressed;
-    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 5) this.release();
-  }
-
-  protected release(e?: PointerEvent) {
-    clearTimeout(this.pressed?.timer);
-    this.pressed = undefined;
-    if (!e || e.pointerType === 'mouse' || !this.canComment(e)) return;
+  /** A double tap on a response opens comment mode; touch browsers do not all send `dblclick`. */
+  protected release(e: PointerEvent) {
+    if (e.pointerType === 'mouse' || !this.canComment(e)) return;
     const t = this.tapped;
     const at = Date.now();
     if (t && at - t.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 30) {
@@ -354,8 +338,7 @@ export class ChatMessage {
 
   /** Opens comment mode with the comment box of the block at height `y`. */
   private startCommenting(y: number) {
-    this.pressed = undefined;
-    // Holding or tapping may have selected a word.
+    // A double click or tap may have selected a word.
     window.getSelection()?.removeAllRanges();
     this.commenting.set(true);
     afterNextRender(() => this.selectAt(y), { injector: this.injector });
@@ -391,7 +374,6 @@ export class ChatMessage {
   }
 }
 
-const LONG_PRESS_MS = 500;
 const DOUBLE_TAP_MS = 300;
 
 /** FNV-1a over the UTF-16 code units, as hex: a short key for a text. */
