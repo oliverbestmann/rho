@@ -38,6 +38,7 @@ import { Speech } from './speech';
   host: {
     '[class]': "from() + ' ' + cls()",
     '[class.speakable]': 'speakable()',
+    '[class.commenting]': 'commenting()',
     '(pointerdown)': 'press($event)',
     '(pointermove)': 'moved($event)',
     '(pointerup)': 'release($event)',
@@ -145,6 +146,11 @@ import { Speech } from './speech';
       max-width: 100%;
       background: var(--mat-sys-tertiary-container);
       color: var(--mat-sys-on-tertiary-container);
+    }
+    /* Inside the bubble, so the layout does not move when comment mode opens. */
+    :host(.agent.commenting) {
+      outline: 2px solid var(--mat-sys-tertiary);
+      outline-offset: -2px;
     }
     /* Text keeps the usual 16px from the edge; the buttons sit 4px from it. */
     .actions {
