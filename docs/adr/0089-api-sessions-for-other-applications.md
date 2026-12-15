@@ -100,3 +100,9 @@ Sessions of the API also get the derived tag `preset:<name>`, read from
 older sessions of the API get it too. The web overview hides sessions of
 the API until an API tag (`api`, `user:<name>` or `preset:<name>`) is
 selected, so they do not crowd out the sessions people work in.
+
+## Amendment 2 (2026-12-14): hidden in the quick switch
+
+The Ctrl-K quick switch hides sessions of the API too, unless a word of
+the query is `api`. It now also matches the query against a session's
+tags, so `api crm` finds the sessions of the user `crm`.

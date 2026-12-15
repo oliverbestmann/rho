@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { Acp } from '../acp';
 import { Autofocus } from '../autofocus';
-import { dir } from './list';
+import { dir, tagsOf } from './list';
 
 /** The query's characters appear in this order in `text`, like `q.*u.*e.*r.*y`; spaces are ignored. */
 export function fuzzyMatch(query: string, text: string) {
@@ -17,7 +17,22 @@ export function fuzzyMatch(query: string, text: string) {
   return true;
 }
 
-/** Ctrl-K opens a search over the titles and directories of all sessions; Enter opens the selected one. */
+/**
+ * The sessions whose title, directory or tags `fuzzyMatch` the query. Sessions
+ * of the API (ADR 0089) show only when a word of the query is `api`.
+ */
+export function searchSessions(sessions: acp.SessionInfo[], query: string) {
+  const api = query.toLowerCase().split(/\s+/).includes('api');
+  return sessions.filter((s) => {
+    const tags = tagsOf(s);
+    return (
+      (api || !tags.includes('api')) &&
+      fuzzyMatch(query, `${s.title ?? ''} ${s.cwd} ${tags.join(' ')}`)
+    );
+  });
+}
+
+/** Ctrl-K opens a search over the titles, directories and tags of all sessions; Enter opens the selected one. */
 @Component({
   selector: 'app-quick-switch',
   imports: [Autofocus],
@@ -122,9 +137,7 @@ export class QuickSwitch {
   /** Loaded each time the search opens; undefined while loading. */
   protected readonly sessions = signal<acp.SessionInfo[] | undefined>(undefined);
   protected readonly results = computed(() =>
-    (this.sessions() ?? [])
-      .filter((s) => fuzzyMatch(this.query(), `${s.title ?? ''} ${s.cwd}`))
-      .slice(0, 50),
+    searchSessions(this.sessions() ?? [], this.query()).slice(0, 50),
   );
 
   constructor() {
