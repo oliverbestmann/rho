@@ -45,7 +45,7 @@
                 ];
             };
             nodejs = pkgs.nodejs_26;
-            npmDepsHash = "sha256-KJy49+Gfzqu5awKBRT9FYf2BHvsoac0uAZHnf6QOyx4=";
+            npmDepsHash = "sha256-13uajuQM1B3QL7Fl62/E5stK7XEp+u5C//eesRzRkfQ=";
             NG_CLI_ANALYTICS = "false";
             # sass-embedded ships a prebuilt `dart`, linked for FHS systems.
             nativeBuildInputs = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;

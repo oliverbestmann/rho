@@ -8,7 +8,6 @@ import {
   input,
 } from '@angular/core';
 import type { Terminal as Xterm } from '@xterm/xterm';
-import type { FitAddon } from '@xterm/addon-fit';
 
 /** Terminal output rendered by xterm.js, which loads on first use. */
 @Component({
@@ -35,16 +34,15 @@ export class TerminalView {
   readonly data = input.required<string>();
 
   private term?: Xterm;
-  private fit?: FitAddon;
   private written = 0;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   constructor() {
-    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const host = this.host;
     const destroyRef = inject(DestroyRef);
     afterNextRender(async () => {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([
+      const [{ Terminal }] = await Promise.all([
         import('@xterm/xterm'),
-        import('@xterm/addon-fit'),
         // xterm measures the cell size once, so the font must be there first.
         document.fonts.load('13px Iosevka').catch(() => undefined),
       ]);
@@ -66,8 +64,6 @@ export class TerminalView {
           cursor: style.backgroundColor,
         },
       });
-      this.fit = new FitAddon();
-      this.term.loadAddon(this.fit);
       this.term.open(host);
       const resize = new ResizeObserver(() => this.resize());
       resize.observe(host);
@@ -90,12 +86,33 @@ export class TerminalView {
     this.written = data.length;
   }
 
-  /** Width from the fit addon; height grows with the output, so it never scrolls. */
+  /**
+   * As many columns as fit the host; height grows with the output, so it never scrolls.
+   * Not xterm's fit addon: it keeps 14px free for a scrollbar this terminal never shows.
+   */
   private resize() {
     const term = this.term;
-    const cols = this.fit?.proposeDimensions()?.cols;
-    if (!term || !cols) return;
+    if (!term) return;
+    const style = getComputedStyle(this.host);
+    const width =
+      this.host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const cell = cellWidth(term);
+    const cols = cell ? Math.floor(width / cell) : 0;
+    if (cols < 1) return;
     const rows = Math.max(term.buffer.active.length, 1);
     if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
   }
+}
+
+/**
+ * The CSS width of one character cell, 0 before xterm measured it.
+ * shortcut: xterm has no public API for it (the fit addon reads the same field); check it on xterm upgrades.
+ */
+function cellWidth(term: Xterm): number {
+  const core = (
+    term as unknown as {
+      _core?: { _renderService?: { dimensions?: { css?: { cell?: { width?: number } } } } };
+    }
+  )._core;
+  return core?._renderService?.dimensions?.css?.cell?.width ?? 0;
 }
