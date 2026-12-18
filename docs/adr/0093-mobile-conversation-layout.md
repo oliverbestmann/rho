@@ -33,6 +33,10 @@ The design was worked out as static mockups, kept in
 - **Settings in a sheet.** The summary under the title ("Opus 5.5 · high ·
   write") opens a bottom sheet with the models, thinking as a segmented
   button and the profiles as tiles. The panel under the title is gone.
+  The short model list holds the current model and the last ones picked in
+  this browser (kept in localStorage); "All N models" opens the full list
+  in place, without a search. A tap on the scrim closes the sheet; a swipe
+  down does not.
 - **Composer.** Attach image is the left button. While a turn runs, stop
   shows; once there is text, a queue button joins it and attach hides, so
   the field keeps its width. rho queues text only, so images still wait

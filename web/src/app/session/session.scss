@@ -29,33 +29,35 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
   line-height: 1.25;
+  text-align: start;
   cursor: pointer;
 
   > * {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
-.dir {
-  font: var(--mat-sys-label-medium);
-  color: var(--mat-sys-on-surface-variant);
-}
-
-// Under the toolbar, as wide as the messages; one setting per row, so long
-// model and profile names fit.
-.info {
+.summary {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px max(16px, calc((100% - 868px) / 2)) 12px;
-  background: var(--mat-sys-surface-container);
-  font: var(--mat-sys-body-medium);
-  overflow-wrap: anywhere;
+  align-items: center;
+  font: var(--mat-sys-label-medium);
+  color: var(--mat-sys-primary);
 
-  .dir {
-    margin-bottom: 4px;
+  mat-icon {
+    flex: none;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
   }
 }
 

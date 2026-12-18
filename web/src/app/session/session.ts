@@ -19,7 +19,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectChange } from '@angular/material/select';
+import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask, Opened } from '../acp';
 import { loadHighlighter } from '../highlight';
@@ -28,9 +28,10 @@ import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { ContextUsage } from './context-usage';
 import { ChatMessage } from './message';
-import { OptionSelect, optionSummary } from './option-select';
+import { optionSummary, SelectOption } from './options';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
+import { SettingsSheet } from './settings-sheet';
 import { groupSteps, Steps } from './steps';
 import { ToolCard } from './tool-card';
 import { Working } from './working';
@@ -44,7 +45,6 @@ import { Working } from './working';
     ChatMessage,
     Composer,
     ContextUsage,
-    OptionSelect,
     QueuedList,
     SessionSwitcher,
     Steps,
@@ -71,8 +71,6 @@ export class Session {
     source: this.id,
     computation: () => [],
   });
-  /** The full title, directory and settings, opened from the title. */
-  protected readonly showInfo = linkedSignal({ source: this.id, computation: () => false });
 
   protected readonly commands = computed(() => this.shown()?.state.commands() ?? []);
   /** Synchronous, unlike a resource: a session opened before shows at once. */
@@ -165,12 +163,19 @@ export class Session {
   }
 
   protected readonly dir = dir;
+  private readonly sheet = inject(MatBottomSheet);
+
+  /** The session's tags; they come from the session list. */
+  private readonly tags = computed(() => {
+    const info = this.sessions.value()?.find((s) => s.sessionId === this.id());
+    return info ? tagsOf(info) : [];
+  });
 
   protected readonly title = computed(() => this.shown()?.state.title() ?? 'Session');
   protected readonly cwd = computed(() => this.shown()?.state.cwd() ?? '');
   /** Profile, model and thinking, changed from the title's menu. */
   protected readonly options = computed(() =>
-    (this.shown()?.state.options() ?? []).filter((o) => o.type === 'select'),
+    (this.shown()?.state.options() ?? []).filter((o): o is SelectOption => o.type === 'select'),
   );
   /** Shown under the title, after the directory. */
   protected readonly summary = computed(() => optionSummary(this.options()));
@@ -205,10 +210,7 @@ export class Session {
       else localStorage.removeItem(key);
     });
     // The project tag comes from the session list, the directory from the open session.
-    effect(() => {
-      const info = this.sessions.value()?.find((s) => s.sessionId === this.id());
-      document.title = pageTitle(info ? tagsOf(info) : [], this.cwd());
-    });
+    effect(() => (document.title = pageTitle(this.tags(), this.cwd())));
     destroyRef.onDestroy(() => (document.title = 'rho'));
     // The switcher keeps this component: start the next session at its end.
     afterRenderEffect(() => {
@@ -274,7 +276,25 @@ export class Session {
     this.scrollToEnd();
   }
 
-  protected async setOption(option: acp.SessionConfigOption, change: MatSelectChange<string>) {
+  /** Title, directory and settings in a bottom sheet. */
+  protected openSettings() {
+    const project = computed(() =>
+      this.tags()
+        .find((t) => t.startsWith('project:'))
+        ?.slice(8),
+    );
+    this.sheet.open(SettingsSheet, {
+      data: {
+        title: this.title,
+        cwd: this.cwd,
+        project,
+        options: this.options,
+        set: (option: SelectOption, value: string) => void this.setOption(option, value),
+      },
+    });
+  }
+
+  protected async setOption(option: SelectOption, value: string) {
     const agent = this.acp.agent();
     const state = this.opened()?.state;
     if (!agent || !state) return;
@@ -282,13 +302,11 @@ export class Session {
       const res = await agent.request(acp.methods.agent.session.setConfigOption, {
         sessionId: this.id(),
         configId: option.id,
-        value: change.value,
+        value,
       });
       state.options.set(res.configOptions);
     } catch (e) {
       this.acp.report(e);
-      // Back to the value rho still has.
-      change.source.value = option.currentValue;
     }
   }
 

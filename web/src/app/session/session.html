@@ -2,18 +2,10 @@
   <a matIconButton routerLink="/" aria-label="Back">
     <mat-icon>arrow_back</mat-icon>
   </a>
-  <span
-    class="title"
-    role="button"
-    tabindex="0"
-    aria-controls="session-info"
-    [attr.aria-expanded]="showInfo()"
-    (click)="showInfo.set(!showInfo())"
-    (keydown.enter)="showInfo.set(!showInfo())"
-  >
+  <button class="title" aria-haspopup="dialog" (click)="openSettings()">
     <span class="name">{{ title() }}</span>
-    <span class="dir">{{ dir(cwd()) }}{{ summary() ? ' · ' + summary() : '' }}</span>
-  </span>
+    <span class="summary">{{ summary() || dir(cwd()) }}<mat-icon>arrow_drop_down</mat-icon></span>
+  </button>
   @if (usage(); as usage) {
     <app-context-usage [usage]="usage" [sessionId]="id()" />
   }
@@ -24,15 +16,6 @@
     (opened)="sessions.reload()"
   />
 </mat-toolbar>
-@if (showInfo()) {
-  <div class="info" id="session-info">
-    <div class="full-title">{{ title() }}</div>
-    <div class="dir">{{ cwd() }}</div>
-    @for (option of options(); track option.id) {
-      <app-option-select [option]="option" (selected)="setOption(option, $event)" />
-    }
-  </div>
-}
 <div class="stream">
   <div class="scroller" #scroller>
     <main>

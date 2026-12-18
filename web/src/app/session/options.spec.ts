@@ -1,5 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
-import { currentName, optionSummary } from './option-select';
+import { currentName, optionSummary } from './options';
 
 type Select = acp.SessionConfigOption & { type: 'select' };
 const select = (category: string, currentValue: string, names: Record<string, string>) =>
@@ -13,13 +13,13 @@ const select = (category: string, currentValue: string, names: Record<string, st
   }) as Select;
 
 describe('optionSummary', () => {
-  it('puts the thinking level into the model name', () => {
+  it('joins model, thinking and profile', () => {
     const model = select('model', 'o', { o: 'Claude Opus 5.5 (anthropic)', g: 'GPT' });
     const thinking = select('thought_level', 'h', { h: 'high' });
     const profile = select('mode', 'w', { w: 'Write' });
-    expect(optionSummary([profile, model, thinking])).toBe('Opus 5.5 (anthropic, high)');
-    expect(optionSummary([select('model', 'g', { g: 'GPT' }), thinking])).toBe('GPT (high)');
-    expect(optionSummary([model])).toBe('Opus 5.5 (anthropic)');
+    expect(optionSummary([profile, model, thinking])).toBe('Opus 5.5 · high · write');
+    expect(optionSummary([select('model', 'g', { g: 'GPT' }), thinking])).toBe('GPT · high');
+    expect(optionSummary([model])).toBe('Opus 5.5');
     expect(optionSummary([profile])).toBe('');
   });
 });
