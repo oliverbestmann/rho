@@ -54,6 +54,9 @@
               }
             },
             "development": {
+              "fileReplacements": [
+                { "replace": "src/app/dev/mock.ts", "with": "src/app/dev/mock.dev.ts" }
+              ],
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true

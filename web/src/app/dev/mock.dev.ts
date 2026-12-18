@@ -1,0 +1,436 @@
+import type * as acp from '@agentclientprotocol/sdk';
+import { configOptions, Scene, scenes, Script, Step, turnFor } from './scenes';
+
+/**
+ * An in-memory rho for development (ADR 0093): it speaks ACP with rho's
+ * `_meta.rho` fields over a `Stream`, plays scripted turns with delays and
+ * asks plan approvals and questions. All tabs of a page share one world.
+ */
+// Not typed with `Mock`: this file replaces `./mock`, so it cannot import it.
+export const mock: { url: string; connect(): acp.Stream } = {
+  url: 'mock:',
+  connect: () => new Connection(world()).stream,
+};
+
+type Message = acp.AnyMessage;
+type Json = Record<string, unknown>;
+
+interface Session {
+  info: acp.SessionInfo;
+  options: acp.SessionConfigOption[];
+  updates: acp.SessionUpdate[];
+  running: boolean;
+  queue: { id: number; text: string }[];
+  /** Prompts steered into the running turn, shown at its next step. */
+  steered: string[];
+  /** Stops the running turn. */
+  stop?: AbortController;
+  /** A plan approval or question form waiting for an answer. */
+  asked?: { method: string; params: Json; answer(result: Json | undefined): void };
+}
+
+class World {
+  readonly sessions = new Map<string, Session>();
+  readonly connections = new Set<Connection>();
+  private seq = 0;
+
+  constructor() {
+    for (const scene of scenes()) void this.start(scene);
+  }
+
+  /** The scene's history in order, then its live turn. */
+  private async start(scene: Scene) {
+    const s = this.add(scene.info);
+    for (const turn of scene.history) await this.play(s, turn, false);
+    if (scene.live) void this.turn(s, scene.live.prompt, scene.live.script, scene.live.slow);
+  }
+
+  add(info: acp.SessionInfo): Session {
+    const s: Session = {
+      info,
+      options: configOptions(),
+      updates: [],
+      running: false,
+      queue: [],
+      steered: [],
+    };
+    this.sessions.set(info.sessionId, s);
+    return s;
+  }
+
+  /** Records an update and sends it to the connections that loaded the session. */
+  emit(s: Session, update: acp.SessionUpdate, except?: Connection) {
+    s.updates.push(update);
+    s.info = { ...s.info, updatedAt: new Date().toISOString() };
+    for (const c of this.connections)
+      if (c !== except && c.loaded.has(s.info.sessionId))
+        c.notify('session/update', { sessionId: s.info.sessionId, update });
+  }
+
+  /** `_meta.rho` state that is not part of the transcript. */
+  state(s: Session, rho: Json) {
+    const update: acp.SessionUpdate = { sessionUpdate: 'session_info_update', _meta: { rho } };
+    for (const c of this.connections)
+      if (c.loaded.has(s.info.sessionId))
+        c.notify('session/update', { sessionId: s.info.sessionId, update });
+  }
+
+  setRunning(s: Session, on: boolean) {
+    s.running = on;
+    s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), running: on } } };
+    this.state(s, { running: on });
+  }
+
+  setQueue(s: Session, queue: Session['queue']) {
+    s.queue = queue;
+    this.state(s, { queue });
+  }
+
+  enqueue(s: Session, text: string) {
+    this.setQueue(s, [...s.queue, { id: ++this.seq, text }]);
+  }
+
+  /** Runs a turn for `prompt`, then the queued prompts; resolves with the stop reason. */
+  async turn(
+    s: Session,
+    prompt: string,
+    script = turnFor(prompt),
+    slow = 1,
+    from?: Connection,
+  ): Promise<acp.StopReason> {
+    if (prompt) this.emit(s, userChunk(prompt), from);
+    this.setRunning(s, true);
+    const stop = new AbortController();
+    s.stop = stop;
+    const reason = await this.play(s, script, true, stop.signal, slow).then(
+      () => 'end_turn' as const,
+      () => 'cancelled' as const,
+    );
+    s.stop = undefined;
+    this.setRunning(s, false);
+    // rho holds its queue after a stop.
+    const next = reason === 'end_turn' ? s.queue[0] : undefined;
+    if (next) {
+      this.setQueue(s, s.queue.slice(1));
+      void this.turn(s, next.text);
+    }
+    return reason;
+  }
+
+  /** Plays a script; without `live` at once and into the history only. */
+  async play(s: Session, script: Script, live: boolean, abort?: AbortSignal, slow = 1) {
+    const wait = (ms: number) => (live ? sleep(ms * slow, abort) : Promise.resolve());
+    for (const step of script) {
+      for (const text of s.steered.splice(0)) this.emit(s, userChunk(text));
+      if (step.kind !== 'ask') await this.step(s, step, live, wait);
+      // History has no open questions.
+      else if (live) await this.play(s, step.then(await this.ask(s, step)), live, abort, slow);
+    }
+  }
+
+  private async step(
+    s: Session,
+    step: Exclude<Step, { kind: 'ask' }>,
+    live: boolean,
+    wait: (ms: number) => Promise<void>,
+  ) {
+    switch (step.kind) {
+      case 'prompt':
+        this.emit(s, userChunk(step.text));
+        return;
+      case 'start':
+        this.emit(s, { sessionUpdate: 'tool_call', ...step.call, status: 'in_progress' });
+        return;
+      case 'end':
+        this.emit(s, {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: step.id,
+          status: step.failed ? 'failed' : 'completed',
+        });
+        return;
+      case 'think':
+      case 'say': {
+        const sessionUpdate = step.kind === 'think' ? 'agent_thought_chunk' : 'agent_message_chunk';
+        for (const piece of live ? pieces(step.text) : [step.text]) {
+          this.emit(s, { sessionUpdate, content: { type: 'text', text: piece } });
+          await wait(step.kind === 'think' ? 90 : 35);
+        }
+        return;
+      }
+      case 'tool': {
+        const { call, output, ms = 600 } = step;
+        this.emit(s, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
+        for (const line of output ?? []) {
+          await wait(ms / Math.max(1, output!.length));
+          this.emit(s, {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: call.toolCallId,
+            _meta: { terminal_output: { terminal_id: call.toolCallId, data: line + '\r\n' } },
+          });
+        }
+        if (!output) await wait(ms);
+        this.emit(s, {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: call.toolCallId,
+          status: step.failed ? 'failed' : 'completed',
+        });
+        return;
+      }
+      case 'usage':
+        this.emit(s, {
+          sessionUpdate: 'usage_update',
+          used: step.used,
+          size: 200_000,
+          cost: { amount: step.cost, currency: 'USD' },
+          _meta: {
+            rho: {
+              model: 'anthropic/claude-opus-5-5',
+              request: { input: 1200, output: 900, cacheRead: step.used - 2100, cacheWrite: 0 },
+              session: { input: 9000, output: 7000, cacheRead: step.used * 4, cacheWrite: 30000 },
+              cacheHitRate: 0.93,
+              cacheTtlSecs: 300,
+              historyBytes: step.used * 4,
+              requestBytes: step.used * 4 + 9000,
+              epochRequests: 12,
+            },
+          },
+        });
+        return;
+      case 'title':
+        s.info = { ...s.info, title: step.title };
+        this.emit(s, { sessionUpdate: 'session_info_update', title: step.title });
+        return;
+    }
+  }
+
+  /** Sends the question to the first connection that has the session, and to later ones. */
+  ask(s: Session, step: Extract<Step, { kind: 'ask' }>): Promise<Json | undefined> {
+    const params = { ...step.params, sessionId: s.info.sessionId };
+    return new Promise((done) => {
+      s.asked = {
+        method: step.method,
+        params,
+        answer: (result) => {
+          s.asked = undefined;
+          for (const c of this.connections) c.withdraw(s);
+          done(result);
+        },
+      };
+      for (const c of this.connections) if (c.loaded.has(s.info.sessionId)) c.put(s);
+      s.stop?.signal.addEventListener('abort', () => s.asked?.answer(undefined), { once: true });
+    });
+  }
+}
+
+let shared: World | undefined;
+function world() {
+  return (shared ??= new World());
+}
+
+/** One client: JSON-RPC over an in-memory `Stream`. */
+class Connection {
+  readonly loaded = new Set<string>();
+  readonly stream: acp.Stream;
+  private out!: ReadableStreamDefaultController<Message>;
+  private seq = 0;
+  private readonly waiting = new Map<number, (result: Json | undefined) => void>();
+  /** The request id of the question shown per session. */
+  private readonly shown = new Map<string, number>();
+
+  constructor(private readonly world: World) {
+    world.connections.add(this);
+    const readable = new ReadableStream<Message>({
+      start: (c) => (this.out = c),
+      cancel: () => this.close(),
+    });
+    const writable = new WritableStream<Message>({
+      // Not awaited: a prompt answers when its turn ends.
+      write: (m) => void this.receive(m as Json),
+      close: () => this.close(),
+      abort: () => this.close(),
+    });
+    this.stream = { readable, writable };
+  }
+
+  private close() {
+    this.world.connections.delete(this);
+  }
+
+  notify(method: string, params: unknown) {
+    this.out.enqueue({ jsonrpc: '2.0', method, params } as Message);
+  }
+
+  /** Shows the session's open question, if any and not shown yet. */
+  put(s: Session) {
+    const asked = s.asked;
+    if (!asked || this.shown.has(s.info.sessionId)) return;
+    const id = ++this.seq;
+    this.shown.set(s.info.sessionId, id);
+    this.waiting.set(id, (result) => asked.answer(result));
+    this.out.enqueue({ jsonrpc: '2.0', id, method: asked.method, params: asked.params } as Message);
+  }
+
+  /** Answered elsewhere or stopped: the client drops the question. */
+  withdraw(s: Session) {
+    const id = this.shown.get(s.info.sessionId);
+    if (id === undefined) return;
+    this.shown.delete(s.info.sessionId);
+    if (this.waiting.delete(id)) this.notify('$/cancel_request', { requestId: id });
+  }
+
+  private async receive(m: Json) {
+    if (typeof m['method'] !== 'string') {
+      // An answer to `put`.
+      const done = this.waiting.get(m['id'] as number);
+      this.waiting.delete(m['id'] as number);
+      done?.((m['result'] as Json | undefined) ?? undefined);
+      return;
+    }
+    const params = (m['params'] ?? {}) as Json;
+    if (!('id' in m)) return this.notification(m['method'], params);
+    try {
+      const result = await this.request(m['method'], params);
+      this.out.enqueue({ jsonrpc: '2.0', id: m['id'], result } as Message);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.out.enqueue({
+        jsonrpc: '2.0',
+        id: m['id'],
+        error: { code: -32603, message },
+      } as Message);
+    }
+  }
+
+  private notification(method: string, params: Json) {
+    if (method === 'session/cancel') this.session(params).stop?.abort();
+  }
+
+  private session(params: Json) {
+    const s = this.world.sessions.get(params['sessionId'] as string);
+    if (!s) throw new Error('Unknown session');
+    return s;
+  }
+
+  private async request(method: string, params: Json): Promise<unknown> {
+    const w = this.world;
+    switch (method) {
+      case 'initialize':
+        return {
+          protocolVersion: 1,
+          agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } },
+          agentInfo: { name: 'rho (mock)', version: '0.0.0' },
+          authMethods: [],
+        };
+      case 'session/list':
+        return { sessions: [...w.sessions.values()].map((s) => s.info) };
+      case 'session/new': {
+        const id = `mock-${Date.now().toString(36)}`;
+        const s = w.add({
+          sessionId: id,
+          cwd: (params['cwd'] as string) || '~/private/rho',
+          title: 'New session',
+          updatedAt: new Date().toISOString(),
+          _meta: { rho: { tags: [] } },
+        });
+        this.loaded.add(id);
+        return { sessionId: id, configOptions: s.options };
+      }
+      case 'session/load': {
+        const s = this.session(params);
+        this.loaded.add(s.info.sessionId);
+        for (const update of s.updates)
+          this.notify('session/update', { sessionId: s.info.sessionId, update });
+        this.notify('session/update', {
+          sessionId: s.info.sessionId,
+          update: {
+            sessionUpdate: 'session_info_update',
+            _meta: { rho: { running: s.running, queue: s.queue } },
+          },
+        });
+        this.notify('session/update', {
+          sessionId: s.info.sessionId,
+          update: { sessionUpdate: 'available_commands_update', availableCommands: COMMANDS },
+        });
+        // After the answer, like rho, so the client knows the session.
+        setTimeout(() => this.put(s));
+        return { configOptions: s.options };
+      }
+      case 'session/prompt': {
+        const s = this.session(params);
+        const text = ((params['prompt'] as acp.ContentBlock[]) ?? [])
+          .map((b) => (b.type === 'text' ? b.text : ''))
+          .join('');
+        if (text.startsWith('/')) {
+          w.emit(s, {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: `**/${text.slice(1).split(' ')[0]}**\n\nDone (mock).` },
+            _meta: { rho: { note: true } },
+          });
+          return { stopReason: 'end_turn' };
+        }
+        return { stopReason: await w.turn(s, text, undefined, 1, this) };
+      }
+      case 'session/set_config_option': {
+        const s = this.session(params);
+        s.options = s.options.map((o) =>
+          o.id === params['configId'] ? ({ ...o, currentValue: params['value'] } as typeof o) : o,
+        );
+        return { configOptions: s.options };
+      }
+      case '_rho/queue': {
+        const s = this.session(params);
+        const text = params['text'] as string;
+        if (!s.running) void w.turn(s, text);
+        else if (params['steer']) s.steered.push(text);
+        else w.enqueue(s, text);
+        return {};
+      }
+      case '_rho/unqueue': {
+        const s = this.session(params);
+        const item = s.queue.find((q) => q.id === params['id']);
+        if (!item) return {};
+        w.setQueue(
+          s,
+          s.queue.filter((q) => q !== item),
+        );
+        if (params['steer']) s.steered.push(item.text);
+        return {};
+      }
+      default:
+        throw new Error(`Method not found: ${method}`);
+    }
+  }
+}
+
+const COMMANDS: acp.AvailableCommand[] = [
+  { name: 'compact', description: 'Compact the conversation' },
+  { name: 'tags:list', description: 'List the session tags' },
+];
+
+function rhoOf(info: acp.SessionInfo) {
+  return (info._meta?.['rho'] ?? {}) as Json;
+}
+
+function userChunk(text: string): acp.SessionUpdate {
+  return { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } };
+}
+
+/** Text in pieces of a few words, like a model streams it. */
+function pieces(text: string) {
+  return text.match(/(\S+\s*){1,3}|\s+/g) ?? [text];
+}
+
+function sleep(ms: number, abort?: AbortSignal) {
+  return new Promise<void>((done, fail) => {
+    if (abort?.aborted) return fail(abort.reason);
+    const t = setTimeout(done, ms);
+    abort?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        fail(abort.reason);
+      },
+      { once: true },
+    );
+  });
+}

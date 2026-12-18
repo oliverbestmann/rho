@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import { mock } from './dev/mock';
 
 export interface Server {
   url: string;
@@ -19,6 +20,12 @@ export class Settings {
 }
 
 function load(): Server | undefined {
+  // `?mock` connects the development build to its in-memory rho (ADR 0093).
+  if (mock && new URLSearchParams(location.search).has('mock')) {
+    const server = { url: mock.url, token: 'mock' };
+    localStorage.setItem(KEY, JSON.stringify(server));
+    return server;
+  }
   try {
     const raw = localStorage.getItem(KEY);
     return raw ? (JSON.parse(raw) as Server) : undefined;

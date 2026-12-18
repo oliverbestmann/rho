@@ -17,6 +17,7 @@ import { blockText, rhoMeta, SessionState } from './session/session-state';
 import { cursorOf, HistoryDb } from './session/history-db';
 import type { Image } from './session/composer';
 import { listSessions } from './sessions/list';
+import { mock } from './dev/mock';
 
 /** A session loaded over the current connection; its state follows the updates. */
 export interface Opened {
@@ -494,10 +495,13 @@ export class Acp {
     this.status.set('connecting');
     const started = Date.now();
 
-    const stream = createWebSocketStream(server.url, {
-      // Browsers cannot set headers, rho takes the token as a subprotocol.
-      protocols: ['acp.v1', `bearer.${server.token}`],
-    });
+    const stream =
+      mock?.url === server.url
+        ? mock.connect()
+        : createWebSocketStream(server.url, {
+            // Browsers cannot set headers, rho takes the token as a subprotocol.
+            protocols: ['acp.v1', `bearer.${server.token}`],
+          });
     const conn = acp
       .client({ name: 'rho-web' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.update(params))
