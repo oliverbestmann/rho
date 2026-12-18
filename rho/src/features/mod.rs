@@ -51,7 +51,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(fetch_url::FetchUrl),
             Arc::new(web_search::WebSearch),
             Arc::new(image_gen::ImageGen::from_config()),
-            Arc::new(mcp::Mcp::from_config()),
+            Arc::new(mcp::Mcp::default()),
             Arc::new(memory::Memory::default()),
             Arc::new(history::History::default()),
             Arc::new(session_title::SessionTitle),
@@ -65,9 +65,10 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(review::Review),
             Arc::new(project::Projects),
             Arc::new(ponytail::Ponytail),
-            Arc::new(skills::Skills::from_config()),
-            // After every extension that adds profiles or features.
+            // After every extension that adds profiles or features, and
+            // before `Skills`, which lists the skills of the features on.
             Arc::new(api::preset::Lock),
+            Arc::new(skills::Skills::from_config()),
             // After every extension that adds features, so all are listed.
             Arc::new(crate::engine::feature::FeatureCommands),
             // Last, so the project instructions end the system prompt.

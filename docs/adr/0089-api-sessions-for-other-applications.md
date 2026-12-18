@@ -110,3 +110,13 @@ tags, so `api crm` finds the sessions of the user `crm`.
 The `@` session suggestions in the composer and the session switcher in
 a session's toolbar leave them out as well; the switcher still shows the
 current session if it is one.
+
+## Amendment 3 (2026-12-17): features in presets
+
+ADR 0090 removes the preset keys `mcps` and `skills`; rho refuses to
+start while they are set. A session of the API gets the features the
+config's rules turn on, plus the preset's `features`, minus the preset's
+new `without` and the features with `"api": false`. `ReadSkill` is always
+in the preset's profile. Features a request adds are checked against the
+user's allowed features and become the session's choices. `rho user` no
+longer checks the preset's own features against the user.

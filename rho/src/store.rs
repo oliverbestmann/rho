@@ -23,6 +23,7 @@ use crate::engine::extension::{Diff, ProfileId};
 use crate::engine::feature::FeatureId;
 use crate::provider::{Content, Message, ModelSpec, Role, Thinking, ToolCallId, Usage};
 
+mod features;
 mod migrations;
 mod requests;
 mod stats;

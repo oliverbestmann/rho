@@ -73,3 +73,10 @@ Feature tool lists (ADR 0033) also could not cover a server's tools:
 - Project servers stay when a project is no longer used. A cached tool list
   stays until the process restarts.
 - rmcp changes its API often; updates may need code changes.
+
+## Amendment 1 (2026-12-17): servers only from features
+
+ADR 0090 removes the top-level `mcps` config, `/mcp:add --dir` and
+`--project`, and the `mcp_servers` table (dropped by a migration, not
+exported). Configured servers live only in the `mcps` of features. The
+editor's servers and `/mcp:add` for the session stay.

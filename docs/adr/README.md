@@ -40,10 +40,10 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0030](0030-local-memory-store.md) | Memories stored locally with embeddings in SQLite | Accepted |
 | [0031](0031-mcp-over-http.md) | MCP servers over Streamable HTTP, from mcp.json | Accepted, amended by 0052, 0081 |
 | [0032](0032-project-history-search.md) | Project history search | Accepted, amended by 0049 |
-| [0033](0033-features.md) | Features: switchable bundles of sandbox access and tools | Accepted, amended by 0081 |
+| [0033](0033-features.md) | Features: switchable bundles of sandbox access and tools | Accepted, amended by 0081, 0090 |
 | [0034](0034-secret-redaction.md) | Secrets are masked in two stages with the gitleaks rules | Accepted |
 | [0035](0035-redact-command.md) | `/redact` masks a phrase in every store | Accepted, amended by 0053, 0060 |
-| [0036](0036-skills.md) | Skills as an extension | Accepted, amended by 0052 |
+| [0036](0036-skills.md) | Skills as an extension | Accepted, amended by 0052, 0090 |
 | [0037](0037-acp-over-websocket.md) | ACP over WebSocket with a bearer token | Accepted, amended by 0038, 0039 |
 | [0038](0038-daemon.md) | One rho daemon, editors connect through `rho acp --daemon` | Accepted, amended by 0039, 0060 |
 | [0039](0039-shared-sessions.md) | Open sessions are shared by the connections of one process | Accepted, amended by 0042, 0052, 0060 |
@@ -88,12 +88,13 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0078](0078-projects-with-a-shared-text-and-work-log.md) | Projects with a shared text and a work log | Accepted |
 | [0079](0079-change-and-add-session-directories.md) | Commands to change and add session directories | Accepted |
 | [0080](0080-system-bars-of-the-installed-web-app.md) | System bars of the installed web app | Accepted |
-| [0081](0081-mcp-servers-per-session-project-or-directory.md) | MCP servers per session, project or directory, over HTTP and stdio | Accepted |
+| [0081](0081-mcp-servers-per-session-project-or-directory.md) | MCP servers per session, project or directory, over HTTP and stdio | Accepted, amended by 0090 |
 | [0082](0082-generate-images-with-a-swappable-provider.md) | Generate images with a swappable provider | Accepted |
 | [0083](0083-session-tags.md) | Session tags | Accepted |
 | [0084](0084-one-application-crate.md) | One application crate | Accepted, amended (plan documents removed) |
 | [0085](0085-remove-plan-mode.md) | Remove plan mode, keep `PresentPlan` | Accepted, amended (read-only profile) |
 | [0086](0086-request-metrics-to-influxdb.md) | Request metrics to InfluxDB 2 | Accepted |
-| [0087](0087-mcp-servers-and-skills-from-features.md) | MCP servers and skills from features | Accepted |
+| [0087](0087-mcp-servers-and-skills-from-features.md) | MCP servers and skills from features | Accepted, amended by 0090 |
 | [0088](0088-messages-between-sessions.md) | Messages between sessions | Accepted, amended (messages look like prompts) |
-| [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted, amended (preset tag, hidden in the overview, quick switch, @ suggestions and switcher) |
+| [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted, amended (preset tag, hidden in the overview, quick switch, @ suggestions and switcher; features, 0090) |
+| [0090](0090-features-are-the-only-home-of-mcp-servers-and-skills.md) | Features are the only home of MCP servers and skills | Accepted |

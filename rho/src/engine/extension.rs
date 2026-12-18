@@ -5,7 +5,7 @@
 //! Modeled on pi's extension events; see `docs` in the README for the mapping.
 
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -16,7 +16,7 @@ pub use futures::future::BoxFuture;
 use serde_json::Value;
 
 use crate::engine::agent::AgentEvent;
-use crate::engine::feature::{Feature, FeatureId};
+use crate::engine::feature::{Feature, FeatureId, Reason, decide};
 pub use crate::engine::form::{
     Answers, Choice, ChoiceValue, Field, FieldKey, FieldKind, Form, FormReply,
 };
@@ -427,6 +427,24 @@ pub trait Frontend: Send + Sync {
         self.confirm(tool_call_id, title)
     }
 
+    /// Ask the user to pick one of the `allow` answers or `reject`; the
+    /// index of the picked answer, `None` for `reject`. By default only
+    /// the first answer is offered.
+    fn choose<'a>(
+        &'a self,
+        tool_call_id: Option<&'a ToolCallId>,
+        title: &'a str,
+        allow: &'a [&'a str],
+        reject: &'a str,
+    ) -> BoxFuture<'a, Option<usize>> {
+        Box::pin(async move {
+            (self
+                .confirm_with(tool_call_id, title, allow[0], reject)
+                .await)
+                .then_some(0)
+        })
+    }
+
     /// Ask the user to fill in a form. Without a UI this is `Unsupported`.
     fn ask<'a>(&'a self, _form: &'a Form) -> BoxFuture<'a, FormReply> {
         Box::pin(async { FormReply::Unsupported })
@@ -471,9 +489,7 @@ struct Inner {
     project: Mutex<Option<String>>,
     /// The available profiles and the index of the current one.
     profiles: Mutex<(Vec<Profile>, usize)>,
-    /// The available features and the ids of those that are on, in the
-    /// features' order.
-    features: Mutex<(Vec<Feature>, Vec<FeatureId>)>,
+    features: Mutex<Features>,
     /// Kept up to date by the agent loop; `profile` is filled in on read.
     info: Mutex<SessionInfo>,
     /// Their `before_send` hooks run in `Context::stream`.
@@ -493,6 +509,16 @@ struct Inner {
     alive: AtomicUsize,
     /// Tools to add (`Ok`) or remove (`Err`), in order, see `add_tools`.
     tool_changes: Mutex<Vec<ToolChange>>,
+}
+
+#[derive(Default)]
+struct Features {
+    /// The available features.
+    all: Vec<Feature>,
+    /// The ids of those that are on, in `all`'s order.
+    active: Vec<FeatureId>,
+    /// The entries of the session's project: on or off by id.
+    project: BTreeMap<FeatureId, bool>,
 }
 
 /// A queued change of the session's tools: a tool to add, or the name of
@@ -689,46 +715,85 @@ impl Context {
     }
 
     pub fn features(&self) -> Vec<Feature> {
-        self.0.features.lock().unwrap().0.clone()
+        self.0.features.lock().unwrap().all.clone()
     }
 
     /// The ids of the features that are on.
     pub fn active_features(&self) -> Vec<FeatureId> {
-        self.0.features.lock().unwrap().1.clone()
+        self.0.features.lock().unwrap().active.clone()
     }
 
-    /// Replaces the features; those with `enabled` are on. Agent sessions
+    /// Replaces the features and decides again which are on. Agent sessions
     /// get theirs from `SessionSetup::features`.
     pub fn set_features(&self, features: Vec<Feature>) {
-        let on = features.iter().filter(|f| f.enabled).map(|f| f.id.clone());
-        let on = on.collect();
-        *self.0.features.lock().unwrap() = (features, on);
+        self.0.features.lock().unwrap().all = features;
+        self.update_features();
     }
 
-    /// Turns feature `id` on or off, from the next tool call on. The model
-    /// is told with the next model request. Returns whether it changed.
+    /// The session's choices: on or off by feature id.
+    fn feature_choices(&self) -> BTreeMap<FeatureId, bool> {
+        self.stored(crate::engine::feature::CHOICES)
+            .unwrap_or_default()
+    }
+
+    /// Whether feature `id` is on and what decided it; `None` if there is
+    /// no such feature.
+    pub fn feature_state(&self, id: &FeatureId) -> Option<(bool, Reason)> {
+        let (choices, project) = (self.feature_choices(), self.project());
+        let features = self.0.features.lock().unwrap();
+        let f = features.all.iter().find(|f| f.id == *id)?;
+        let entry = (project.as_deref()).zip(features.project.get(id).copied());
+        Some(decide(f, choices.get(id).copied(), entry, self.cwd()))
+    }
+
+    /// Decides again which features are on. Returns whether that changed.
+    pub(crate) fn update_features(&self) -> bool {
+        let (choices, project) = (self.feature_choices(), self.project());
+        let features = &mut *self.0.features.lock().unwrap();
+        let active: Vec<_> = (features.all.iter())
+            .filter(|f| {
+                let entry = (project.as_deref()).zip(features.project.get(&f.id).copied());
+                decide(f, choices.get(&f.id).copied(), entry, self.cwd()).0
+            })
+            .map(|f| f.id.clone())
+            .collect();
+        active != std::mem::replace(&mut features.active, active.clone())
+    }
+
+    /// Turns feature `id` on or off for this session, from the next tool
+    /// call on; the choice is saved with the session. The model is told
+    /// with the next model request. Returns whether it changed.
     pub fn set_feature(&self, id: &FeatureId, on: bool) -> Result<bool> {
-        let (features, active) = &mut *self.0.features.lock().unwrap();
-        if !features.iter().any(|f| f.id == *id) {
+        self.choose_feature(id, Some(on))
+    }
+
+    /// Sets the session's choice for feature `id`; `None` removes it, so
+    /// the project and the config decide. Returns whether on/off changed.
+    pub fn choose_feature(&self, id: &FeatureId, choice: Option<bool>) -> Result<bool> {
+        if !self.features().iter().any(|f| f.id == *id) {
             anyhow::bail!("unknown feature {id}");
         }
-        if active.contains(id) == on {
-            return Ok(false);
-        }
-        *active = features
-            .iter()
-            .map(|f| &f.id)
-            .filter(|f| if *f == id { on } else { active.contains(f) })
-            .cloned()
-            .collect();
-        Ok(true)
+        let mut choices = self.feature_choices();
+        match choice {
+            Some(on) => choices.insert(id.clone(), on),
+            None => choices.remove(id),
+        };
+        self.set_stored(crate::engine::feature::CHOICES, choices);
+        Ok(self.update_features())
+    }
+
+    /// Replaces the entries of the session's project and decides again.
+    pub fn set_project_features(&self, entries: BTreeMap<FeatureId, bool>) -> bool {
+        self.0.features.lock().unwrap().project = entries;
+        self.update_features()
     }
 
     /// Whether the model may call `tool` now: the profile shows it and no
     /// feature that is off hides it.
     pub fn tool_available(&self, tool: &ToolName) -> bool {
-        let (features, active) = &*self.0.features.lock().unwrap();
-        self.profile().shows(tool) && crate::engine::feature::unlocks(features, active, tool)
+        let features = &*self.0.features.lock().unwrap();
+        self.profile().shows(tool)
+            && crate::engine::feature::unlocks(&features.all, &features.active, tool)
     }
 
     /// The database this session is saved in, `None` if it is not saved.
@@ -755,8 +820,13 @@ impl Context {
         self.0.project.lock().unwrap().clone()
     }
 
+    /// Sets the project; a new one has no feature entries until
+    /// `feature::load_project_features` reads them.
     pub fn set_project(&self, name: Option<String>) {
-        *self.0.project.lock().unwrap() = name;
+        let old = std::mem::replace(&mut *self.0.project.lock().unwrap(), name.clone());
+        if old != name {
+            self.set_project_features(BTreeMap::new());
+        }
     }
 
     /// The session's `T`, created with `T::default()` on first use and
@@ -828,8 +898,12 @@ impl Context {
     /// on, with the current profile applied.
     pub fn effective_sandbox(&self) -> Option<Policy> {
         let mut policy = self.sandbox()?;
-        let (features, active) = &*self.0.features.lock().unwrap();
-        for f in features.iter().filter(|f| active.contains(&f.id)) {
+        let features = &*self.0.features.lock().unwrap();
+        for f in features
+            .all
+            .iter()
+            .filter(|f| features.active.contains(&f.id))
+        {
             f.allow(&mut policy);
         }
         Some(if self.profile().read_only {
@@ -995,6 +1069,19 @@ impl Context {
             .frontend
             .confirm_with(tool_call_id, title, allow, reject)
             .await
+    }
+
+    /// Asks the user to pick one of `allow` or `reject`, see
+    /// `Frontend::choose`.
+    pub async fn choose(
+        &self,
+        tool_call_id: Option<&ToolCallId>,
+        title: &str,
+        allow: &[&str],
+        reject: &str,
+    ) -> Option<usize> {
+        let pick = self.0.frontend.choose(tool_call_id, title, allow, reject);
+        pick.await.filter(|i| *i < allow.len())
     }
 
     /// Shows a form and waits for the user to fill it in.

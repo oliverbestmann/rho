@@ -40,6 +40,33 @@ pub fn check_old(config_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Refuses keys whose content moved into features (ADR 0090), saying
+/// where to move it.
+pub fn check_moved(config: &Value) -> Result<()> {
+    let mut moved = vec![];
+    if config.get("mcps").is_some() {
+        moved.push("- mcps: move the servers into the \"mcps\" of a feature".to_string());
+    }
+    let presets = config.get("presets").and_then(Value::as_object);
+    for (name, preset) in presets.into_iter().flatten() {
+        for key in ["mcps", "skills"] {
+            if preset.get(key).is_some() {
+                moved.push(format!(
+                    "- presets.{name}.{key}: put them into a feature and list it in the \
+                     preset's \"features\""
+                ));
+            }
+        }
+    }
+    if !moved.is_empty() {
+        bail!(
+            "{DIR}: these keys are no longer read; MCP servers and skills belong to features (ADR 0090):\n{}",
+            moved.join("\n")
+        );
+    }
+    Ok(())
+}
+
 /// The merged `config.d/*.json`; `{}` without any.
 pub fn load(config_dir: &Path) -> Result<Value> {
     let mut config = Value::Object(Map::new());
@@ -136,6 +163,17 @@ mod tests {
         assert_eq!(
             base,
             json!({"a": {"b": 1, "c": [3], "n": {"y": 1}}, "e": {"f": 1}})
+        );
+    }
+
+    #[test]
+    fn moved_keys_are_refused() {
+        assert!(check_moved(&json!({"features": {}, "presets": {"p": {}}})).is_ok());
+        let e = check_moved(&json!({"mcps": {}, "presets": {"p": {"skills": []}}}));
+        let e = e.unwrap_err().to_string();
+        assert!(
+            e.contains("- mcps:") && e.contains("- presets.p.skills:"),
+            "{e}"
         );
     }
 

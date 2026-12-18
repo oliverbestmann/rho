@@ -314,6 +314,7 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     crate::config::check_old(&config_dir)?;
     crate::engine::prompt::ensure_files(&config_dir);
     let config = crate::config::load(&config_dir)?;
+    crate::config::check_moved(&config)?;
     let remotes: openai_chat::Config = crate::config::section(&config, openai_chat::KEY)?;
     let http = reqwest::Client::new();
     for (name, remote) in remotes {
@@ -336,7 +337,7 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     agent.model_pinned = model_pinned;
     agent.registry = options.providers;
     agent.sandbox = crate::config::section(&config, "sandbox")?;
-    agent.features = crate::engine::feature::load(&config)?;
+    agent.features = crate::engine::feature::with_builtin(&config, &config_dir)?;
     agent.models = crate::config::section(&config, crate::engine::models::Config::KEY)?;
     agent.api = crate::config::section(&config, crate::server::api::Config::KEY)?;
     agent.tts = crate::config::section(&config, crate::server::tts::KEY)?;

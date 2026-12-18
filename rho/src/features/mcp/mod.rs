@@ -1,19 +1,19 @@
 //! `Mcp`: tools from MCP servers over Streamable HTTP or stdio, with the
-//! rmcp SDK (ADR 0081). A server is an entry of Claude's `mcpServers`:
+//! rmcp SDK (ADR 0081). A server is an entry of Claude's `mcpServers`, in
+//! the `mcps` of a feature:
 //!
 //! ```json
-//! { "mcps": {
+//! { "features": { "web": { "mcps": {
 //!     "github": { "type": "http", "url": "https://...",
 //!       "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" } },
 //!     "playwright": { "command": "npx", "args": ["@playwright/mcp"],
-//!       "env": { "DEBUG": "1" }, "paths": { "~/.npm": "readwrite" } } } }
+//!       "env": { "DEBUG": "1" }, "paths": { "~/.npm": "readwrite" } } } } } }
 //! ```
 //!
 //! Servers come from, lowest precedence first (the later of two with the
-//! same name wins): the `mcps` config in `config.d`, `/mcp:add --dir` for
-//! this directory or a parent, `/mcp:add --project`, the `mcps` of the
-//! features that are on (ADR 0087), the preset of a session of the API, the ACP client (`ClientMcpServers`), and `/mcp:add`
-//! for the session.
+//! same name wins): the features that are on (ADR 0087, 0090), the ACP
+//! client (`ClientMcpServers`), and `/mcp:add` for the session (saved
+//! with it).
 //!
 //! `${VAR}` in url, headers, command, args and env comes from the
 //! environment. A stdio server runs once per session, in its cwd, under its
@@ -23,14 +23,14 @@
 //! sessions start without connecting and stdio servers start on their first
 //! call.
 //!
-//! Config and directory servers are tools from the session's start. The
-//! others are added before the next prompt, a feature's also after the tool
-//! call that turned it on or off (the stored values of a resumed
-//! session come back after `session_start`) or by the commands, from the
-//! next model request on. Problems are shown as notices.
+//! Client servers are tools from the session's start. The others are added
+//! before the next prompt (features are decided and the stored values of
+//! a resumed session come back after `session_start`), a feature's also
+//! after the tool call that turned it on or off, or by the commands, from
+//! the next model request on. Problems are shown as notices.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -43,7 +43,6 @@ use crate::engine::feature::FeatureId;
 use crate::engine::sandbox::{Access, Paths};
 use crate::engine::tools::{DynTool, Tool, truncate};
 use crate::provider::{ImageSource, ToolName, ToolSpec};
-pub(crate) mod store;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use reqwest::header::{HeaderName, HeaderValue};
@@ -54,11 +53,8 @@ use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig
 use rmcp::{Peer, RoleClient, ServiceExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use store::McpScope;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-/// The config key.
-const KEY: &str = "mcps";
 /// The session's own servers (`/mcp:add`): name -> config.
 const STORED: &str = "mcp.servers";
 const LIST: CommandName = CommandName::from_static("mcp");
@@ -67,19 +63,14 @@ const REMOVE: CommandName = CommandName::from_static("mcp:remove");
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 /// `npx` may download the server first.
 const STDIO_TIMEOUT: Duration = Duration::from_secs(60);
-const USAGE: &str = "usage: /mcp:add [--session | --project | --dir[=PATH]] <name> \
+const USAGE: &str = "usage: /mcp:add <name> \
                      <url | command args... | {JSON as in Claude's mcpServers}>";
 
 /// Where a server comes from, lowest precedence first.
 #[derive(Clone, Debug, PartialEq)]
 enum Source {
-    Config,
-    Dir(PathBuf),
-    Project(String),
     /// A feature that is on.
     Feature(FeatureId),
-    /// The preset of a session of the API.
-    Preset(String),
     Client,
     Session,
 }
@@ -87,11 +78,7 @@ enum Source {
 impl std::fmt::Display for Source {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Source::Config => f.write_str("config.d"),
-            Source::Dir(d) => write!(f, "directory {}", d.display()),
-            Source::Project(p) => write!(f, "project {p}"),
             Source::Feature(id) => write!(f, "feature {id}"),
-            Source::Preset(p) => write!(f, "preset {p}"),
             Source::Client => f.write_str("editor"),
             Source::Session => f.write_str("session"),
         }
@@ -174,9 +161,8 @@ impl Transport {
     }
 }
 
+#[derive(Default)]
 pub struct Mcp {
-    /// The `mcps` config, or why it cannot be read.
-    config: Result<BTreeMap<String, Value>, String>,
     /// HTTP connections, shared by all sessions, by config.
     http: Mutex<HashMap<String, Arc<Conn>>>,
     /// Tool lists by config (and cwd for stdio servers).
@@ -199,43 +185,9 @@ struct Server {
 }
 
 impl Mcp {
-    pub fn from_config() -> Self {
-        Self::load(&crate::config_dir())
-    }
-
-    fn load(dir: &Path) -> Self {
-        let config = crate::config::load(dir)
-            .and_then(|c| crate::config::section::<BTreeMap<String, Value>>(&c, KEY))
-            .map_err(|e| format!("{e:#}"));
-        Self {
-            config,
-            http: Mutex::default(),
-            tools: Mutex::default(),
-        }
-    }
-
-    /// The servers the session should have, by name, and the problems
-    /// finding them.
-    async fn wanted(&self, ctx: &Context) -> (BTreeMap<String, (Source, Value)>, Vec<String>) {
-        let (mut wanted, mut problems) = (BTreeMap::new(), vec![]);
-        for (name, c) in self.config.iter().flatten() {
-            wanted.insert(name.clone(), (Source::Config, c.clone()));
-        }
-        if let Some(store) = ctx.store() {
-            let project = ctx.project();
-            match store.mcp_servers(ctx.cwd(), project.as_deref()).await {
-                Ok(entries) => {
-                    for e in entries {
-                        let source = match e.scope {
-                            McpScope::Dir(d) => Source::Dir(d),
-                            McpScope::Project(p) => Source::Project(p),
-                        };
-                        wanted.insert(e.name, (source, e.config));
-                    }
-                }
-                Err(e) => problems.push(format!("saved MCP servers: {e:#}")),
-            }
-        }
+    /// The servers the session should have, by name.
+    fn wanted(&self, ctx: &Context) -> BTreeMap<String, (Source, Value)> {
+        let mut wanted = BTreeMap::new();
         let active = ctx.active_features();
         for f in ctx
             .features()
@@ -246,12 +198,6 @@ impl Mcp {
                 wanted.insert(name, (Source::Feature(f.id.clone()), c));
             }
         }
-        if let Some(preset) = crate::features::api::preset::Active::of(ctx) {
-            for (name, c) in &preset.mcps {
-                let source = Source::Preset(preset.name.clone());
-                wanted.insert(name.clone(), (source, c.clone()));
-            }
-        }
         let client = ctx.state::<ClientMcpServers>().0.lock().unwrap().clone();
         for (name, c) in client {
             wanted.insert(name, (Source::Client, c));
@@ -260,14 +206,14 @@ impl Mcp {
         for (name, c) in own.unwrap_or_default() {
             wanted.insert(name, (Source::Session, c));
         }
-        (wanted, problems)
+        wanted
     }
 
     /// Brings the session's servers in line with `wanted`. Returns the
     /// tools to add and the names of those to remove.
     async fn sync(&self, ctx: &Context) -> (Vec<Arc<dyn DynTool>>, Vec<ToolName>) {
         *ctx.state::<Synced>().0.lock().unwrap() = ctx.active_features();
-        let (wanted, mut problems) = self.wanted(ctx).await;
+        let (wanted, mut problems) = (self.wanted(ctx), vec![]);
         let state = ctx.state::<Loaded>();
         let mut loaded = state.0.lock().await;
         let mut removed = vec![];
@@ -399,50 +345,24 @@ impl Mcp {
             .join("\n")
     }
 
-    /// `/mcp:add`: checks that the server answers, then saves it.
+    /// `/mcp:add`: checks that the server answers, then saves it with the
+    /// session.
     async fn add(&self, ctx: &Context, args: &str) -> Result<String> {
-        let (target, name, config) = parse_add(args, ctx.cwd())?;
-        let scope = match target {
-            Target::Session => None,
-            Target::Project => {
-                let project = ctx.project();
-                Some(McpScope::Project(project.context(
-                    "this session is in no project; join one with /project",
-                )?))
-            }
-            Target::Dir(d) => Some(McpScope::Dir(d)),
-        };
-        let store = match &scope {
-            Some(_) => Some(ctx.store().context("sessions are not saved here")?),
-            None => None,
-        };
+        let (name, config) = parse_add(args)?;
         let tools = self
             .activate(ctx, &name, &config)
             .await
             .with_context(|| format!("{name} was not added"))?;
-        match (&scope, store) {
-            (Some(scope), Some(store)) => store.set_mcp_server(scope, &name, &config).await?,
-            _ => {
-                let mut own = ctx
-                    .stored::<BTreeMap<String, Value>>(STORED)
-                    .unwrap_or_default();
-                own.insert(name.clone(), config);
-                ctx.set_stored(STORED, own);
-            }
-        }
+        let mut own = ctx
+            .stored::<BTreeMap<String, Value>>(STORED)
+            .unwrap_or_default();
+        own.insert(name.clone(), config);
+        ctx.set_stored(STORED, own);
         self.tell(ctx).await;
-        let source = match scope {
-            Some(McpScope::Dir(d)) => Source::Dir(d),
-            Some(McpScope::Project(p)) => Source::Project(p),
-            None => Source::Session,
-        };
-        let mut reply = format!("Added {name} for the {source}, with {} tools.", tools.len());
-        if let Some(winner) = self.source(ctx, &name).await
-            && winner != source
-        {
-            reply += &format!(" The one from the {winner} is used instead.");
-        }
-        Ok(reply)
+        Ok(format!(
+            "Added {name} for the session, with {} tools.",
+            tools.len()
+        ))
     }
 
     /// `/mcp:remove`: removes the server from where it comes from.
@@ -455,23 +375,12 @@ impl Mcp {
             .source(ctx, name)
             .await
             .with_context(|| format!("there is no MCP server {name}"))?;
-        let scope = match &source {
-            Source::Config => bail!("{name} is in the {KEY} config in config.d; remove it there"),
+        match &source {
             Source::Client => bail!("{name} comes from the editor; remove it there"),
-            Source::Preset(p) => bail!("{name} comes from preset {p}; remove it there"),
             Source::Feature(f) => {
-                bail!("{name} comes from feature {f}; turn it off with /disable {f}")
+                bail!("{name} comes from feature {f}; turn it off with /feature:off {f}")
             }
-            Source::Session => None,
-            Source::Dir(d) => Some(McpScope::Dir(d.clone())),
-            Source::Project(p) => Some(McpScope::Project(p.clone())),
-        };
-        match scope {
-            Some(scope) => {
-                let store = ctx.store().context("sessions are not saved here")?;
-                store.remove_mcp_server(&scope, name).await?;
-            }
-            None => {
+            Source::Session => {
                 let mut own = ctx
                     .stored::<BTreeMap<String, Value>>(STORED)
                     .unwrap_or_default();
@@ -504,9 +413,6 @@ impl Mcp {
 
 impl Extension for Mcp {
     async fn session_start(&self, session: &mut SessionSetup) {
-        if let Err(e) = &self.config {
-            session.ctx.notify(NoteType::Info, "MCP", e, true);
-        }
         let (added, _) = self.sync(&session.ctx).await;
         session.tools.extend(added);
         session.commands.extend([
@@ -517,9 +423,8 @@ impl Extension for Mcp {
             },
             SlashCommand {
                 name: ADD,
-                description: "Add an MCP server for this session, the project or a directory"
-                    .into(),
-                hint: Some("[--project | --dir[=PATH]] name url | command args...".into()),
+                description: "Add an MCP server for this session".into(),
+                hint: Some("name url | command args...".into()),
             },
             SlashCommand {
                 name: REMOVE,
@@ -530,7 +435,7 @@ impl Extension for Mcp {
     }
 
     async fn before_prompt(&self, ctx: &Context, _prompt: &mut PromptSetup) {
-        // Tool definitions are enough after a resume or a project switch.
+        // Tool definitions are enough after a resume or a feature change.
         self.sync_live(ctx).await;
     }
 
@@ -558,33 +463,15 @@ impl Extension for Mcp {
     }
 }
 
-/// Where `/mcp:add` saves a server.
-#[derive(Debug, PartialEq)]
-enum Target {
-    Session,
-    Project,
-    Dir(PathBuf),
-}
-
-/// `/mcp:add` arguments: the target, the name and the server config.
-fn parse_add(args: &str, cwd: &Path) -> Result<(Target, String, Value)> {
-    let (mut rest, mut target) = (args.trim(), Target::Session);
-    loop {
-        let (word, tail) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-        target = match word {
-            "--session" => Target::Session,
-            "--project" => Target::Project,
-            "--dir" => Target::Dir(cwd.to_path_buf()),
-            _ => match word.strip_prefix("--dir=") {
-                Some(d) => Target::Dir(
-                    std::fs::canonicalize(cwd.join(d)).with_context(|| format!("directory {d}"))?,
-                ),
-                None => break,
-            },
-        };
-        rest = tail.trim_start();
+/// `/mcp:add` arguments: the name and the server config.
+fn parse_add(args: &str) -> Result<(String, Value)> {
+    let (name, spec) = args.trim().split_once(char::is_whitespace).context(USAGE)?;
+    if name == "--project" || name.starts_with("--dir") {
+        bail!(
+            "MCP servers for a project or a directory go into a feature in config.d; \
+             turn it on with /feature:on --project, or with its enabled dirs"
+        );
     }
-    let (name, spec) = rest.split_once(char::is_whitespace).context(USAGE)?;
     if name.starts_with('-') {
         bail!("{USAGE}");
     }
@@ -603,7 +490,7 @@ fn parse_add(args: &str, cwd: &Path) -> Result<(Target, String, Value)> {
         let (command, args) = words.split_first().context(USAGE)?;
         json!({"command": command, "args": args})
     };
-    Ok((target, name.into(), config))
+    Ok((name.into(), config))
 }
 
 /// A connection to one server, made on first use and again after it closed.
@@ -970,40 +857,29 @@ mod tests {
 
     #[test]
     fn parses_add_arguments() {
-        let tmp = tempfile::tempdir().unwrap();
-        let cwd = tmp.path().canonicalize().unwrap();
-        std::fs::create_dir(cwd.join("sub")).unwrap();
-        let parse = |args: &str| parse_add(args, &cwd).unwrap();
+        let parse = |args: &str| parse_add(args).unwrap();
 
-        let (target, name, config) = parse("gh https://example.com/mcp");
-        assert_eq!((target, name.as_str()), (Target::Session, "gh"));
+        let (name, config) = parse("gh https://example.com/mcp");
+        assert_eq!(name, "gh");
         assert_eq!(
             config,
             json!({"type": "http", "url": "https://example.com/mcp"})
         );
 
-        let (target, _, config) = parse("--project pw -- npx -y '@playwright/mcp' --headless");
-        assert_eq!(target, Target::Project);
+        let (_, config) = parse("pw -- npx -y '@playwright/mcp' --headless");
         assert_eq!(
             config,
             json!({"command": "npx", "args": ["-y", "@playwright/mcp", "--headless"]})
         );
 
-        let (target, _, config) = parse(r#"--dir=sub x {"command": "a", "env": {"K": "v"}}"#);
-        assert_eq!(target, Target::Dir(cwd.join("sub")));
+        let (_, config) = parse(r#"x {"command": "a", "env": {"K": "v"}}"#);
         assert_eq!(config["env"]["K"], "v");
-        assert_eq!(parse("--dir x cmd").0, Target::Dir(cwd.clone()));
 
-        for bad in [
-            "",
-            "name",
-            "--dir=missing x cmd",
-            "x 'open",
-            "--force x cmd",
-            "x {",
-        ] {
-            assert!(parse_add(bad, &cwd).is_err(), "{bad}");
+        for bad in ["", "name", "x 'open", "--force x cmd", "x {"] {
+            assert!(parse_add(bad).is_err(), "{bad}");
         }
+        let moved = parse_add("--project x cmd").unwrap_err().to_string();
+        assert!(moved.contains("into a feature"), "{moved}");
     }
 
     /// A mock MCP server: answers with SSE when the path is `/sse`, forgets
@@ -1071,23 +947,19 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await });
 
-        let dir = tempfile::tempdir().unwrap();
-        let config = json!({KEY: {
-            "json": {"type": "http", "url": format!("{base}/json")},
-            "sse": {"type": "http", "url": format!("{base}/sse")},
-            "old": {"type": "sse", "url": format!("{base}/old")},
-        }});
-        let d = dir.path().join(crate::config::DIR);
-        std::fs::create_dir(&d).unwrap();
-        std::fs::write(d.join("mcp.json"), config.to_string()).unwrap();
-        let mcp = Mcp::load(dir.path());
-
+        let mcp = Mcp::default();
         let ctx = Context::new(
             SessionId::new("s"),
             "/tmp",
             Arc::new(NoFrontend),
             Default::default(),
         );
+        let servers = json!({
+            "json": {"type": "http", "url": format!("{base}/json")},
+            "sse": {"type": "http", "url": format!("{base}/sse")},
+            "old": {"type": "sse", "url": format!("{base}/old")},
+        });
+        ctx.set_stored(STORED, servers);
         let mut setup = SessionSetup {
             ctx: ctx.clone(),
             tools: vec![],
@@ -1114,7 +986,7 @@ mod tests {
         );
         let list = mcp.list(&ctx).await;
         assert!(
-            list.contains("old (sse, config.d): failed: type \"sse\""),
+            list.contains("old (sse, session): failed: type \"sse\""),
             "{list}"
         );
 
@@ -1183,103 +1055,20 @@ done
     }
 
     #[tokio::test]
-    async fn servers_for_the_session_directory_and_project() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let work = root.join("work");
-        // In the cwd: the sandbox allows it.
-        let script = work.join("server.sh");
-        std::fs::create_dir(&work).unwrap();
-        std::fs::write(&script, SERVER).unwrap();
-        let mcp = Arc::new(Mcp {
-            config: Ok(BTreeMap::new()),
-            http: Mutex::default(),
-            tools: Mutex::default(),
-        });
-        let mut agent = Agent::new(Arc::new(Echo), ModelSpec::new("test", "m"));
-        let db = root.join("sessions.db");
-        agent.sessions_db = Some(Arc::new(move |_| db.clone()));
-        agent.extensions.push(mcp.clone());
-        let start = async |id: &str| {
-            agent
-                .start_session(SessionId::new(id), &work, vec![], Arc::new(NoFrontend))
-                .await
-                .unwrap()
-        };
-        let run = async |s: &mut Session| {
-            agent.run(s, vec![Content::text("hi")]).await.unwrap();
-        };
-        let command = async |s: &Session, name: &CommandName, args: String| {
-            mcp.command(&s.ctx, name, &args).await.unwrap()
-        };
-        let sh = script.display();
-
-        let mut a = start("a").await;
-        let reply = command(&a, &ADD, format!("one sh {sh}")).await;
-        assert_eq!(reply, "Added one for the session, with 1 tools.");
-        run(&mut a).await;
-        assert_eq!(mcp_tools(&a), ["mcp__one__pwd"]);
-        assert_eq!(pwd(&a, "one").await, work.display().to_string());
-
-        // Sessions in the directory have it from the start; the cached
-        // tool list starts the server on the first call.
-        command(&a, &ADD, format!("--dir two sh {sh}")).await;
-        let mut b = start("b").await;
-        assert_eq!(mcp_tools(&b), ["mcp__two__pwd"]);
-        assert_eq!(pwd(&b, "two").await, work.display().to_string());
-
-        let reply = command(&a, &ADD, format!("--project three sh {sh}")).await;
-        assert!(reply.contains("no project"), "{reply}");
-        a.ctx.set_project(Some("p".into()));
-        command(&a, &ADD, format!("--project three sh {sh}")).await;
-        b.ctx.set_project(Some("p".into()));
-        run(&mut b).await;
-        assert_eq!(mcp_tools(&b), ["mcp__three__pwd", "mcp__two__pwd"]);
-
-        // The session's own server wins over the directory's.
-        let reply = command(&b, &ADD, format!("two sh {sh}")).await;
-        assert_eq!(reply, "Added two for the session, with 1 tools.");
-        let list = command(&b, &LIST, String::new()).await;
-        assert!(list.contains("two (stdio, session): 1 tools"), "{list}");
-        let reply = command(&b, &REMOVE, "two".into()).await;
-        let dir = format!("directory {}", work.display());
-        assert_eq!(
-            reply,
-            format!("Removed two from the session. The one from the {dir} is used now.")
-        );
-        let reply = command(&b, &REMOVE, "two".into()).await;
-        assert_eq!(reply, format!("Removed two from the {dir}."));
-        b.ctx.set_project(Some("q".into()));
-        run(&mut b).await;
-        assert!(mcp_tools(&b).is_empty(), "{:?}", mcp_tools(&b));
-        let reply = command(&b, &REMOVE, "two".into()).await;
-        assert_eq!(reply, "there is no MCP server two");
-    }
-
-    #[tokio::test]
     async fn feature_servers_load_while_the_feature_is_on() {
         let tmp = tempfile::tempdir().unwrap();
         let work = tmp.path().canonicalize().unwrap();
         let script = work.join("server.sh");
         std::fs::write(&script, SERVER).unwrap();
-        let mcp = Arc::new(Mcp {
-            config: Ok(BTreeMap::new()),
-            http: Mutex::default(),
-            tools: Mutex::default(),
-        });
+        let mcp = Arc::new(Mcp::default());
         let mut agent = Agent::new(Arc::new(Echo), ModelSpec::new("test", "m"));
         agent.extensions.push(mcp.clone());
         let id = FeatureId::new("work");
+        let four = json!({"command": "sh", "args": [script]});
         agent.features = vec![crate::engine::feature::Feature {
             id: id.clone(),
-            description: String::new(),
-            enabled: false,
-            read: vec![],
-            read_write: vec![],
-            tools: vec![],
-            instructions: None,
-            mcps: BTreeMap::from([("four".into(), json!({"command": "sh", "args": [script]}))]),
-            skills: vec![],
+            mcps: BTreeMap::from([("four".into(), four.clone())]),
+            ..Default::default()
         }];
         let mut s = agent
             .start_session(SessionId::new("s"), &work, vec![], Arc::new(NoFrontend))
@@ -1300,9 +1089,21 @@ done
         let list = mcp.list(&s.ctx).await;
         assert_eq!(list, "four (stdio, feature work): 1 tools");
         let reply = mcp.remove(&s.ctx, "four").await.unwrap_err().to_string();
-        assert!(reply.contains("/disable work"), "{reply}");
+        assert!(reply.contains("/feature:off work"), "{reply}");
         agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
         assert_eq!(mcp_tools(&s), ["mcp__four__pwd"]);
+        assert_eq!(pwd(&s, "four").await, work.display().to_string());
+
+        // The session's own server wins over the feature's, until removed.
+        let args = format!("four sh {}", script.display());
+        let reply = mcp.add(&s.ctx, &args).await.unwrap();
+        assert_eq!(reply, "Added four for the session, with 1 tools.");
+        assert_eq!(mcp.list(&s.ctx).await, "four (stdio, session): 1 tools");
+        let reply = mcp.remove(&s.ctx, "four").await.unwrap();
+        assert_eq!(
+            reply,
+            "Removed four from the session. The one from the feature work is used now."
+        );
 
         s.ctx.set_feature(&id, false).unwrap();
         agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();

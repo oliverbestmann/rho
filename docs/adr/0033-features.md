@@ -55,3 +55,11 @@ paths one at a time (ADR 0013) is tedious and cannot be taken back. Profiles
 Code: `rho/src/feature.rs`, `Context::set_feature` / `tool_available` /
 `effective_sandbox` and `decide_and_run` in `rho/src/agent.rs`, `profile::note`
 in `rho/src/profile.rs`.
+
+## Amendment 1 (2026-12-17): rules, project entries and new commands
+
+ADR 0090 replaces `/enable` and `/disable` with `/feature:on`,
+`/feature:off` and `/feature:reset` (each with `--project`). `enabled` can
+also be `{ "dirs": [...] }`. The session's choice wins over the project's
+entry, which wins over the config rule. The choices are saved, and the
+rules are evaluated again on every resume.

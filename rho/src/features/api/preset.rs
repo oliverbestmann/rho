@@ -1,7 +1,8 @@
 //! Presets (ADR 0089): what a session of the API may do, from
 //! `presets` in the config. A session started from a preset gets it in its
-//! `Context::state` before the `session_start` hooks run, so the skills
-//! and MCP features can read it; `Lock` then locks the session to it.
+//! `Context::state` before the `session_start` hooks run; `Lock` then
+//! locks the session to it. MCP servers and skills come from features
+//! (ADR 0090).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{Context, Extension, SessionSetup, Settle, TurnEnd};
-use crate::engine::feature::FeatureId;
+use crate::engine::feature::{Enabled, FeatureId};
 use crate::engine::profile::{Profile, ProfileId};
 use crate::provider::{ModelSpec, Thinking, ToolName};
 
@@ -33,15 +34,12 @@ pub(crate) struct Preset {
     /// The tools the model may call; a trailing `*` matches a prefix.
     #[serde(default)]
     pub tools: Vec<ToolName>,
-    /// The skills listed to the model.
-    #[serde(default)]
-    pub skills: Vec<String>,
-    /// MCP servers, in the format of the `mcps` config.
-    #[serde(default)]
-    pub mcps: BTreeMap<String, Value>,
-    /// Features on at the start.
+    /// Features on besides those the config's rules turn on.
     #[serde(default)]
     pub features: Vec<FeatureId>,
+    /// Features the session never has, also if a rule turns them on.
+    #[serde(default)]
+    pub without: Vec<FeatureId>,
     /// Appended to the system prompt.
     pub system: Option<String>,
     /// The default output (ADR 0089).
@@ -85,13 +83,11 @@ const NEVER: [ToolName; 4] = [
 const PROFILE: ProfileId = ProfileId::from_static("api");
 
 /// The session's only profile: the preset's tools, `SubmitResult` while a
-/// run wants JSON, plus `ReadSkill` if it lists skills.
+/// run wants JSON, and `ReadSkill` for the skills of its features.
 fn profile(preset: &Preset) -> Profile {
     let mut tools = preset.tools.clone();
     tools.push(super::submit::NAME);
-    if !preset.skills.is_empty() {
-        tools.push(crate::features::skills::READ_SKILL);
-    }
+    tools.push(crate::features::skills::READ_SKILL);
     let mut profile = Profile {
         id: PROFILE,
         name: "API".into(),
@@ -163,9 +159,10 @@ const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this ses
     actions: requests for approval are denied. Finish the task with what you have, and \
     say in your answer what you could not do.\n</unattended>";
 
-/// Locks a session of the API to its preset: one profile, only the
-/// preset's features on, a note that it runs unattended, and the preset's
-/// system text. Stops a run that costs more than `max_cost`, and reminds
+/// Locks a session of the API to its preset: one profile, the features
+/// the rules turn on plus the preset's `features`, without its `without`
+/// and those with `"api": false`, a note that it runs unattended, and the
+/// preset's system text. Stops a run that costs more than `max_cost`, and reminds
 /// a run that wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;
 
@@ -175,8 +172,13 @@ impl Extension for Lock {
             return;
         };
         session.profiles = vec![profile(&preset)];
+        session
+            .features
+            .retain(|f| f.api && !preset.without.contains(&f.id));
         for f in &mut session.features {
-            f.enabled = preset.features.contains(&f.id);
+            if preset.features.contains(&f.id) {
+                f.enabled = Enabled::On;
+            }
         }
         session.system += UNATTENDED;
         if let Some(system) = &preset.system {
@@ -202,7 +204,6 @@ mod tests {
         let config = serde_json::json!({"presets": {"t": {
             "thinking": "low",
             "tools": ["Read", "mcp__jira__*"],
-            "skills": ["deslop"],
         }, "ro": {"tools": ["Read", "Write"], "read_only": true}}});
         let presets = load(&config).unwrap();
         let t = &presets["t"];

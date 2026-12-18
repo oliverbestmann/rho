@@ -173,22 +173,16 @@ pub(crate) async fn run(
     }
 }
 
-/// Refuses presets that are not in the config, and presets that turn on
-/// features the user may not.
+/// Refuses presets that are not in the config.
 fn check(user: &ApiUser, presets: &BTreeMap<String, Preset>) -> Result<()> {
     for name in &user.presets {
-        let p = (presets.get(name)).with_context(|| {
+        (presets.get(name)).with_context(|| {
             format!(
                 "preset {name} is not in \"{}\" in {}",
                 preset::KEY,
                 crate::config::DIR
             )
         })?;
-        let allowed =
-            |f: &&crate::engine::feature::FeatureId| user.features.iter().any(|u| u == f.as_str());
-        if let Some(f) = p.features.iter().find(|f| !allowed(f)) {
-            bail!("preset {name} turns on feature {f}; allow it with --feature {f}");
-        }
     }
     Ok(())
 }
@@ -267,15 +261,9 @@ mod tests {
             settings,
         };
         assert!(run(&store, &presets, set(s)).await.is_err(), "bad pattern");
-        for (preset, features) in [
-            ("missing", vec![]),
-            ("b", vec![]),
-            ("b", vec!["ssh".into()]),
-        ] {
-            let mut s = settings(None);
-            (s.presets, s.features) = (vec![preset.into()], features);
-            assert!(run(&store, &presets, set(s)).await.is_err(), "{preset}");
-        }
+        let mut s = settings(None);
+        s.presets = vec!["missing".into()];
+        assert!(run(&store, &presets, set(s)).await.is_err(), "missing");
         let mut s = settings(None);
         (s.presets, s.max_runs) = (vec!["a".into()], Some(3));
         run(&store, &presets, set(s)).await.unwrap();

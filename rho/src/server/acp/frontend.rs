@@ -918,8 +918,21 @@ impl Frontend for AcpFrontend {
         reject: &'a str,
     ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
+            let allow = [allow];
+            (self.choose(tool_call_id, title, &allow, reject).await).is_some()
+        })
+    }
+
+    fn choose<'a>(
+        &'a self,
+        tool_call_id: Option<&'a ToolCallId>,
+        title: &'a str,
+        allow: &'a [&'a str],
+        reject: &'a str,
+    ) -> BoxFuture<'a, Option<usize>> {
+        Box::pin(async move {
             if self.unattended(title) {
-                return false;
+                return None;
             }
             let mut fields = ToolCallUpdateFields::new().title(title.to_string());
             // Clients show one line of title; the rest goes into the card.
@@ -938,18 +951,31 @@ impl Frontend for AcpFrontend {
                 None => format!("confirm-{:016x}", getrandom::u64().unwrap_or_default()),
             };
             let call = ToolCallUpdate::new(id, fields);
+            // "allow" for the first answer, as before there were more; the
+            // others count as lasting choices.
+            let mut options: Vec<_> = (allow.iter().enumerate())
+                .map(|(i, name)| match i {
+                    0 => PermissionOption::new("allow", *name, PermissionOptionKind::AllowOnce),
+                    _ => PermissionOption::new(
+                        format!("allow-{i}"),
+                        *name,
+                        PermissionOptionKind::AllowAlways,
+                    ),
+                })
+                .collect();
+            options.push(PermissionOption::new(
+                "reject",
+                reject,
+                PermissionOptionKind::RejectOnce,
+            ));
             let request = |sid: &SessionId| {
-                RequestPermissionRequest::new(
-                    sid.clone(),
-                    call.clone(),
-                    vec![
-                        PermissionOption::new("allow", allow, PermissionOptionKind::AllowOnce),
-                        PermissionOption::new("reject", reject, PermissionOptionKind::RejectOnce),
-                    ],
-                )
+                RequestPermissionRequest::new(sid.clone(), call.clone(), options.clone())
             };
             let r = self.first_answer(|_| true, request).await;
-            matches!(r.outcome, RequestPermissionOutcome::Selected(s) if &*s.option_id.0 == "allow")
+            let RequestPermissionOutcome::Selected(s) = r.outcome else {
+                return None;
+            };
+            (options[..allow.len()].iter()).position(|o| o.option_id == s.option_id)
         })
     }
 

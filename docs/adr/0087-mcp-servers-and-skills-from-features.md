@@ -43,3 +43,13 @@ A feature can have `mcps` (entries as in the top-level `mcps`) and `skills`
   only once, and its skills then belong to no feature.
 - Turning a feature off drops its servers' tools; a stdio server stops when
   the last tool that holds its connection is dropped.
+
+## Amendment 1 (2026-12-17): the only home, and rules
+
+ADR 0090 makes features the only configured source of MCP servers and
+skills, and server names unique across features. The skills of a feature
+that the config turns on for the session's cwd are listed in `<skills>`;
+only the others go into the feature's instructions. `/mcp:remove` points to
+`/feature:off` instead of `/disable`. With no other skill roots left, the
+consequences about `~/.agents/skills` loading first and dirs below another
+root apply between features: the first feature with a skill name wins.

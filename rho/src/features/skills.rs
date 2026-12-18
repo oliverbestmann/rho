@@ -1,5 +1,7 @@
-//! `Skills`: [Agent Skills](https://agentskills.io) from `skills` in rho's
-//! config dir and `~/.agents/skills`, loaded once at startup (pi's model).
+//! `Skills`: [Agent Skills](https://agentskills.io) from the `skills` dirs
+//! of features (ADR 0090), loaded once at startup (pi's model). The
+//! built-in feature `agent-skills` has `skills` in rho's config dir and
+//! `~/.agents/skills`.
 //!
 //! The system prompt lists each skill's name and description. The model
 //! loads a skill with `ReadSkill`, which reads the skill's files without
@@ -7,9 +9,11 @@
 //! and starts a run with the skill's SKILL.md (unless it is already in the
 //! context) and the args. See ADR 0036.
 //!
-//! A feature's `skills` dirs (ADR 0087) are not in the system prompt: the
-//! feature's instructions list them, so the model learns of them when the
-//! feature is turned on. They work only while it is on.
+//! The system prompt lists the skills of the features the config turns on
+//! for the session's cwd. The skills of the other features are listed in
+//! their feature's instructions, so the model learns of them when the
+//! feature is turned on (ADR 0087). A skill works only while its feature
+//! is on.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -43,7 +47,7 @@ struct Skill {
     /// usable with `/skill:<name>`.
     hidden: bool,
     /// The feature whose `skills` dir it is in; usable only while it is on.
-    feature: Option<FeatureId>,
+    feature: FeatureId,
 }
 
 impl Skill {
@@ -57,7 +61,7 @@ impl Skill {
 
     /// Why it cannot be used now: its feature is off.
     fn locked(&self, ctx: &Context) -> Option<String> {
-        let f = self.feature.as_ref()?;
+        let f = &self.feature;
         (!ctx.active_features().contains(f)).then(|| {
             format!(
                 "the skill {} needs the {f} feature, which is off",
@@ -102,32 +106,20 @@ pub struct Skills {
 
 impl Skills {
     pub fn from_config() -> Self {
-        let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let dir = crate::config_dir();
         // A broken features config stops rho at startup, see `cli`.
-        let features = crate::config::load(&crate::config_dir())
-            .and_then(|c| crate::engine::feature::load(&c))
+        let features = crate::config::load(&dir)
+            .and_then(|c| crate::engine::feature::with_builtin(&c, &dir))
             .unwrap_or_default();
-        Self::load(
-            &[
-                crate::config_dir().join("skills"),
-                home.join(".agents/skills"),
-            ],
-            &features,
-        )
+        Self::load(&features)
     }
 
-    fn load(roots: &[PathBuf], features: &[Feature]) -> Self {
+    /// The skills of `features`; of two with the same name the first wins.
+    fn load(features: &[Feature]) -> Self {
         let (mut skills, mut problems, mut seen) = (vec![], vec![], HashSet::new());
-        for root in roots {
-            scan(root, &mut skills, &mut problems, &mut seen);
-        }
         for f in features {
-            let first = skills.len();
             for root in &f.skills {
-                scan(root, &mut skills, &mut problems, &mut seen);
-            }
-            for s in &mut skills[first..] {
-                s.feature = Some(f.id.clone());
+                scan(root, &f.id, &mut skills, &mut problems, &mut seen);
             }
         }
         Self {
@@ -169,6 +161,7 @@ impl Skills {
 /// searched. `seen` holds canonical dirs, against symlink loops.
 fn scan(
     dir: &Path,
+    feature: &FeatureId,
     skills: &mut Vec<Skill>,
     problems: &mut Vec<String>,
     seen: &mut HashSet<PathBuf>,
@@ -181,7 +174,7 @@ fn scan(
     }
     let file = dir.join(SKILL_FILE);
     if file.is_file() {
-        match load_skill(&file) {
+        match load_skill(&file, feature) {
             Ok(s) if skills.iter().any(|o| o.name == s.name) => problems.push(format!(
                 "{}: a skill named {} was loaded already",
                 file.display(),
@@ -200,12 +193,12 @@ fn scan(
     for path in paths {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if !name.starts_with('.') && name != "node_modules" && path.is_dir() {
-            scan(&path, skills, problems, seen);
+            scan(&path, feature, skills, problems, seen);
         }
     }
 }
 
-fn load_skill(file: &Path) -> Result<Skill> {
+fn load_skill(file: &Path, feature: &FeatureId) -> Result<Skill> {
     let text = std::fs::read_to_string(file)?;
     let (front, _) = split_frontmatter(&text).context("no frontmatter")?;
     let fm: Frontmatter = serde_norway::from_str(front).context("invalid frontmatter")?;
@@ -231,7 +224,7 @@ fn load_skill(file: &Path) -> Result<Skill> {
         description: description.trim().into(),
         dir,
         hidden: fm.disable_model_invocation,
-        feature: None,
+        feature: feature.clone(),
     })
 }
 
@@ -257,26 +250,28 @@ impl Extension for Skills {
         for p in &self.problems {
             session.ctx.notify(NoteType::Info, "Skills", p, true);
         }
-        // A session of the API gets only its preset's skills.
-        let skills = match crate::features::api::preset::Active::of(&session.ctx) {
-            Some(p) => Arc::new(
-                (self.skills.iter())
-                    .filter(|s| p.skills.contains(&s.name))
-                    .cloned()
-                    .collect(),
-            ),
-            None => self.skills.clone(),
-        };
+        // Only the session's features: `Lock` drops some from API sessions.
+        let skills: Arc<Vec<Skill>> = Arc::new(
+            (self.skills.iter())
+                .filter(|s| session.features.iter().any(|f| f.id == s.feature))
+                .cloned()
+                .collect(),
+        );
         if skills.is_empty() {
             return;
         }
-        let listed = |feature: Option<&FeatureId>| -> Vec<String> {
+        let listed = |feature: &FeatureId| -> Vec<String> {
             (skills.iter())
-                .filter(|s| !s.hidden && s.feature.as_ref() == feature)
+                .filter(|s| !s.hidden && s.feature == *feature)
                 .map(Skill::listed)
                 .collect()
         };
-        let general = listed(None);
+        // The config's rules for the cwd do not change, so neither does the
+        // system prompt on a resume.
+        let cwd = session.ctx.cwd().to_path_buf();
+        let (general, told): (Vec<_>, Vec<_>) =
+            (session.features.iter_mut()).partition(|f| f.enabled.on_in(&cwd).is_some());
+        let general: Vec<_> = general.iter().flat_map(|f| listed(&f.id)).collect();
         if !general.is_empty() {
             session.system += &format!(
                 "\n\n<skills>\nSkills give instructions for specific tasks. \
@@ -286,8 +281,8 @@ impl Extension for Skills {
             );
         }
         // Told when the feature is turned on, so the system prompt stays the same.
-        for f in &mut session.features {
-            let own = listed(Some(&f.id));
+        for f in told {
+            let own = listed(&f.id);
             if own.is_empty() {
                 continue;
             }
@@ -341,9 +336,9 @@ impl Extension for Skills {
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
         let skill = self.skill(name.as_str().strip_prefix(COMMAND_PREFIX)?)?;
         if let Some(why) = skill.locked(ctx) {
-            let f = skill.feature.as_ref()?;
             return Some(format!(
-                "Cannot load it: {why}. Turn it on with /enable {f}."
+                "Cannot load it: {why}. Turn it on with /feature:on {}.",
+                skill.feature
             ));
         }
         let msg = match self.message(ctx, skill, args) {
@@ -435,13 +430,16 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
+    /// With the `general` feature on.
     fn ctx(dir: &Path) -> Context {
-        Context::new(
+        let ctx = Context::new(
             SessionId::new("s"),
             dir,
             Arc::new(NoFrontend),
             Default::default(),
-        )
+        );
+        ctx.set_features(vec![general(vec![])]);
+        ctx
     }
 
     /// `root` with gh-stack (nested, block description, a reference), a
@@ -462,20 +460,25 @@ mod tests {
             &root.join("b/gh-stack/SKILL.md"),
             "---\nname: gh-stack\ndescription: other\n---\n",
         );
-        Skills::load(&[a, root.join("b"), root.join("missing")], &[])
+        Skills::load(&[general(vec![a, root.join("b"), root.join("missing")])])
+    }
+
+    /// On by the config, like `agent-skills`.
+    fn general(skills: Vec<PathBuf>) -> Feature {
+        Feature {
+            id: FeatureId::new("general"),
+            enabled: crate::engine::feature::Enabled::On,
+            skills,
+            ..Feature::default()
+        }
     }
 
     fn work(root: &Path) -> Feature {
         Feature {
             id: FeatureId::new("work"),
-            description: String::new(),
-            enabled: false,
-            read: vec![],
-            read_write: vec![],
-            tools: vec![],
             instructions: Some("Use Jira.".into()),
-            mcps: Default::default(),
             skills: vec![root.join("team")],
+            ..Feature::default()
         }
     }
 
@@ -490,7 +493,8 @@ mod tests {
             &dir.path().join("team/t/SKILL.md"),
             "---\ndescription: Team\n---\nbody",
         );
-        let skills = Skills::load(&[dir.path().join("general")], &[work(dir.path())]);
+        let features = vec![general(vec![dir.path().join("general")]), work(dir.path())];
+        let skills = Skills::load(&features);
         let mut setup = SessionSetup {
             ctx: ctx(dir.path()),
             tools: vec![],
@@ -498,11 +502,12 @@ mod tests {
             commands: vec![],
             resumed: false,
             profiles: vec![Profile::write()],
-            features: vec![work(dir.path())],
+            features,
         };
         skills.session_start(&mut setup).await;
         assert!(setup.system.contains("<name>a</name>") && !setup.system.contains("Team"));
-        let told = setup.features[0].instructions.as_deref().unwrap();
+        assert_eq!(setup.features[0].instructions, None);
+        let told = setup.features[1].instructions.as_deref().unwrap();
         assert!(
             told.starts_with("Use Jira.\n\nSkills of the work feature")
                 && told.contains("<skill><name>t</name><description>Team</description></skill>"),
@@ -516,7 +521,7 @@ mod tests {
         assert!(err.contains("needs the work feature"), "{err}");
         let name = CommandName::new("skill:t");
         let reply = skills.command(&ctx, &name, "").await.unwrap();
-        assert!(reply.ends_with("/enable work."), "{reply}");
+        assert!(reply.ends_with("/feature:on work."), "{reply}");
 
         ctx.set_feature(&FeatureId::new("work"), true).unwrap();
         assert!(read().await.unwrap().output.contains("body"));
@@ -549,7 +554,7 @@ mod tests {
             commands: vec![],
             resumed: false,
             profiles: vec![Profile::write()],
-            features: vec![],
+            features: vec![general(vec![])],
         };
         skills.session_start(&mut setup).await;
         assert!(setup.system.contains("<name>gh-stack</name>"));

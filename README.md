@@ -17,7 +17,7 @@ A small ACP-native coding agent in Rust. Prototype.
 - Sessions in SQLite: list, load, resume, close. Compaction keeps the old
   messages.
 - Profiles: `write`, and `read-only` with a sandbox that only reads.
-- Features: bundles of sandbox access and tools, turned on with `/enable`.
+- Features: bundles of sandbox access, tools, MCP servers and skills, turned on with `/feature:on` or by rules in the config.
 - An HTTP API (`/rho/v1`) for other applications: start a session from a
   preset with a prompt and get the answer or validated JSON back.
 - Extensions with pi-style hooks, compiled into the binary. The `rho`
@@ -87,7 +87,7 @@ Application (`rho/src/`):
 - `engine/models.rs` - `"models"` config: allowed, default and compaction models by path
 - `engine/compact.rs` - `/compact` and the `Compact` tool
 - `engine/prompt.rs` - the system prompt
-- `engine/sandbox.rs`, `engine/feature.rs` - Landlock sandbox, `/grant-*`; features and `/enable`
+- `engine/sandbox.rs`, `engine/feature.rs` - Landlock sandbox, `/grant-*`; features and `/feature:on`
 - `engine/profile.rs` - `Profile`s and the note that tells the model about a switch
 - `engine/form.rs` - forms an extension shows the user (`Context::ask`)
 - `engine/tools/` - `Tool` trait and `builtin()` in `mod.rs`; one file per built-in tool (`Read`, `ReadImage` and `ShowImage`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`); `ToolExtension::from(tool)` makes a tool an extension (ADR 0067)
@@ -150,9 +150,9 @@ The result has one key per subsystem:
 ```json
 {
   "sandbox":  { "paths": { "~/go": "readwrite" } },
-  "features": { "ssh": { "paths": { "~/.ssh": "read" } } },
+  "features": { "ssh": { "paths": { "~/.ssh": "read" } },
+                "github": { "mcps": { "github": { "type": "http", "url": "https://..." } } } },
   "models":   { "~/github": { "allow": ["github-copilot/*"] } },
-  "mcps":     { "github": { "type": "http", "url": "https://..." } },
   "api":      { "enabled": true, "models": ["anthropic/*"], "token": "..." },
   "remotes":  { "home": { "url": "http://host:8080/v1", "token": "..." } },
   "metrics":  { "url": "https://influx:8086", "org": "home", "bucket": "rho", "token": "..." }
@@ -160,7 +160,7 @@ The result has one key per subsystem:
 ```
 
 So `10-base.json` can define everything and `50-work.json` add a feature,
-change one field of a rule or remove an MCP server with `"github": null`.
+change one field of a rule or remove a feature with `"github": null`.
 An invalid file stops rho. The old files (`sandbox.json`, `features.json`,
 `models.json`, `mcp.json`, `PREAMBLE_SYSTEM.md` and `APPEND_SYSTEM.md`
 directly in `~/.config/rho`) stop rho too, with a hint where they go. State
@@ -376,25 +376,23 @@ Both are no-ops without a sandbox.
 
 ### Features
 
-A feature bundles sandbox access and tools that the user turns on and off
-during a session: `/enable ssh git`, `/disable ssh`, and `/features` to
-list them with their state and paths (`FeatureCommands`, enabled in the `rho` binary).
-The system prompt lists the features (not their state, so the prompt cache
-holds), and the model can ask for one with `RequestFeature`; the user
-approves like `RequestAccess`. They are defined by id
-under `"features"` in the config, with paths like in `"sandbox"`:
+A feature bundles sandbox access, tools, MCP servers and skills (ADR 0033,
+0087, 0090). Features are the only place for MCP servers and skills. They
+are defined by id under `"features"` in the config, with paths like in
+`"sandbox"`:
 
 ```json
 {
   "features": {
     "ssh": {
       "description": "SSH keys for git",
-      "enabled": false,
       "paths": { "~/.ssh": "read" },
       "tools": ["mcp__github__create_pull_request"],
       "instructions": "Use SSH remotes."
     },
     "work": {
+      "enabled": { "dirs": ["~/github"] },
+      "api": false,
       "mcps": { "jira": { "url": "https://mcp.example.com/jira" } },
       "skills": ["~/github/team/agent-skills"]
     }
@@ -402,23 +400,46 @@ under `"features"` in the config, with paths like in `"sandbox"`:
 }
 ```
 
-`enabled` turns a feature on when a session starts. A tool entry that ends
-in `*` matches by prefix, e.g. `mcp__jflow__*`. A tool listed by any
-feature can only be called while one of those features is on; the profile
-still decides first. Paths are added on top of the session's sandbox (still
-read-only in a read-only profile) and removed when the feature is turned off;
-commands that are already running keep their access. The model is told with
-the next request, like a profile switch. Which features are on is saved with
-the session. Extensions add features through `SessionSetup::features` and
-switch them with `ctx.set_feature(&id, on)`; register them before
-`FeatureCommands`, or their features are missing from the prompt and the
-tool.
+Whether a feature is on is decided in this order:
 
-A feature can also bring MCP servers (`mcps`, entries as in the top-level
-`"mcps"`) and skill directories (`skills`). Its servers run only while it is
-on. Its skills are listed in the note that tells the model the feature is
-on, not in the system prompt, and `ReadSkill` and `/skill:<name>` refuse
-them while it is off (ADR 0087).
+1. The session's choice: `/feature:on ssh git`, `/feature:off ssh`. It is
+   saved with the session. `/feature:reset ssh` removes it.
+2. The project's entry: `/feature:on --project ssh` (also `off` and
+   `reset`) applies to every session of the project, from their next
+   prompt on. Entries are in the `project_features` table.
+3. The config's `enabled`: `true`, or `{ "dirs": [...] }` for sessions whose
+   directory is one of these or below. Directory rules exist only in the
+   config.
+4. Otherwise the feature is off.
+
+The rules are evaluated again on every resume, so a changed config or
+directory applies to old sessions too. `/features` lists each feature, its
+state and what decided it, for example `on (project rho)`, `off (you)`,
+`on (dir /home/me/github)` or `on (default)`.
+
+The system prompt lists the features with their paths, tools, MCP servers
+and skill directories (not their state, so the prompt cache holds). The
+model can ask for one with `RequestFeature`; the user turns it on for this
+session or for the session's project. A tool entry that ends in `*` matches
+by prefix, e.g. `mcp__jflow__*`. A tool listed by any feature can only be
+called while one of those features is on; the profile still decides first.
+Paths are added on top of the session's sandbox (still read-only in a
+read-only profile) and removed when the feature is turned off; commands
+that are already running keep their access. The model is told with the next
+request, like a profile switch. Extensions add features through
+`SessionSetup::features` and switch them with `ctx.set_feature(&id, on)`;
+register them before `FeatureCommands`, or their features are missing from
+the prompt and the tool.
+
+A feature's MCP servers (`mcps`, entries as in Claude's `mcpServers`) run
+only while it is on; a server name may appear in only one feature. The
+skills of features that the config turns on for the session's directory
+are listed in the system prompt. The skills of other features are listed
+in the note that tells the model the feature is on. `ReadSkill` and
+`/skill:<name>` refuse a skill while its feature is off. The built-in
+feature `agent-skills` (on) holds the skills in `~/.config/rho/skills` and
+`~/.agents/skills`; a config feature with the same id replaces it.
+`"api": false` keeps a feature out of sessions of the API.
 
 ## Extensions
 
@@ -588,14 +609,13 @@ Ports of the other pi extensions:
   `mcp__<server>__<tool>`. Servers are entries as in Claude's `mcpServers`
   (`url` and `headers`, or `command`, `args` and `env`; `${VAR}` from the
   environment; stdio servers may add sandbox `paths`). They come from
-  `"mcps"` in the config, features that are on, the editor's `mcpServers` (ACP), and `/mcp:add
-  [--project | --dir[=PATH]] <name> <url | command args... | {json}>`, which
-  saves a server for the session (default), the current project or a
-  directory in `sessions.db`. `/mcp` lists them, `/mcp:remove <name>`
-  removes one. Stdio servers run once per session under its sandbox (ADR
-  0031, 0081).
-- `Skills` loads [Agent Skills](https://agentskills.io) from `skills` in the
-  config dir, `~/.agents/skills` and features. The system prompt lists them, the
+  features that are on, the editor's `mcpServers` (ACP), and `/mcp:add
+  <name> <url | command args... | {json}>`, which saves a server with the
+  session. `/mcp` lists them, `/mcp:remove <name>` removes one added with
+  `/mcp:add`. Stdio servers run once per session under its sandbox (ADR
+  0031, 0081, 0090).
+- `Skills` loads [Agent Skills](https://agentskills.io) from the `skills`
+  dirs of features (see Features). The system prompt lists some of them, the
   `ReadSkill` tool reads their files without sandbox access, and
   `/skill:<name> [request]` grants read access to the skill dir and sends the
   skill to the model (ADR 0036).
@@ -803,7 +823,8 @@ The web overview hides them until you select one of these tags, and the
 web client can watch them live.
 
 A preset in a `config.d` file says what such a session may do. A request
-picks one by name and cannot add tools, MCP servers or features:
+picks one by name and cannot add tools; it may turn on the features its
+user is allowed (`--feature`):
 
 ```json
 {
@@ -812,8 +833,8 @@ picks one by name and cannot add tools, MCP servers or features:
       "description": "Summarize a support ticket",
       "model": "anthropic/claude-sonnet-5-5",
       "tools": ["Read", "Grep", "mcp__jira__*"],
-      "skills": ["deslop"],
-      "mcps": { "jira": { "url": "https://mcp.example.com/jira" } },
+      "features": ["jira"],
+      "without": ["agent-skills"],
       "system": "You summarize tickets for the support team.",
       "output": { "type": "json", "schema": { "type": "object", "required": ["summary"] } }
     }
@@ -821,8 +842,11 @@ picks one by name and cannot add tools, MCP servers or features:
 }
 ```
 
-Other preset fields are `thinking`, `features` (on at the start) and
-`read_only`. Then create a user with a directory and the presets it may
+A session of the API gets the features the config's rules turn on, plus
+the preset's `features`, minus its `without` and the features with
+`"api": false`. MCP servers and skills come only from these features; the
+preset's `tools` still decides which tools the model may call. Other preset
+fields are `thinking` and `read_only`. Then create a user with a directory and the presets it may
 use. `add` and `token` print the token once:
 
 ```sh

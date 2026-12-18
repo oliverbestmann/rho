@@ -192,7 +192,20 @@ CREATE INDEX requests_by_time ON requests (created_at);
 CREATE INDEX requests_by_session ON requests (session_id);
 "#,
     crate::features::project::store::MIGRATION,
-    crate::features::mcp::store::MIGRATION,
+    r#"
+-- MCP servers for the sessions in a directory (and below) or a project
+-- (ADR 0081). Dropped again: they live only in features (ADR 0090).
+CREATE TABLE mcp_servers (
+    kind TEXT NOT NULL CHECK (kind IN ('dir', 'project')),
+    -- The directory or the project name.
+    scope TEXT NOT NULL CHECK (scope <> ''),
+    name TEXT NOT NULL CHECK (name <> ''),
+    -- The server as in Claude's `mcpServers`.
+    config TEXT NOT NULL CHECK (json_valid(config) AND json_type(config) = 'object'),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, scope, name)
+) STRICT;
+"#,
     r#"
 -- A session's own tags (ADR 0083), moved out of `extension_state`.
 CREATE TABLE session_tags (
@@ -224,6 +237,7 @@ CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
 "#,
     crate::features::api::store::MIGRATION,
     crate::features::api::store::RUNS_MIGRATION,
+    super::features::MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

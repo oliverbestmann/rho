@@ -27,7 +27,7 @@ pub(crate) struct Choice {
     pub preset: String,
     /// `None`: the user's `dir`; `TEMP`, or a path relative to it.
     pub workdir: Option<String>,
-    /// Turned on besides the preset's.
+    /// Turned on besides the preset's, as the session's choices.
     pub features: Vec<FeatureId>,
     /// Instead of the preset's.
     pub model: Option<ModelSpec>,
@@ -41,6 +41,7 @@ pub(crate) struct Prepared {
     pub temp: bool,
     preset: Arc<Preset>,
     model: Option<ModelSpec>,
+    features: Vec<FeatureId>,
 }
 
 /// Checks `choice` for a new session of `user` and creates its
@@ -75,6 +76,7 @@ pub(crate) async fn prepare(
         temp,
         preset: Arc::new(preset),
         model,
+        features: choice.features.clone(),
     })
 }
 
@@ -97,12 +99,15 @@ impl Prepared {
         if let Some(t) = self.preset.thinking {
             session.thinking = t;
         }
+        for f in &self.features {
+            session.ctx.set_feature(f, true)?;
+        }
         Ok(session)
     }
 }
 
-/// The preset with the request's features added, and the model, if the
-/// user may have them.
+/// The preset and the model, if the user may have them and the request's
+/// features.
 fn check(
     agent: &Agent,
     user: &ApiUser,
@@ -113,14 +118,14 @@ fn check(
     if !user.presets.contains(name) {
         return Err(Failure::forbidden(format!("preset {name} is not allowed")));
     }
-    let mut preset = (presets.get(name).cloned())
+    let preset = (presets.get(name).cloned())
         .ok_or_else(|| Failure::forbidden(format!("preset {name} is not in the config")))?;
-    for f in &choice.features {
-        if !preset.features.contains(f) {
-            preset.features.push(f.clone());
-        }
+    if let Some(f) = choice.features.iter().find(|f| preset.without.contains(f)) {
+        return Err(Failure::forbidden(format!(
+            "preset {name} is without feature {f}"
+        )));
     }
-    check_features(agent, user, &preset.features)?;
+    check_features(agent, user, &choice.features)?;
     let Some(model) = &choice.model else {
         return Ok((preset.clone(), preset.model));
     };
@@ -133,7 +138,7 @@ fn check(
     Ok((preset, Some(model.clone())))
 }
 
-/// `features` exist, and `user` may turn them on.
+/// `features` exist for the API, and `user` may turn them on.
 pub(crate) fn check_features(
     agent: &Agent,
     user: &ApiUser,
@@ -143,7 +148,7 @@ pub(crate) fn check_features(
         if !user.features.iter().any(|u| u == f.as_str()) {
             return Err(Failure::forbidden(format!("feature {f} is not allowed")));
         }
-        if !agent.features.iter().any(|a| a.id == *f) {
+        if !agent.features.iter().any(|a| a.id == *f && a.api) {
             return Err(Failure::bad_request(format!("there is no feature {f}")));
         }
     }
@@ -213,7 +218,7 @@ mod tests {
 
     use super::*;
     use crate::engine::extension::NoFrontend;
-    use crate::engine::feature::Feature;
+    use crate::engine::feature::{Enabled, Feature, Reason};
     use crate::provider::{Event, Provider, Request, StopReason, ToolName};
 
     struct Echo;
@@ -229,17 +234,12 @@ mod tests {
         }
     }
 
-    fn feature(id: &str) -> Feature {
+    fn feature(id: &str, enabled: Enabled, api: bool) -> Feature {
         Feature {
             id: FeatureId::new(id),
-            description: String::new(),
-            enabled: true,
-            read: vec![],
-            read_write: vec![],
-            tools: vec![],
-            instructions: None,
-            mcps: BTreeMap::new(),
-            skills: vec![],
+            enabled,
+            api,
+            ..Feature::default()
         }
     }
 
@@ -258,7 +258,13 @@ mod tests {
             Arc::new(super::super::preset::Lock),
         ];
         agent.extensions.extend(more);
-        agent.features = vec![feature("git"), feature("ssh")];
+        agent.features = vec![
+            feature("git", Enabled::Off, true),
+            feature("ssh", Enabled::Off, true),
+            feature("rule", Enabled::On, true),
+            feature("local", Enabled::On, false),
+            feature("skip", Enabled::On, true),
+        ];
         let store = Store::open(&db).unwrap();
         let presets = preset_config();
         let mut user = ApiUser::new("crm", dir.clone());
@@ -295,13 +301,39 @@ mod tests {
 
         let session = start(choice("t", Some("sub"))).await.unwrap();
         assert_eq!(session.ctx.cwd(), dir.join("sub"));
-        assert_eq!(session.ctx.active_features(), vec![FeatureId::new("git")]);
+        let on = ["git", "rule"].map(FeatureId::new);
+        assert_eq!(
+            session.ctx.active_features(),
+            on,
+            "rules, preset, not without"
+        );
+        assert_eq!(session.ctx.features().len(), 3, "local and skip are gone");
         assert_eq!(session.ctx.profiles().len(), 1, "no other profile");
         assert_eq!(session.thinking, crate::provider::Thinking::Low);
         assert!(session.system.ends_with("Be brief."), "{}", session.system);
         for (tool, shown) in [("Read", true), ("Bash", false), ("PresentPlan", false)] {
             assert_eq!(session.ctx.tool_available(&ToolName::new(tool)), shown);
         }
+
+        c = choice("t", None);
+        c.features = vec![FeatureId::new("skip")];
+        assert_eq!(
+            status(start(c).await),
+            Some(403),
+            "the preset is without it"
+        );
+        c = choice("t", None);
+        c.features = vec![FeatureId::new("git")];
+        let git = start(c)
+            .await
+            .unwrap()
+            .ctx
+            .feature_state(&FeatureId::new("git"));
+        assert_eq!(
+            git,
+            Some((true, Reason::Session)),
+            "a request turns it on as a choice"
+        );
 
         let session = start(choice("t", Some(TEMP))).await.unwrap();
         let temp = dir.join(TEMP_DIR).join(session.ctx.session_id().as_str());
@@ -321,6 +353,7 @@ mod tests {
             "thinking": "low",
             "tools": ["Read"],
             "features": ["git"],
+            "without": ["skip"],
             "system": "Be brief.",
         }}}))
         .unwrap()

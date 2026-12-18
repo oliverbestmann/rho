@@ -511,22 +511,20 @@ impl Agent {
                 true,
             );
         }
-        // Stored features win over the defaults; the model knows them.
-        for f in session.ctx.active_features() {
-            let _ = session.ctx.set_feature(&f, false);
-        }
-        for f in &info.features {
-            if let Err(e) = session.ctx.set_feature(f, true) {
-                session.ctx.notify(
-                    NoteType::Info,
-                    "Feature unavailable",
-                    &format!("{e:#}"),
-                    true,
-                );
-            }
-        }
         session.ctx.restore_stored(info.extension_state);
         session.ctx.set_project(info.project);
+        // The choices, project entries and rules decide again; the model
+        // knows the stored list, so the first request tells it what changed.
+        crate::engine::feature::restore(&session.ctx, &info.features).await;
+        let features = session.ctx.features();
+        for f in info
+            .features
+            .iter()
+            .filter(|f| !features.iter().any(|a| a.id == **f))
+        {
+            let text = format!("unknown feature {f}");
+            (session.ctx).notify(NoteType::Info, "Feature unavailable", &text, true);
+        }
         session.seen = Some((info.profile, info.features));
         session.thinking = info.thinking;
         session.usage = info.usage;
@@ -770,6 +768,8 @@ impl Agent {
         // Messages queued while idle go first, then the prompt.
         let mut content = ctx.drain_inbox();
         content.extend(prompt);
+        // Another session may have changed the project's features.
+        crate::engine::feature::load_project_features(&ctx).await;
         let mut setup = PromptSetup {
             content,
             system: session.system.clone(),
@@ -990,7 +990,7 @@ impl Agent {
                 .map(|f| f.id.to_string())
                 .collect();
             Decision::Block(format!(
-                "{} needs one of these features, which are off: {}. The user can turn one on with /enable",
+                "{} needs one of these features, which are off: {}. The user can turn one on with /feature:on",
                 call.name,
                 ids.join(", ")
             ))

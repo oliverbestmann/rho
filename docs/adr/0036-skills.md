@@ -50,3 +50,11 @@ follows pi's model.
 - The marker check is text based. Text that contains `<skill name="x"` makes
   skill `x` count as loaded.
 - `serde_norway` is a new dependency for the frontmatter.
+
+## Amendment 1 (2026-12-17): skills only from features
+
+ADR 0090 moves the skill roots into the built-in feature `agent-skills`
+(`<config_dir>/skills`, `~/.agents/skills`), which a config feature with
+the same id replaces. Every skill belongs to a feature. `<skills>` lists
+the skills of the features that the config turns on for the session's
+cwd.

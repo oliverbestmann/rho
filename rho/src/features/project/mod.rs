@@ -203,6 +203,7 @@ async fn join(ctx: &Context, name: &str) -> Result<String> {
     }
     let p = store.open_project(name).await?;
     ctx.set_project(Some(name.into()));
+    crate::engine::feature::load_project_features(ctx).await;
     // The next prompt gets the full reminder.
     ctx.state::<Seen>().set(None);
     Ok(if p.version == 0 {

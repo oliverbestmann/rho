@@ -1,11 +1,12 @@
 //! Features: gated tools, extra sandbox access, telling the model, the
-//! `/enable` and `/disable` commands, and saving which are on.
+//! `/feature:on` and `/feature:off` commands, saving the choices, and the
+//! rules and project entries that decide again on resume.
 
 use std::sync::Arc;
 
 use rho::engine::agent::Agent;
 use rho::engine::extension::NoFrontend;
-use rho::engine::feature::{Feature, FeatureCommands, FeatureId};
+use rho::engine::feature::{Enabled, Feature, FeatureCommands, FeatureId, Reason};
 use rho::provider::{Content, Event, ModelSpec, Request, StopReason, ToolCallId, ToolName};
 use rho::store::SessionId;
 use serde_json::{Value, json};
@@ -60,17 +61,24 @@ async fn features_unlock_tools_and_sandbox_until_turned_off() {
         ..Agent::new(scripted.clone(), ModelSpec::new("test", "m"))
     };
     agent.extensions.push(Arc::new(FeatureCommands));
-    agent.features = vec![Feature {
-        id: FeatureId::new("files"),
-        description: "write files".into(),
-        enabled: false,
-        read: vec![],
-        read_write: vec![other.clone()],
-        tools: vec![ToolName::new("Write")],
-        instructions: Some("Be careful.".into()),
-        mcps: Default::default(),
-        skills: vec![],
-    }];
+    let feature = |id: &str| Feature {
+        id: FeatureId::new(id),
+        ..Feature::default()
+    };
+    agent.features = vec![
+        Feature {
+            description: "write files".into(),
+            read_write: vec![other.clone()],
+            tools: vec![ToolName::new("Write")],
+            instructions: Some("Be careful.".into()),
+            ..feature("files")
+        },
+        Feature {
+            enabled: Enabled::Dirs(vec![dir.path().into()]),
+            ..feature("here")
+        },
+        feature("proj"),
+    ];
     let db = dir.path().join("sessions.db");
     agent.sessions_db = Some(Arc::new(move |_| db.clone()));
     let mut session = agent
@@ -82,8 +90,8 @@ async fn features_unlock_tools_and_sandbox_until_turned_off() {
         .run(&mut session, vec![Content::text("go")])
         .await
         .unwrap();
-    let enable = agent.slash_command(&mut session, "enable", "files nope");
-    assert!(enable.await.is_some_and(|r| r.is_ok()));
+    let on = agent.slash_command(&mut session, "feature:on", "files");
+    assert!(on.await.is_some_and(|r| r.is_ok()));
     assert!(
         !session
             .ctx
@@ -115,16 +123,29 @@ async fn features_unlock_tools_and_sandbox_until_turned_off() {
         assert!(other.join("x").exists());
     }
 
-    // Saved with the session, and the model is not told again.
+    // Saved with the session, and the model is not told again. The
+    // project's entry counts from the resume on.
+    session.ctx.set_project(Some("p".into()));
     session.save().await;
     drop(session);
+    let store = rho::store::Store::open(dir.path().join("sessions.db")).unwrap();
+    let proj = FeatureId::new("proj");
+    store
+        .set_project_feature("p", &proj, Some(true))
+        .await
+        .unwrap();
     let mut session = agent
         .resume_session(&SessionId::new("s"), &cwd, vec![], Arc::new(NoFrontend))
         .await
         .unwrap();
-    assert_eq!(session.ctx.active_features(), [FeatureId::new("files")]);
-    let disable = agent.slash_command(&mut session, "disable", "files");
-    assert!(disable.await.is_some_and(|r| r.is_ok()));
+    let on = ["files", "here", "proj"].map(FeatureId::new);
+    assert_eq!(session.ctx.active_features(), on);
+    let here = session.ctx.feature_state(&FeatureId::new("here")).unwrap();
+    assert_eq!(here, (true, Reason::Dir(dir.path().into())));
+    let p = session.ctx.feature_state(&proj).unwrap();
+    assert_eq!(p, (true, Reason::Project("p".into())));
+    let off = agent.slash_command(&mut session, "feature:off", "files");
+    assert!(off.await.is_some_and(|r| r.is_ok()));
     agent
         .run(&mut session, vec![Content::text("stop")])
         .await
