@@ -21,7 +21,10 @@ The design was worked out as static mockups, kept in
   closed, the last step's title. A group starts open, showing its steps but
   not their output; a tap on the header closes it to the 40 px row. The
   list and each output slide open and closed (`animate.enter` and
-  `animate.leave`), except with reduced motion. The
+  `animate.leave`), except with reduced motion. The group's width
+  follows in step with `Element.animate`, from the old to the new pixel
+  width; a CSS transition to `fit-content` started from the open
+  summary's width and jumped. Taps show no blue tap highlight. The
   steps form one list with a timeline line and each step's
   duration; a tap on a step shows its output in place. ShowImage and
   ShareFile stay single cards outside the group, open, since they are there

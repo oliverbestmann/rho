@@ -84,6 +84,8 @@ html {
 }
 
 body {
+  /* No blue flash on tapped buttons and links in mobile browsers. */
+  -webkit-tap-highlight-color: transparent;
   background-color: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);
   font: var(--mat-sys-body-large);

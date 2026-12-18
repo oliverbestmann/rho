@@ -1,4 +1,15 @@
-import { Component, computed, effect, inject, input, signal, WritableSignal } from '@angular/core';
+import {
+  afterNextRender,
+  Component,
+  computed,
+  effect,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  signal,
+  WritableSignal,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
@@ -110,7 +121,7 @@ function stepIcon(step: Step) {
         }
       }
     </ng-template>
-    <button class="head" type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+    <button class="head" type="button" [attr.aria-expanded]="open()" (click)="toggleOpen()">
       <span class="stack" aria-hidden="true">
         @for (icon of icons(); track icon) {
           <span
@@ -215,7 +226,10 @@ function stepIcon(step: Step) {
       --ease: cubic-bezier(0.2, 0, 0, 1);
       display: block;
       align-self: flex-start;
+      /* toggleOpen animates between the two widths. */
+      width: fit-content;
       max-width: 100%;
+      --speed: 150ms;
       border-radius: 20px;
       background: var(--mat-sys-surface-container);
       color: var(--mat-sys-on-surface-variant);
@@ -224,7 +238,10 @@ function stepIcon(step: Step) {
     }
     :host(.open),
     :host(.live) {
-      align-self: stretch;
+      width: 100%;
+    }
+    :host(.open) {
+      --speed: 200ms;
     }
     button {
       all: unset;
@@ -245,6 +262,9 @@ function stepIcon(step: Step) {
       gap: 10px;
       height: 40px;
       padding: 0 8px 0 10px;
+      transition-property: height, padding;
+      transition-duration: var(--speed);
+      transition-timing-function: var(--ease);
     }
     :host(.open) .head,
     :host(.live) .head {
@@ -311,6 +331,8 @@ function stepIcon(step: Step) {
       }
     }
     ol {
+      /* Its lines do not widen a closed group while it opens or closes. */
+      contain: inline-size;
       margin: 0;
       padding: 0 0 8px;
       list-style: none;
@@ -339,6 +361,7 @@ function stepIcon(step: Step) {
       .expand-leave {
         animation: none;
       }
+      .head,
       .chevron {
         transition: none;
       }
@@ -482,6 +505,8 @@ export class Steps {
 
   /** Opens to the list of steps; their output stays closed. */
   protected readonly open = signal(true);
+  private readonly host = inject(ElementRef<HTMLElement>).nativeElement;
+  private readonly injector = inject(Injector);
   /** The steps whose output shows. */
   protected readonly shownSteps = signal(new Set<Step>());
 
@@ -518,6 +543,30 @@ export class Steps {
       const timer = setInterval(() => this.now.set(Date.now()), 1000);
       onCleanup(() => clearInterval(timer));
     });
+  }
+
+  /**
+   * Opens or closes, growing to the full width or shrinking back. A CSS
+   * transition to fit-content would start from the open summary's width.
+   */
+  protected toggleOpen() {
+    const from = this.host.offsetWidth;
+    this.open.update((open) => !open);
+    afterNextRender(
+      () => {
+        const to = this.host.offsetWidth;
+        if (to === from || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const style = getComputedStyle(this.host);
+        this.host.animate(
+          { width: [`${from}px`, `${to}px`] },
+          {
+            duration: parseFloat(style.getPropertyValue('--speed')),
+            easing: style.getPropertyValue('--ease'),
+          },
+        );
+      },
+      { injector: this.injector },
+    );
   }
 
   /** How long step `i` took, or runs so far; undefined if unknown. */
