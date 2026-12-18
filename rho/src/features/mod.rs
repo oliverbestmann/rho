@@ -6,7 +6,6 @@ pub(crate) mod ask_user;
 pub(crate) mod background_task;
 pub(crate) mod clear;
 pub(crate) mod context_notice;
-pub(crate) mod discard;
 pub(crate) mod fetch_url;
 pub(crate) mod git_gate;
 pub(crate) mod go_check;
@@ -58,7 +57,6 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(session_message::SessionMessage),
             Arc::new(background_task::BackgroundTasks),
             Arc::new(context_notice::ContextNotice),
-            Arc::new(discard::Discards),
             Arc::new(clear::Clear),
             Arc::new(ask_user::AskUser),
             Arc::new(plan::Plans),

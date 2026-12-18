@@ -1,6 +1,6 @@
 # 71. The model can discard old tool outputs
 
-- Status: Accepted
+- Status: Superseded by [0094](0094-remove-the-discard-tool.md)
 - Date: 2026-11-01
 
 ## Context

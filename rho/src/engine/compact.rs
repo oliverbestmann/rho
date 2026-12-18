@@ -81,7 +81,7 @@ pub(crate) fn size_note(
     if !force && !grew {
         return None;
     }
-    const LEAN: &str = "Long sessions are expensive, so keep context lean: compact or discard whenever you no longer need the earlier details verbatim, for example after finishing a sub-task or once results are written to a file. Don't wait for the context to fill up. Put anything that must stay exact into the Compact tool's `verbatim` field.";
+    const LEAN: &str = "Long sessions are expensive, so keep context lean: compact whenever you no longer need the earlier details verbatim, for example after finishing a sub-task or once results are written to a file. Don't wait for the context to fill up. Put anything that must stay exact into the Compact tool's `verbatim` field.";
     let mut note = vec![];
     if tokens >= 2 * TOKEN_STEP {
         note.push(match window {

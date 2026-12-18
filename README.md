@@ -66,7 +66,7 @@ Cargo workspace (ADR 0084):
 - `crates/provider/` - the `rho-provider` crate: model providers, auth and `id_type!`. It knows nothing about sessions.
 - `rho/` - the `rho` crate: the application, library and `rho` binary (`src/main.rs` calls `rho::run`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
   `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
-  `SessionMessage`, `BackgroundTasks`, `ContextNotice`, `Discards`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
+  `SessionMessage`, `BackgroundTasks`, `ContextNotice`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
   `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order. A feature keeps its own SQL and migration in its module (`features/project/store.rs`, `features/mcp/store.rs`).
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
 
@@ -259,7 +259,7 @@ below 10% context use. The loop compacts after the response's tool calls and
 the run goes on from the summary (ADR 0061). Text the model puts in its
 `verbatim` field is appended to the summary unchanged. A hidden note tells
 the model the context size from 200k tokens and the history size from 10 MB,
-with a hint to compact or discard as soon as earlier details are not needed: at the start of each run and whenever
+with a hint to compact as soon as earlier details are not needed: at the start of each run and whenever
 it crosses another 100k tokens or (from 10 MB) another MB.
 
 ## Models by path
@@ -567,11 +567,6 @@ profiles.
 
 `ContextNotice` tells the user once when a run takes the context past 25% of
 the window.
-
-`Discards` labels every tool result in a request `[output N, size]` and adds
-`Discard`, which drops outputs by number from later requests (ADR 0071). Only
-the requests change; the user still sees the outputs. Discards wait until the
-prompt cache has expired, unless the model passes `now`.
 
 `AskUser` adds `AskUserQuestion` (pi's ask-user-question): up to four
 questions in one form, each a pick list with a text field for an answer of

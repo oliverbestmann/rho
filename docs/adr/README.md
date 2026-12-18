@@ -78,7 +78,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0068](0068-openai-compatible-api-on-the-daemon.md) | OpenAI-compatible API on the daemon | Accepted |
 | [0069](0069-images-shown-only-to-the-user.md) | Images shown only to the user | Accepted |
 | [0070](0070-tool-images-load-on-demand.md) | Tool images load on demand | Accepted |
-| [0071](0071-discard-tool-outputs.md) | The model can discard old tool outputs | Accepted |
+| [0071](0071-discard-tool-outputs.md) | The model can discard old tool outputs | Superseded by 0094 |
 | [0072](0072-remote-rho-ollama-api-thinking-store.md) | Remote rho as provider, Ollama API, thinking store | Accepted |
 | [0073](0073-share-file-links.md) | ShareFile links | Accepted |
 | [0074](0074-transcripts-kept-in-indexeddb.md) | Transcripts kept in IndexedDB, saved transcripts in rho | Accepted |
@@ -101,3 +101,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0091](0091-config-editable-from-the-cli-and-reloaded-per-turn.md) | Config editable from the CLI, reloaded on the next turn | Accepted |
 | [0092](0092-mermaid-diagrams-in-the-web-client.md) | Mermaid diagrams in the web client | Accepted |
 | [0093](0093-mobile-conversation-layout.md) | Mobile conversation layout | Accepted |
+| [0094](0094-remove-the-discard-tool.md) | Remove the `Discard` tool | Accepted |

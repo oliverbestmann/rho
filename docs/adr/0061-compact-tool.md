@@ -19,7 +19,7 @@ may ask it to compact in a prompt.
   `## Notes`. The model uses it to keep important information exact.
 - A hidden system note (`compact::size_note`) tells the model the context
   size from 200k tokens and the history size from 10 MB, and asks it to keep
-  the context lean: compact or discard once earlier details are not needed
+  the context lean: compact once earlier details are not needed
   verbatim, without waiting for the context to fill up. Absolute numbers, not
   a share of the window, so 1M-token models get it too. It comes at the start
   of each run, and before the next request whenever the context crosses a

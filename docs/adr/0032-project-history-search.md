@@ -61,7 +61,7 @@ outside the project.
   have grown. Search indexes only sessions missing from the index (never
   indexed, or dropped by redact). An indexing error after a run is shown
   as a notice. Indexing that takes over 1 s is logged.
-- Rewrites before the last chunk (Discard, a replaced tail) are not
+- Rewrites before the last chunk (a replaced tail) are not
   re-indexed; the index keeps the older text.
 
 ## Consequences
