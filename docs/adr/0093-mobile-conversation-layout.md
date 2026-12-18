@@ -1,0 +1,64 @@
+# 93. Mobile conversation layout
+
+- Status: Accepted
+- Date: 2026-12-18
+
+## Context
+
+On a phone, the session view left little room for the conversation. Each
+tool call was a 44 px card with a 16 px gap, so a turn with 14 steps took
+840 px. Answers sat in a tinted bubble with a column of buttons, which left
+348 of 412 px for the text. Questions, plan approvals and comment mode were
+bordered cards with their buttons at the end, often off screen.
+
+The design was worked out as static mockups, kept in
+`docs/mockups/mobile-redesign.html`, and agreed on step by step.
+
+## Decision
+
+- **Steps are grouped.** The tool calls and thinking between two messages
+  show as one 40 px row: stacked icons, "N steps" and the last step's title.
+  Opened, the steps form one list with a timeline line and each step's
+  duration; a tap on a step shows its output in place.
+- **Answers have no bubble.** Agent text runs the full width. Copy, comment
+  and read aloud sit in a row under the answer, with the turn's tokens and
+  cost on the right. Comment mode opens only from that button; double tap
+  and double click were dropped.
+- **Live thinking.** While a turn runs, its steps row shows the last five
+  lines of the current thinking (or the running tool's last output lines)
+  in a small panel that closes when the answer starts.
+- **Settings in a sheet.** The summary under the title ("Opus 5.5 · high ·
+  write") opens a bottom sheet with the models, thinking as a segmented
+  button and the profiles as tiles. The panel under the title is gone.
+- **Composer.** Attach image is the left button. While a turn runs, stop
+  shows; once there is text, a queue button joins it and attach hides, so
+  the field keeps its width. rho queues text only, so images still wait
+  until the turn ends. Queued messages sit in a list above the field.
+- **Actions take the composer's place.** In comment mode, during a plan
+  approval and while questions wait, their buttons (Cancel and Send,
+  Request changes and Approve, Decline and Submit) replace the composer, so
+  they are in reach of the thumb while the content scrolls.
+- **Comments as bubbles.** Answers and plans use one comment mode: a hint
+  line, no markers, a tap selects a block, a commented block is tinted and
+  its comment hangs under it as a bubble. Clearing the field deletes a
+  comment. Drafts stay when the mode closes, as before. Diagrams show drawn
+  in comment mode and plans.
+- **Questions in the feed.** All questions stay open at once, in the
+  conversation, without a card: options are tiles, the own answer is a
+  dashed row that opens a field.
+- **Keyboard.** While the keyboard is open, the title bar hides; a small
+  pill with the title stays at the top.
+- **Full-screen diagrams.** A tap on a diagram opens it full screen with
+  pinch zoom.
+- **Body text stays at 16 px.** 14 px may become an option later.
+- **Mock backend.** The `development` build swaps in an in-memory ACP agent
+  (`web/src/app/dev/`) that `?mock` connects to, so the views can be
+  checked in a browser without a daemon. Production builds do not contain
+  it.
+
+## Consequences
+
+- rho sends step durations and per-turn usage, which the client did not
+  need before.
+- The design is mobile-first; on a desktop the same layout is centred at
+  900 px as before.

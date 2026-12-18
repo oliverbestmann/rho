@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>rho mobile: more room for the conversation</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..500,0..1,0" />
+<style>
+@font-face { font-family: Inter; font-weight: 100 900; src: url('inter.woff2') format('woff2'); }
+@font-face { font-family: Iosevka; src: url('iosevka.woff2') format('woff2'); }
+
+:root {
+  --primary: light-dark(#7d00fa, #d5baff);
+  --on-primary: light-dark(#ffffff, #42008a);
+  --primary-container: light-dark(#ecdcff, #5f00c0);
+  --on-primary-container: light-dark(#5f00c0, #ecdcff);
+  --secondary-container: light-dark(#eadef7, #4b4357);
+  --on-secondary-container: light-dark(#4b4357, #eadef7);
+  --tertiary: light-dark(#964900, #ffb787);
+  --tertiary-container: light-dark(#ffdcc7, #723600);
+  --on-tertiary-container: light-dark(#723600, #ffdcc7);
+  --surface: light-dark(#fef8fc, #151316);
+  --on-surface: light-dark(#1d1b1e, #e6e1e6);
+  --on-surface-variant: light-dark(#49454e, #e8e0eb);
+  --surface-lowest: light-dark(#ffffff, #0f0d11);
+  --surface-low: light-dark(#f8f2f6, #1d1b1e);
+  --surface-container: light-dark(#f2ecf1, #211f22);
+  --surface-high: light-dark(#ede6eb, #2b292d);
+  --surface-highest: light-dark(#e6e1e6, #363437);
+  --outline: light-dark(#7b757f, #958e99);
+  --outline-variant: light-dark(#cbc4cf, #49454e);
+  --success: light-dark(#2e7d32, #81c784);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 48px 56px 64px;
+  font-family: Inter, system-ui, sans-serif;
+  background: radial-gradient(1200px 600px at 10% -10%, #efe3ff 0%, transparent 60%),
+              radial-gradient(900px 500px at 100% 0%, #ffe6d6 0%, transparent 55%), #f4f1f6;
+  color: #1d1b1e;
+}
+.icon {
+  font-family: 'Material Symbols Outlined';
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  -webkit-font-feature-settings: 'liga';
+  user-select: none;
+}
+.icon.fill { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; }
+
+h1 { font-size: 34px; font-weight: 650; letter-spacing: -0.02em; margin: 0 0 8px; }
+.lead { font-size: 17px; color: #49454e; margin: 0 0 40px; max-width: 900px; line-height: 1.5; }
+
+.grid { display: grid; grid-template-columns: repeat(3, 432px); gap: 48px 56px; }
+figure { margin: 0; }
+.label { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.tag { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; background: #e6e1e6; color: #49454e; }
+.tag.new { background: #7d00fa; color: #fff; }
+.label h2 { margin: 0; font-size: 18px; font-weight: 600; }
+figcaption { margin-top: 18px; font-size: 14px; line-height: 1.55; color: #49454e; }
+figcaption ol { margin: 0; padding-left: 0; list-style: none; counter-reset: n; }
+figcaption li { display: flex; gap: 10px; margin-bottom: 6px; }
+figcaption li b { color: #1d1b1e; font-weight: 600; }
+.num {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;
+  background: #7d00fa; color: #fff; font-size: 11px; font-weight: 700; margin-top: 1px;
+}
+
+/* ---------- phone ---------- */
+.phone {
+  position: relative;
+  width: 432px; height: 880px; padding: 10px;
+  border-radius: 52px;
+  background: #1b1a1d;
+  box-shadow: 0 1px 0 1px #3a383d inset, 0 30px 60px -20px rgba(40, 10, 80, 0.35), 0 12px 24px -12px rgba(0,0,0,.3);
+}
+.phone.dark { color-scheme: dark; }
+.screen {
+  position: relative; width: 412px; height: 860px; overflow: hidden;
+  border-radius: 42px; background: var(--surface); color: var(--on-surface);
+  display: flex; flex-direction: column;
+  font-size: 16px; line-height: 1.5;
+}
+.phone.small .screen { font-size: 14px; line-height: 1.45; }
+
+.status {
+  flex: none; height: 36px; padding: 10px 28px 0; display: flex; align-items: center; justify-content: space-between;
+  font-size: 14px; font-weight: 600; background: var(--surface);
+}
+.status .icons { display: flex; gap: 4px; }
+.status .icon { font-size: 16px; }
+
+.appbar { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 4px; background: var(--surface); }
+.btn-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--on-surface-variant); flex: none; }
+.btn-icon .icon { font-size: 22px; }
+.title { flex: 1; min-width: 0; line-height: 1.25; }
+.title .t { font-size: 20px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title .s { font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spinner { width: 20px; height: 20px; border-radius: 50%; border: 2.5px solid var(--primary-container); border-top-color: var(--primary); margin-right: 8px; flex: none; }
+
+.list { flex: 1; min-height: 0; overflow: hidden; padding: 12px 16px; display: flex; flex-direction: column; gap: 16px; }
+.list.end { justify-content: flex-end; }
+
+.user {
+  align-self: flex-end; max-width: 85%;
+  background: var(--primary-container); color: var(--on-primary-container);
+  padding: 10px 16px; border-radius: 20px 20px 6px 20px;
+}
+.user.old { border-radius: 16px; padding: 2px 16px; }
+.user.old p { margin: 14px 0; }
+
+/* today */
+.tool {
+  height: 44px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px;
+  background: var(--surface-container); border-radius: 12px; font-size: 14px;
+}
+.tool .icon { color: var(--on-surface-variant); }
+.bubble {
+  position: relative; background: var(--tertiary-container); color: var(--on-tertiary-container);
+  border-radius: 16px; padding: 2px 16px 16px; min-height: 92px;
+}
+.bubble .acts { float: right; display: flex; flex-direction: column; gap: 2px; margin: 4px -12px 0 4px; opacity: .55; }
+.bubble .acts .icon, .bubble .speak .icon { font-size: 18px; padding: 4px; }
+.bubble .speak { position: absolute; right: 4px; bottom: 4px; opacity: .55; }
+.bubble p { margin: 14px 0; }
+.bubble .panel { background: var(--surface); border-radius: 4px; padding: 12px; margin: 14px 0; }
+
+.composer { flex: none; padding: 8px 12px 14px; background: var(--surface-container); display: flex; align-items: center; gap: 4px; }
+.field { flex: 1; height: 52px; border-radius: 26px; background: var(--surface-highest); display: flex; align-items: center; padding: 0 20px; color: var(--on-surface-variant); }
+.send { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--on-surface-variant); opacity: .6; }
+.home { flex: none; height: 22px; background: var(--surface-container); display: grid; place-items: center; }
+.home::after { content: ''; width: 120px; height: 4px; border-radius: 2px; background: var(--on-surface); opacity: .35; }
+
+/* proposed */
+.steps {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 10px;
+  border-radius: 20px; background: var(--surface-container); font-size: 14px; color: var(--on-surface-variant);
+  align-self: flex-start; max-width: 100%;
+}
+.stack { display: flex; }
+.stack span {
+  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; margin-left: -6px;
+  background: var(--surface-high); color: var(--on-surface-variant); box-shadow: 0 0 0 2px var(--surface-container);
+}
+.stack span:first-child { margin-left: 0; }
+.stack .icon { font-size: 14px; }
+.steps b { color: var(--on-surface); font-weight: 600; }
+.steps .last { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps .chev { margin-left: auto; font-size: 20px; }
+
+.answer p { margin: 0 0 12px; }
+.answer code { font-family: Iosevka, monospace; font-size: 0.88em; background: var(--surface-container); padding: 1px 5px; border-radius: 5px; }
+.card-diagram {
+  position: relative; margin: 4px 0 14px; padding: 14px 12px; border-radius: 16px;
+  background: var(--surface-low); border: 1px solid var(--outline-variant);
+}
+.card-diagram svg { display: block; width: 100%; height: auto; }
+.card-diagram .expand {
+  position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-highest); color: var(--on-surface-variant);
+}
+.card-diagram .expand .icon { font-size: 18px; }
+pre.code {
+  margin: 4px 0 14px; padding: 12px 14px; border-radius: 16px; background: var(--surface-container);
+  font-family: Iosevka, monospace; font-size: 13px; line-height: 1.45; overflow: hidden; white-space: pre;
+}
+pre.code .k { color: var(--primary); }
+pre.code .s { color: var(--tertiary); }
+pre.code .c { color: var(--outline); }
+.actions { display: flex; align-items: center; gap: 2px; margin: -2px 0 0 -8px; color: var(--on-surface-variant); }
+.actions .a { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; }
+.actions .a .icon { font-size: 19px; }
+.actions .meta { margin-left: auto; font-size: 12px; color: var(--outline); }
+
+.composer.new { background: var(--surface); padding: 6px 12px 10px; border-top: 1px solid var(--outline-variant); gap: 6px; }
+.composer.new .field { height: 48px; border-radius: 24px; background: var(--surface-container); }
+.composer.new .send.fill { opacity: 1; background: var(--primary); color: var(--on-primary); }
+.home.new { background: var(--surface); }
+
+/* expanded steps */
+.group { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
+.group .head { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 12px; color: var(--on-surface-variant); }
+.group .head b { color: var(--on-surface); font-weight: 600; }
+.group .row { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 14px 0 16px; position: relative; }
+.group .row::before { content: ''; position: absolute; left: 25px; top: 0; bottom: 0; width: 2px; background: var(--outline-variant); opacity: .6; }
+.group .row:first-of-type::before { top: 50%; }
+.group .row .dot { position: relative; z-index: 1; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-container); display: grid; place-items: center; color: var(--on-surface-variant); }
+.group .row .dot .icon { font-size: 16px; }
+.group .row .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group .row .time { font-size: 12px; color: var(--outline); font-variant-numeric: tabular-nums; }
+.group .row.open { background: var(--surface-high); }
+.group .out {
+  margin: 0 12px 8px 44px; padding: 10px 12px; border-radius: 12px; background: var(--surface-lowest);
+  font-family: Iosevka, monospace; font-size: 12px; line-height: 1.45; color: var(--on-surface-variant); white-space: pre;
+}
+.group .out .ok { color: var(--success); }
+.group .foot { height: 8px; }
+
+/* keyboard */
+.keyboard { flex: none; height: 292px; background: var(--surface-high); padding: 10px 6px 8px; display: flex; flex-direction: column; gap: 10px; }
+.sugg { display: flex; justify-content: space-around; font-size: 15px; color: var(--on-surface-variant); height: 28px; align-items: center; }
+.krow { display: flex; gap: 6px; justify-content: center; }
+.key { flex: 1; max-width: 36px; height: 46px; border-radius: 8px; background: var(--surface-lowest); display: grid; place-items: center; font-size: 19px; box-shadow: 0 1px 0 rgba(0,0,0,.12); }
+.key.w { max-width: 54px; flex: 1.4; background: var(--surface-highest); }
+.key.space { max-width: none; flex: 5; }
+.key.go { max-width: 54px; flex: 1.4; background: var(--primary-container); color: var(--on-primary-container); }
+.key .icon { font-size: 20px; }
+.typing { flex: 1; min-height: 72px; border-radius: 22px; background: var(--surface-container); padding: 10px 16px; line-height: 1.4; font-size: 15px; }
+.typing .caret { display: inline-block; width: 2px; height: 18px; background: var(--primary); vertical-align: -3px; }
+.peek {
+  white-space: nowrap;
+  position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 3;
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-highest) 88%, transparent); backdrop-filter: blur(8px);
+  font-size: 13px; color: var(--on-surface-variant); box-shadow: 0 4px 14px -6px rgba(0,0,0,.25);
+}
+.peek .icon { font-size: 16px; }
+.fade { position: absolute; left: 0; right: 0; top: 36px; height: 40px; background: linear-gradient(var(--surface), transparent); z-index: 2; }
+
+/* fullscreen diagram */
+.viewer { position: absolute; inset: 0; background: var(--surface-lowest); display: flex; flex-direction: column; z-index: 5; }
+.viewer .bar { display: flex; align-items: center; gap: 4px; padding: 36px 8px 0 4px; height: 96px; }
+.viewer .bar .t { flex: 1; font-size: 18px; font-weight: 500; }
+.canvas { flex: 1; position: relative; overflow: hidden;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--outline) 35%, transparent) 1px, transparent 1.2px);
+  background-size: 22px 22px; }
+.canvas svg { position: absolute; width: 900px; height: auto; left: -150px; top: 170px; }
+.zoom {
+  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+  padding: 4px; border-radius: 999px; background: var(--surface-high); box-shadow: 0 8px 24px -8px rgba(0,0,0,.5);
+}
+.zoom .z { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--on-surface); }
+.zoom .pct { min-width: 56px; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
+.zoom .sep { width: 1px; height: 24px; background: var(--outline-variant); margin: 0 4px; }
+.hint {
+  position: absolute; top: 18px; left: 50%; transform: translateX(-50%); padding: 8px 14px; border-radius: 999px;
+  background: var(--surface-high); color: var(--on-surface-variant); font-size: 13px; display: flex; gap: 8px; align-items: center; white-space: nowrap;
+}
+.hint .icon { font-size: 16px; }
+.sheet-acts { display: flex; gap: 8px; padding: 12px 16px 30px; }
+.chip { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: 12px; border: 1px solid var(--outline-variant); font-size: 14px; color: var(--on-surface-variant); }
+.chip .icon { font-size: 18px; }
+.chip.primary { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+
+.measure {
+  position: absolute; z-index: 4; font-size: 11px; font-weight: 700; color: #fff; background: #7d00fa;
+  padding: 3px 8px; border-radius: 999px; box-shadow: 0 4px 10px -4px rgba(125, 0, 250, .6); white-space: nowrap;
+}
+.badge {
+  position: absolute; z-index: 4; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: #7d00fa; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 0 0 3px #fff;
+}
+.rel { position: relative; }
+
+/* live thinking */
+.live { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
+.live .head { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 12px; color: var(--on-surface-variant); }
+.live .head b { color: var(--on-surface); font-weight: 600; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 22%, transparent); flex: none; }
+.tail {
+  position: relative; margin: 0 12px 12px; padding: 8px 12px 8px 14px; border-radius: 12px;
+  background: var(--surface-lowest); color: var(--on-surface-variant);
+  font-size: 12.5px; line-height: 1.5; font-style: italic;
+  height: calc(5 * 1.5em + 16px); overflow: hidden;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 2.2em); mask-image: linear-gradient(transparent 0, #000 2.2em);
+}
+.tail code { font-family: Iosevka, monospace; font-style: normal; font-size: 0.95em; }
+.tail .cursor { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-left: 4px; vertical-align: 1px; }
+.tail.in-row { margin: 2px 12px 8px 44px; }
+.tail.tool { font-style: normal; font-family: Iosevka, monospace; font-size: 12px; }
+.group .row.live-row .name { color: var(--on-surface); font-weight: 600; }
+.group .row.live-row .dot { background: var(--primary-container); color: var(--on-primary-container); }
+.group .row.dim { color: var(--on-surface-variant); }
+.stop { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--secondary-container); color: var(--on-secondary-container); }
+
+/* comment mode */
+.ctxbar { flex: none; height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 4px;
+  background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.ctxbar .t { flex: 1; font-size: 18px; font-weight: 500; }
+.ctxbar .n { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tertiary) 18%, transparent); }
+.cm { display: flex; flex-direction: column; gap: 6px; }
+.cblock { position: relative; padding: 8px 10px 8px 14px; margin: 0 -10px; border-radius: 12px; }
+.cblock::before { content: ''; position: absolute; left: 3px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px;
+  background: var(--outline-variant); }
+.cblock p, .cblock ul { margin: 0; }
+.cblock ul { padding-left: 20px; }
+.cblock.commented { background: color-mix(in srgb, var(--tertiary) 10%, transparent); }
+.cblock.commented::before, .cblock.selected::before { background: var(--tertiary); }
+.cblock.selected { background: color-mix(in srgb, var(--tertiary) 20%, transparent); }
+.cblock .card-diagram { margin: 0; }
+.thread { margin-top: 8px; }
+.ctext { padding: 8px 12px; border-radius: 10px; background: var(--surface); font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
+.ctext .icon { font-size: 16px; color: var(--tertiary); margin-top: 2px; }
+.cinput { padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 2px solid var(--tertiary); font-size: 14px; min-height: 44px; }
+.cinput .caret { display: inline-block; width: 2px; height: 16px; background: var(--tertiary); vertical-align: -3px; }
+.cacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.tbtn { height: 36px; padding: 0 16px; border-radius: 18px; display: grid; place-items: center; font-size: 14px; font-weight: 500; color: var(--tertiary); }
+.tbtn.tonal { background: var(--surface); }
+.sendbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; background: var(--surface); border-top: 1px solid var(--outline-variant); }
+.sendbar .hint2 { flex: 1; font-size: 13px; color: var(--on-surface-variant); }
+.fbtn { height: 44px; padding: 0 20px 0 16px; border-radius: 22px; display: flex; align-items: center; gap: 8px; background: var(--tertiary); color: light-dark(#fff, #532200); font-weight: 600; font-size: 14px; }
+.fbtn .icon { font-size: 18px; }
+
+/* questions */
+.ask { display: flex; flex-direction: column; gap: 10px; }
+.askhead { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--on-surface-variant); }
+.askhead .av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--primary-container); color: var(--on-primary-container); }
+.askhead .av .icon { font-size: 17px; }
+.askhead b { color: var(--on-surface); font-weight: 600; }
+.prog { margin-left: auto; display: flex; gap: 4px; }
+.prog i { width: 18px; height: 4px; border-radius: 2px; background: var(--outline-variant); }
+.prog i.on { background: var(--primary); }
+.done-q { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-container); font-size: 14px; }
+.done-q .icon { color: var(--primary); font-size: 20px; }
+.done-q .k { color: var(--on-surface-variant); font-size: 12px; }
+.done-q .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.done-q .edit2 { margin-left: auto; color: var(--on-surface-variant); font-size: 18px; }
+.qk { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); margin-top: 4px; }
+.qt { font-size: 17px; font-weight: 600; line-height: 1.35; margin-top: -4px; }
+.opt { position: relative; padding: 12px 40px 12px 14px; border-radius: 16px; background: var(--surface-container); border: 2px solid transparent; }
+.opt .on { font-size: 15px; font-weight: 500; line-height: 1.35; }
+.opt .od { font-size: 13px; line-height: 1.4; color: var(--on-surface-variant); margin-top: 3px; }
+.opt .rec { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--tertiary-container); color: var(--on-tertiary-container); margin-left: 6px; vertical-align: 2px; }
+.opt .chk { position: absolute; right: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--outline); }
+.opt.sel { background: var(--secondary-container); border-color: var(--primary); }
+.opt.sel .chk { border: none; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; }
+.opt.sel .chk .icon { font-size: 16px; }
+.own { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 14px; border-radius: 14px; border: 1px dashed var(--outline); color: var(--on-surface-variant); font-size: 14px; }
+.own .icon { font-size: 18px; }
+.actbar { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 8px; background: var(--surface); border-top: 1px solid var(--outline-variant); }
+.txtbtn { height: 44px; padding: 0 14px; display: grid; place-items: center; font-size: 14px; font-weight: 500; color: var(--primary); border-radius: 22px; }
+.obtn { height: 44px; padding: 0 18px; display: flex; align-items: center; gap: 6px; border-radius: 22px; border: 1px solid var(--outline); color: var(--on-surface-variant); font-size: 14px; font-weight: 500; }
+.pbtn { margin-left: auto; height: 44px; padding: 0 20px 0 16px; display: flex; align-items: center; gap: 8px; border-radius: 22px; background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: 14px; }
+.pbtn .icon, .obtn .icon { font-size: 18px; }
+/* plan */
+.plan h3 { margin: 6px 0 2px; font-size: 18px; font-weight: 650; }
+.plan .pmeta { font-size: 12px; color: var(--on-surface-variant); margin-bottom: 6px; }
+.plan .cblock ol { margin: 0; padding-left: 22px; }
+.plan .cblock li { margin: 0; }
+.plan .cblock h4 { margin: 0; font-size: 15px; font-weight: 600; }
+.plan .more { text-align: center; font-size: 13px; color: var(--primary); padding: 6px 0 0; }
+
+/* plan comment variants */
+.plan .qb, .plan .hb, .plan .mb { position: relative; padding: 6px 0; }
+.plan p, .plan ol { margin: 0; }
+.plan ol { padding-left: 22px; }
+.tiphint { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--on-surface-variant); margin: 2px 0 4px; }
+.tiphint .icon { font-size: 16px; }
+.vA .qb.has, .vA .qb.sel { margin: 0 -10px; padding: 8px 10px; border-radius: 14px; background: color-mix(in srgb, var(--tertiary) 10%, transparent); }
+.vA .qb.sel { background: color-mix(in srgb, var(--tertiary) 18%, transparent); }
+.cbub { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0 24px; padding: 8px 12px; border-radius: 14px 14px 14px 4px;
+  background: var(--tertiary-container); color: var(--on-tertiary-container); font-size: 14px; width: fit-content; }
+.cbub .icon { font-size: 18px; }
+.vA ul { margin: 0; padding-left: 20px; }
+.vA .card-diagram { margin: 0; }
+.cbub.input { background: var(--surface); border: 2px solid var(--tertiary); color: var(--on-surface); min-width: 70%; }
+.cbub .caret { display: inline-block; width: 2px; height: 16px; background: var(--tertiary); vertical-align: -3px; margin-left: 1px; }
+.vB mark { background: linear-gradient(transparent 55%, color-mix(in srgb, var(--tertiary) 45%, transparent) 55%); color: inherit; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0 1px; }
+.fn { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--tertiary); color: light-dark(#fff, #532200); font-size: 10px; font-weight: 700; font-style: normal; vertical-align: 6px; margin-left: 2px; line-height: 1; }
+.note { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 2px 22px; font-size: 13.5px; color: var(--on-surface-variant); }
+.note .fn { vertical-align: 0; flex: none; }
+.vC .mb { padding-right: 40px; }
+.mbtn { position: absolute; right: 0; top: 3px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--outline); opacity: .55; }
+.mbtn .icon { font-size: 18px; }
+.vC .mb.has .mbtn { opacity: 1; color: var(--tertiary); background: color-mix(in srgb, var(--tertiary) 14%, transparent); }
+.ctext2 { margin: 8px 0 0 22px; padding: 8px 12px; border-radius: 12px; background: var(--surface-container); font-size: 14px; border-left: 3px solid var(--tertiary); }
+.qchips { margin-left: auto; display: flex; gap: 6px; }
+.qc { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; border: 1px solid var(--outline-variant); color: var(--on-surface-variant); box-sizing: border-box; }
+.qc.done { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
+.qc .icon { font-size: 14px; }
+.qc.cur { border-color: var(--primary); color: var(--primary); }
+.qsep { height: 1px; background: var(--outline-variant); margin: 6px 0; }
+
+.qcard { padding: 14px 12px 10px; margin: 0 -4px; border-radius: 22px; background: var(--surface-low); box-shadow: 0 0 0 1px color-mix(in srgb, var(--outline-variant) 50%, transparent); }
+.qcard .opt { background: var(--surface-container); }
+.qcard .opt.sel { background: var(--secondary-container); }
+.qbtns { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 4px; }
+
+.title .s.sum { display: flex; align-items: center; gap: 0; color: var(--primary); font-weight: 500; }
+.title .s.sum .icon { font-size: 18px; margin-left: -1px; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); z-index: 6; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--surface-low); border-radius: 28px 28px 0 0; padding: 8px 18px 24px; display: flex; flex-direction: column; gap: 8px; }
+.handle { width: 32px; height: 4px; border-radius: 2px; background: var(--outline); opacity: .5; margin: 6px auto 8px; }
+.sh-title { font-size: 18px; font-weight: 600; }
+.sh-dir { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--on-surface-variant); margin-top: -4px; }
+.sh-dir .icon { font-size: 16px; }
+.sh-proj { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 12px; }
+.sh-k { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--on-surface-variant); margin-top: 8px; }
+.mlist { border-radius: 18px; background: var(--surface-container); overflow: hidden; }
+.mrow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; }
+.mrow + .mrow { border-top: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+.mrow.sel { background: var(--secondary-container); }
+.logo { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #d97757; color: #fff; flex: none; }
+.logo.g { background: linear-gradient(135deg, #4285f4, #9b72cb); }
+.mn { font-size: 15px; font-weight: 500; }
+.mp { font-size: 12px; color: var(--on-surface-variant); }
+.mchk { margin-left: auto; color: var(--primary); font-size: 22px; }
+.mmore { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; font-size: 14px; color: var(--primary); border-top: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+.seg { display: flex; height: 40px; border-radius: 20px; border: 1px solid var(--outline); overflow: hidden; }
+.seg > span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 14px; font-weight: 500; border-left: 1px solid var(--outline); }
+.seg > span:first-child { border-left: none; }
+.seg > span.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.seg .icon { font-size: 16px; }
+.ptiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pt { padding: 12px; border-radius: 16px; background: var(--surface-container); border: 2px solid transparent; }
+.pt .icon { color: var(--on-surface-variant); }
+.pt.on { background: var(--secondary-container); border-color: var(--primary); }
+.pt.on .icon { color: var(--primary); }
+.pn { font-size: 15px; font-weight: 600; margin-top: 6px; }
+.pd { font-size: 12px; color: var(--on-surface-variant); line-height: 1.35; }
+.queue { flex: none; margin: 0 12px 8px; padding: 6px 6px 6px 12px; border-radius: 18px; background: var(--surface-container); }
+.qhead { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--on-surface-variant); padding: 2px 0 4px; }
+.qhead .icon { font-size: 15px; }
+.qitem { display: flex; align-items: center; gap: 2px; }
+.qtext { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qb2 { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--on-surface-variant); }
+.qb2 .icon { font-size: 19px; }
+.stopbtn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--secondary-container); color: var(--on-secondary-container); flex: none; }
+.send.qsend { background: var(--primary); color: var(--on-primary); opacity: 1; flex: none; }
+.cm .cblock::before { display: none; }
+.cm .cblock { padding-left: 10px; }
+</style>
+</head>
+<body>
+<h1>rho on a phone: more room for the conversation</h1>
+<p class="lead">Mockups at 412&times;860 px, with the app's own colours and fonts. The first phone is today's layout; the others show the proposals. Purple numbers refer to the notes under each phone.</p>
+
+<div class="grid">
+
+<!-- 1: today -->
+<figure>
+  <div class="label"><span class="tag">Today</span><h2>Current layout</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s">rho · Opus 5.5 (anthropic, high)</div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list">
+      <div class="user old"><p>Now also add support for mermaid diagram rendering in the frontend.</p></div>
+      <div class="tool"><span class="icon">psychology</span>Thinking</div>
+      <div class="tool"><span class="icon">search</span>Find markdown rendering code</div>
+      <div class="tool"><span class="icon">description</span>Read markdown renderer</div>
+      <div class="tool"><span class="icon">terminal</span>Install mermaid</div>
+      <div class="tool"><span class="icon">edit</span>Draw mermaid blocks in HighlightCode</div>
+      <div class="tool"><span class="icon">terminal</span>Run web checks</div>
+      <div class="bubble">
+        <div class="acts"><span class="icon">content_copy</span><span class="icon">rate_review</span></div>
+        <p>The web client now draws closed <b>mermaid</b> blocks as diagrams.</p>
+        <div class="panel"><svg xmlns="http://www.w3.org/2000/svg" id="m-light-surface" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#ecdcff);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#7d00fa);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.198056)*1e9,1) 0 0 / 1) srgb calc(0.996078 + -0.882353*r) calc(0.972549 + -0.866667*r) calc(0.988235 + -0.870588*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#49454e);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#fef8fc);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.226247)*1e9,1) 0 / 1) srgb calc(1 + -1*r + 0.113725*g) calc(1 + -1*r + 0.105882*g) calc(1 + -1*r + 0.117647*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg></div>
+        <span class="speak"><span class="icon">volume_up</span></span>
+      </div>
+    </div>
+    <div class="composer"><span class="btn-icon"><span class="icon">more_vert</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home"></div>
+  </div></div>
+  <figcaption><ol>
+    <li>Each step is a 44 px card plus a 16 px gap: six steps take 360 px, almost half the screen.</li>
+    <li>The bubble's padding and the button column leave the text 348 px of 412.</li>
+    <li>Short answers are at least 92 px tall, to make room for the buttons.</li>
+  </ol></figcaption>
+</figure>
+
+<!-- 2: proposed conversation -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Grouped steps, open answer</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list">
+      <div class="user">Now also add support for mermaid diagram rendering in the frontend.</div>
+      <div class="steps rel">
+        <span class="stack"><span><span class="icon">search</span></span><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>14 steps</b> · Ran web checks</span>
+        <span class="icon chev">expand_more</span>
+        <span class="badge" style="right:-34px;top:9px">1</span>
+      </div>
+      <div class="answer rel">
+        <p>The web client now draws closed <code>mermaid</code> blocks as diagrams, in the app's colours.</p>
+        <div class="card-diagram"><svg xmlns="http://www.w3.org/2000/svg" id="m-light-surface-container-low" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#ecdcff);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#7d00fa);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.191638)*1e9,1) 0 0 / 1) srgb calc(0.972549 + -0.858824*r) calc(0.94902 + -0.843137*r) calc(0.964706 + -0.847059*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#49454e);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#f8f2f6);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.226247)*1e9,1) 0 / 1) srgb calc(1 + -1*r + 0.113725*g) calc(1 + -1*r + 0.105882*g) calc(1 + -1*r + 0.117647*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg><span class="expand"><span class="icon">open_in_full</span></span>
+          <span class="badge" style="left:-12px;top:-10px">3</span></div>
+        <p>mermaid loads on the first diagram:</p>
+        <pre class="code"><span class="k">const</span> m = <span class="k">await</span> <span class="k">import</span>(<span class="s">'mermaid'</span>);
+m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
+        <div class="actions rel"><span class="a"><span class="icon">content_copy</span></span><span class="a"><span class="icon">rate_review</span></span><span class="a"><span class="icon">volume_up</span></span><span class="meta">12.4k tokens · $0.21</span>
+          <span class="badge" style="left:-6px;top:-14px">2</span></div>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">1</span><span><b>One row for all steps</b> of a turn, 40 px instead of 840 px for 14 steps. While the turn runs, it shows the current step.</span></li>
+    <li><span class="num">2</span><span><b>Answer text without a bubble</b>, 380 px wide instead of 348. Copy, comment and read aloud sit in a row under it, so a one-line answer is one line tall. Comment mode opens from the button only, not by double tap.</span></li>
+    <li><span class="num">3</span><span><b>Diagrams, code and tables</b> as wide as the text, with a button to open them full screen.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- 3: steps expanded -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Steps opened</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list">
+      <div class="user">Now also add support for mermaid diagram rendering in the frontend.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span><span><b>14 steps</b> · 1 min 52 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">4 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">search</span></span><span class="name">Find markdown rendering code</span><span class="time">0.2 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">description</span></span><span class="name">Read markdown renderer</span><span class="time">0.1 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">description</span></span><span class="name">Read highlighter</span><span class="time">0.1 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">terminal</span></span><span class="name">Install mermaid</span><span class="time">21 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">search</span></span><span class="name">Inspect mermaid API</span><span class="time">0.3 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">edit</span></span><span class="name">Draw mermaid blocks in HighlightCode</span><span class="time">0.1 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">edit</span></span><span class="name">Leave diagrams out of reading aloud</span><span class="time">0.1 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">edit</span></span><span class="name">Style mermaid diagrams</span><span class="time">0.1 s</span></div>
+        <div class="row open"><span class="dot"><span class="icon">terminal</span></span><span class="name">Run web checks</span><span class="time">38 s</span></div>
+        <div class="out" style="margin-top:8px"> Test Files  <span class="ok">20 passed</span> (20)
+      Tests  <span class="ok">110 passed</span> (110)
+   Duration  2.23s</div>
+        <div class="row"><span class="dot"><span class="icon">terminal</span></span><span class="name">Check mermaid in main bundle</span><span class="time">47 s</span></div>
+        <div class="foot"></div>
+        <span class="badge" style="right:10px;top:-10px">4</span>
+      </div>
+      <div class="answer"><p>The web client now draws closed <code>mermaid</code> blocks as diagrams, in the app's colours.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">4</span><span><b>Opened, the steps form one list</b> with 36 px rows and no gaps: eleven steps fit where six fit today. A tap on a step shows its output in place. A timeline line connects the steps, and each shows how long it took.</span></li>
+  </ol></figcaption>
+</figure>
+
+
+<!-- running: thinking, steps closed -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Turn running: live thinking</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Show me an image of how it looks like now.</div>
+      <div class="steps"><span class="stack"><span><span class="icon">image</span></span></span><span class="last"><b>4 steps</b> · Dark mode: mindmap, timeline</span><span class="icon chev">expand_more</span></div>
+      <div class="answer"><p>Here are four screenshots from the final headless Chrome run.</p>
+        <div class="actions"><span class="a"><span class="icon">content_copy</span></span><span class="a"><span class="icon">rate_review</span></span><span class="a"><span class="icon">volume_up</span></span><span class="meta">3.1k tokens · $0.05</span></div></div>
+      <div class="user">Ensure that the theme matches the rest of the frontend in dark and light mode.</div>
+      <div class="live rel">
+        <div class="head"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>7 steps</b> · Thinking · 9 s</span><span class="pulse" style="margin-left:auto"></span><span class="icon chev" style="margin-left:6px">expand_more</span></div>
+        <div class="tail"><p style="margin:0">The flowchart and sequence diagrams match now. mermaid only takes literal colours, so each token has to be resolved first: a probe span with <code>color: var(--mat-sys-primary)</code> gives the computed rgb. The mindmap still uses mermaid's own palette, so <code>cScale</code> needs the container colours too, and its lines come from <code>cScaleInv</code>. Next I check the git graph and the timeline in dark mode<span class="cursor"></span></p></div>
+        <span class="badge" style="right:60px;top:-10px">9</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">9</span><span><b>The current thinking block shows its last five lines</b> under the steps row, in 12.5 px italic on a lighter panel. Older lines fade out at the top as new ones arrive. When the model moves on to a tool, the panel shows that tool's last output lines instead, in monospace. When the answer starts, the panel closes and only the 40 px row stays.</span></li>
+    <li>While a turn runs, send becomes a stop button.</li>
+  </ol></figcaption>
+</figure>
+
+<!-- running: thinking, steps opened -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Turn running, steps opened</h2></div>
+  <div class="phone dark"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Ensure that the theme matches the rest of the frontend in dark and light mode.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>7 steps</b> · 52 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">3 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Render a sample SVG to inspect theme</span><span class="time">2 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">search</span></span><span class="name">List mermaid CSS variables</span><span class="time">0.4 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">6 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">edit</span></span><span class="name">Theme diagrams from Material tokens</span><span class="time">0.1 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Run web checks</span><span class="time">38 s</span></div>
+        <div class="row live-row"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="pulse" style="margin-right:8px"></span><span class="time">9 s</span></div>
+        <div class="tail in-row"><p style="margin:0">The flowchart and sequence diagrams match now. mermaid only takes literal colours, so each token has to be resolved first: a probe span with <code>color: var(--mat-sys-primary)</code> gives the computed rgb. The mindmap still uses mermaid's own palette, so <code>cScale</code> needs the container colours too, and its lines come from <code>cScaleInv</code>. Next I check the git graph and the timeline in dark mode<span class="cursor"></span></p></div>
+        <span class="badge" style="right:60px;top:-10px">10</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">10</span><span><b>Opened, the running step is the last row</b>, highlighted, with the same five-line tail under it. Finished thinking rows stay one line; a tap shows the whole block.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- settings sheet -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Session settings sheet</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="answer"><p>The web client now draws closed <code>mermaid</code> blocks as diagrams.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+    <div class="scrim"></div>
+    <div class="sheet">
+      <div class="handle"></div>
+      <div class="sh-title">Mermaid diagrams in the web client</div>
+      <div class="sh-dir"><span class="icon">folder</span>~/private/rho<span class="sh-proj">project rho</span></div>
+      <div class="sh-k rel">Model<span class="badge" style="left:54px;top:-4px">24</span></div>
+      <div class="mlist">
+        <div class="mrow sel"><span class="logo">A</span><div><div class="mn">Claude Opus 5.5</div><div class="mp">anthropic · $15 / $75</div></div><span class="icon fill mchk">check_circle</span></div>
+        <div class="mrow"><span class="logo">A</span><div><div class="mn">Claude Sonnet 5</div><div class="mp">anthropic · $3 / $15</div></div></div>
+        <div class="mrow"><span class="logo g">G</span><div><div class="mn">Gemini 4 Neon</div><div class="mp">github-copilot</div></div></div>
+        <div class="mmore">All 14 models<span class="icon">chevron_right</span></div>
+      </div>
+      <div class="sh-k rel">Thinking<span class="badge" style="left:72px;top:-4px">25</span></div>
+      <div class="seg"><span>Off</span><span>Low</span><span>Medium</span><span class="on"><span class="icon">check</span>High</span></div>
+      <div class="sh-k rel">Profile<span class="badge" style="left:58px;top:-4px">26</span></div>
+      <div class="ptiles">
+        <div class="pt on"><span class="icon">edit_document</span><div class="pn">Write</div><div class="pd">Read and change files</div></div>
+        <div class="pt"><span class="icon">visibility</span><div class="pn">Read-only</div><div class="pd">No edits, read-only sandbox</div></div>
+      </div>
+    </div>
+  </div></div>
+  <figcaption><ol>
+    <li><b style="margin-left:30px">A tap on the summary under the title</b> (model, thinking, profile) opens a bottom sheet. The composer's left button is now Attach image.</li>
+    <li><span class="num">24</span><span><b>Models as a short list</b>: the current one and the recently used ones, with provider and price. "All models" opens the full list with search.</span></li>
+    <li><span class="num">25</span><span><b>Thinking as a segmented button</b>: one tap, no menu.</span></li>
+    <li><span class="num">26</span><span><b>Profiles as two tiles</b> with one line on what each allows. Changes apply at once; a swipe down closes the sheet.</span></li>
+  </ol></figcaption>
+</figure>
+<!-- queue -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Turn running: queue or stop</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Ensure that the theme matches the rest of the frontend in dark and light mode.</div>
+      <div class="live">
+        <div class="head"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>7 steps</b> · Thinking · 9 s</span><span class="pulse" style="margin-left:auto"></span><span class="icon chev" style="margin-left:6px">expand_more</span></div>
+        <div class="tail" style="height:calc(3 * 1.5em + 16px)"><p style="margin:0">mermaid only takes literal colours, so each token has to be resolved first: a probe span with <code>color: var(--mat-sys-primary)</code> gives the computed rgb. The mindmap still uses mermaid's own palette, so <code>cScale</code> needs the container colours too<span class="cursor"></span></p></div>
+      </div>
+    </div>
+    <div class="queue rel">
+      <div class="qhead"><span class="icon">schedule</span>Queued · sent when the turn ends</div>
+      <div class="qitem"><span class="qtext">Also check gantt and ER diagrams</span><span class="qb2" title="Send now, into the running turn"><span class="icon">call_merge</span></span><span class="qb2"><span class="icon">close</span></span></div>
+      <span class="badge" style="right:10px;top:-10px">27</span>
+    </div>
+    <div class="composer new rel" style="align-items:flex-end">
+      <div class="typing" style="min-height:48px">and keep the screenshots<span class="caret"></span></div>
+      <span class="stopbtn" style="margin-bottom:4px"><span class="icon fill">stop</span></span>
+      <span class="send fill qsend" style="margin-bottom:4px"><span class="icon">schedule_send</span></span>
+      <span class="badge" style="right:70px;top:-6px">28</span>
+    </div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">27</span><span><b>Queued messages sit right above the field</b>, in one compact list. Each can go into the running turn at once (merge arrow) or be removed.</span></li>
+    <li><span class="num">28</span><span><b>Stop and queue side by side</b> while a turn runs. With an empty field, attach and stop show (as in 9). Once there is text, attach hides and a filled queue button joins stop, so the field keeps the width it has between turns. rho queues text only, so an image added before typing waits until the turn ends, as today.</span></li>
+  </ol></figcaption>
+</figure>
+<!-- comment mode -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Comment mode on an answer</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end" style="gap:10px">
+      <div class="user">Now also add support for mermaid diagram rendering in the frontend.</div>
+      <div class="steps"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span><span class="last"><b>14 steps</b> · Ran web checks</span><span class="icon chev">expand_more</span></div>
+      <div class="answer plan vA">
+        <div class="tiphint rel"><span class="icon">touch_app</span>Tap a paragraph to comment on it<span class="badge" style="right:0;top:-6px">11</span></div>
+        <div class="qb"><p>The web client now draws closed <code>mermaid</code> blocks as diagrams, in the app's colours.</p></div>
+        <div class="qb has"><div class="card-diagram" style="padding:8px"><svg xmlns="http://www.w3.org/2000/svg" id="m-light-surface-container-low" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#ecdcff);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#7d00fa);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.191638)*1e9,1) 0 0 / 1) srgb calc(0.972549 + -0.858824*r) calc(0.94902 + -0.843137*r) calc(0.964706 + -0.847059*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#49454e);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#f8f2f6);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.226247)*1e9,1) 0 / 1) srgb calc(1 + -1*r + 0.113725*g) calc(1 + -1*r + 0.105882*g) calc(1 + -1*r + 0.117647*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg></div>
+          <div class="cbub"><span>Labels are too small on a phone.</span></div>
+          <span class="badge" style="right:4px;top:-8px">12</span></div>
+        <div class="qb"><ul><li>mermaid loads on the first diagram.</li></ul></div>
+        <div class="qb sel"><ul><li>A diagram that fails stays code.</li></ul>
+          <div class="cbub input"><span>Show the error message under the code too<span class="caret"></span></span></div>
+          <span class="badge" style="right:4px;top:-8px">13</span></div>
+        <div class="qb"><p>I did not check ER, state or gantt diagrams.</p></div>
+      </div>
+    </div>
+    <div class="actbar rel"><span class="obtn">Cancel</span><span class="pbtn"><span class="icon">send</span>Send 2 comments</span>
+      <span class="badge" style="right:190px;top:-10px">14</span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">11</span><span><b>Same as the plan (19):</b> the comment button under the answer turns on the mode. The title bar stays; a hint line at the top of the answer says that blocks are tappable.</span></li>
+    <li><span class="num">12</span><span><b>No markers on the blocks.</b> A commented block is tinted and its comment hangs under it as a bubble without an icon.</span></li>
+    <li><span class="num">13</span><span>The selected block is tinted stronger and shows the field as a bubble. Tapping another block or outside closes it; an empty field drops the comment.</span></li>
+    <li><span class="num">14</span><span><b>Cancel and Send take the composer's place</b>, like Request changes and Approve on the plan, so both stay in reach of the thumb.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- question -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Questions in the feed</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Review profile and contact sync</div><div class="s sum">Gemini 4 Neon · medium · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list" style="gap:10px">
+      <div class="user">Review the profile edit endpoint and the contact sync.</div>
+      <div class="steps"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">description</span></span></span><span class="last"><b>9 steps</b> · Read Shepherd client</span><span class="icon chev">expand_more</span></div>
+      <div class="ask">
+        <div class="askhead rel"><span class="av"><span class="icon fill">help</span></span><span><b>2 questions</b> · 1 answered</span>
+          <span class="qchips"><span class="qc done"><span class="icon">check</span>1</span><span class="qc cur">2</span></span>
+          <span class="badge" style="right:70px;top:-12px">15</span></div>
+        <div class="qk">Expired token</div>
+        <div class="qt">If the Shepherd token is missing or expired, what should PATCH /v1/player/me do?</div>
+        <div class="opt sel"><div class="on">Require re-login<span class="rec">Recommended</span></div><div class="od">Reject the edit with 401 and ask the user to sign in again.</div><span class="chk"><span class="icon">check</span></span></div>
+        <div class="opt rel"><span class="badge" style="left:-8px;top:-10px">16</span><div class="on">Save locally anyway</div><div class="od">Log a warning; the names revert on the next Shepherd login.</div><span class="chk"></span></div>
+        <div class="own rel"><span class="icon">edit_note</span>Own answer or a note…<span class="badge" style="right:-6px;top:-10px">17</span></div>
+        <div class="qsep"></div>
+        <div class="qk">Phone &amp; postcode sync</div>
+        <div class="qt">Which profile edits should sync back to Shepherd?</div>
+        <div class="opt rel"><div class="on">Name, postcode and confirmed phone<span class="rec">Recommended</span></div><div class="od">Names and postcode on PATCH; the phone after OTP confirmation.</div><span class="chk"></span>
+          </div>
+        <div class="opt"><div class="on">Personal details only</div><div class="od">Phone changes stay local as today.</div><span class="chk"></span></div>
+        <div class="own"><span class="icon">edit_note</span>Own answer or a note…</div>
+      </div>
+    </div>
+    <div class="actbar rel"><span class="txtbtn">Decline</span><span class="pbtn" style="opacity:.45"><span class="icon">send</span>Submit (1 of 2)</span>
+      <span class="badge" style="right:170px;top:-10px">18</span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">15</span><span><b>The questions are part of the conversation</b>: they follow the steps row without a card or border, and you scroll up to read what led to them. All questions stay open at once, so you can go back to an earlier one. Numbered chips in the header show which are answered; a tap scrolls to that question. When the questions arrive, the view stops at their header; the rest follows below.</span></li>
+    <li><span class="num">16</span><span><b>Options are tiles</b> without the radio column, so the text gets the full width. The whole tile is the tap target. "Recommended" becomes a small label.</span></li>
+    <li><span class="num">17</span><span>The own answer is one dashed row that opens a field on tap, instead of a pill field with a two-line hint under every question.</span></li>
+    <li><span class="num">18</span><span><b>Decline and Submit take the composer's place</b> until you answer, and stay in reach while you scroll. Submit shows how many are answered until all are.</span></li>
+  </ol></figcaption>
+</figure>
+<!-- plan -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Plan: tap to comment</h2></div>
+  <div class="phone dark"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end" style="gap:10px">
+      <div class="answer plan vA">
+        <div class="askhead"><span class="av"><span class="icon">checklist</span></span><span><b>Plan</b> · waiting for your approval</span></div>
+        <h3>Mermaid diagrams in the web client</h3>
+        <div class="tiphint"><span class="icon">touch_app</span>Tap a paragraph or step to comment on it</div>
+        <div class="qb"><p>Render closed <code>mermaid</code> blocks with a lazily loaded mermaid, in the app's colours.</p></div><div class="qb"><ol><li>Install <code>mermaid</code>, update the npm hash in the flake.</li></ol></div><div class="qb has"><ol start="2"><li>Draw diagrams in <code>HighlightCode</code>; failures stay code.</li></ol><div class="cbub"><span>Also cover plan cards.</span></div></div><div class="qb"><ol start="3"><li>Add a test, run the web checks.</li></ol></div><div class="qb sel"><ol start="4"><li>Write ADR 0092.</li></ol><div class="cbub input"><span>Keep it short<span class="caret"></span></span></div></div>
+      </div>
+    </div>
+    <div class="actbar"><span class="obtn">Request changes (1)</span><span class="pbtn"><span class="icon">check</span>Approve</span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol><li><span class="num">19</span><span><b>No markers until you comment.</b> A hint line says that blocks are tappable. A commented block is tinted and its comment hangs under it as a chat bubble; the selected one shows the field the same way.</span></li></ol></figcaption>
+</figure>
+<figure><figcaption style="margin-top:0"><ol><li><span class="num">22</span><span>The plan reads like an answer, full width, under a small header. Request changes and Approve take the composer's place until you decide; with comments, Approve sends them along, as today. Comment mode on answers (11–14) works the same way.</span></li></ol></figcaption></figure>
+<!-- 4: keyboard -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Keyboard open: no title bar</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="fade"></div>
+    <div class="peek"><span class="icon">arrow_back</span>Mermaid diagrams in the web client</div>
+    <div class="list end" style="padding-top:0">
+      <div class="answer">
+        <div class="card-diagram"><svg xmlns="http://www.w3.org/2000/svg" id="m-light-surface-container-low" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#ecdcff);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#7d00fa);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.191638)*1e9,1) 0 0 / 1) srgb calc(0.972549 + -0.858824*r) calc(0.94902 + -0.843137*r) calc(0.964706 + -0.847059*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#49454e);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#f8f2f6);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.226247)*1e9,1) 0 / 1) srgb calc(1 + -1*r + 0.113725*g) calc(1 + -1*r + 0.105882*g) calc(1 + -1*r + 0.117647*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg><span class="expand"><span class="icon">open_in_full</span></span></div>
+        <p>mermaid loads on the first diagram, so the main bundle does not grow.</p>
+        <div class="actions"><span class="a"><span class="icon">content_copy</span></span><span class="a"><span class="icon">rate_review</span></span><span class="a"><span class="icon">volume_up</span></span><span class="meta">12.4k tokens · $0.21</span></div>
+      </div>
+      <div class="user">Ensure that the theme matches the rest of the frontend.</div>
+      <div class="steps"><span class="stack"><span><span class="icon">terminal</span></span></span><span class="last"><b>3 steps</b> · Render a sample SVG</span><span class="spinner" style="margin:0 6px 0 auto;width:16px;height:16px;border-width:2px"></span></div>
+    </div>
+    <div class="composer new" style="align-items:flex-end">
+      <span class="btn-icon"><span class="icon">add_photo_alternate</span></span>
+      <div class="typing">Also check the colours in dark mode, on a phone<span class="caret"></span></div>
+      <span class="send fill" style="margin-bottom:12px"><span class="icon fill">arrow_upward</span></span>
+    </div>
+    <div class="keyboard">
+      <div class="sugg"><span>mode</span><span>modes</span><span>model</span></div>
+      <div class="krow"><span class="key">q</span><span class="key">w</span><span class="key">e</span><span class="key">r</span><span class="key">t</span><span class="key">y</span><span class="key">u</span><span class="key">i</span><span class="key">o</span><span class="key">p</span></div>
+      <div class="krow" style="padding:0 18px"><span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span><span class="key">j</span><span class="key">k</span><span class="key">l</span></div>
+      <div class="krow"><span class="key w"><span class="icon">shift</span></span><span class="key">z</span><span class="key">x</span><span class="key">c</span><span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span><span class="key w"><span class="icon">backspace</span></span></div>
+      <div class="krow"><span class="key w" style="font-size:14px">?123</span><span class="key">,</span><span class="key space"></span><span class="key">.</span><span class="key go"><span class="icon">keyboard_return</span></span></div>
+    </div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">5</span><span><b>While the keyboard is open, the title bar goes away.</b> The messages get its 60 px, about a fifth more of the little space that is left. A small pill with the title fades in at the top; a tap on it closes the keyboard.</span></li>
+    <li><span class="num">6</span><span>The message field grows with the text, and send becomes a filled button once there is text.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- 5: fullscreen diagram -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Diagram full screen (dark)</h2></div>
+  <div class="phone dark"><div class="screen">
+    <div class="viewer">
+      <div class="status" style="position:absolute;top:0;left:0;right:0;background:transparent"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+      <div class="bar"><span class="btn-icon"><span class="icon">close</span></span><span class="t">Diagram</span><span class="btn-icon"><span class="icon">code</span></span></div>
+      <div class="canvas">
+        <div class="hint"><span class="icon">pinch</span>Pinch to zoom, drag to move</div>
+        <svg xmlns="http://www.w3.org/2000/svg" id="m-dark-lowest" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#5f00c0);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#d5baff);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.160219)*1e9,1) 0 0 / 1) srgb calc(0.901961 + -0.843137*r) calc(0.882353 + -0.831373*r) calc(0.901961 + -0.835294*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#e8e0eb);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#0f0d11);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.130859)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) 0 / 1) srgb calc(0.901961 + 0.098039*r + -1*g) calc(0.882353 + 0.117647*r + -1*g) calc(0.901961 + 0.098039*r + -1*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg>
+        <div class="zoom"><span class="z"><span class="icon">remove</span></span><span class="pct">200%</span><span class="z"><span class="icon">add</span></span><span class="sep"></span><span class="z"><span class="icon">fit_screen</span></span></div>
+      </div>
+      <div class="sheet-acts"><span class="chip primary"><span class="icon">rate_review</span>Comment</span><span class="chip"><span class="icon">content_copy</span>Copy source</span><span class="chip"><span class="icon">screen_rotation</span>Rotate</span></div>
+    </div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">7</span><span><b>A tap on a diagram, table or code block opens it full screen.</b> It starts fitted to the width and zooms with two fingers or the buttons. Turning the phone gives wide flowcharts twice the width.</span></li>
+    <li>Tap no longer opens comment mode, so it is free for this. Comments start from the button under the answer, or from here.</li>
+  </ol></figcaption>
+</figure>
+
+<!-- 6: dark + 14px -->
+<figure>
+  <div class="label"><span class="tag new">Option</span><h2>Dark, with 14 px text</h2></div>
+  <div class="phone dark small"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list">
+      <div class="user">Now also add support for mermaid diagram rendering in the frontend.</div>
+      <div class="steps">
+        <span class="stack"><span><span class="icon">search</span></span><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>14 steps</b> · Ran web checks</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer">
+        <p>The web client now draws closed <code>mermaid</code> blocks as diagrams, in the app's colours. They follow light and dark mode, and are drawn again when the mode changes.</p>
+        <div class="card-diagram"><svg xmlns="http://www.w3.org/2000/svg" id="m-dark-surface-container-low" class="mermaid mermaid-flowchart" viewBox="0 0 693 243" width="100%" role="img" aria-roledescription="flowchart" data-mermaid-version="13.0.0" style="max-width:693px;--_ff:var(--mermaid-fontFamily,Inter);--_fs:var(--mermaid-fontSize,16px);--_mb:var(--mermaid-mainBkg,var(--_p));--_p:var(--mermaid-primaryColor,#5f00c0);--_nb:var(--mermaid-nodeBorder,var(--_pb));--_pb:var(--mermaid-primaryBorderColor,#d5baff);--_nt:var(--mermaid-nodeTextColor,color(from color(from var(--_mb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.173521)*1e9,1) 0 0 / 1) srgb calc(0.901961 + -0.788235*r) calc(0.882353 + -0.776471*r) calc(0.901961 + -0.784314*r)));--_sw:var(--mermaid-strokeWidth,1px);--_l:var(--mermaid-lineColor,#e8e0eb);--_ah:var(--mermaid-arrowheadColor,var(--_l));--_feb:var(--mermaid-flowchartEdgeLabelBackground,var(--_el));--_el:var(--mermaid-edgeLabelBackground,var(--_bg));--_bg:var(--mermaid-background,#1d1b1e);--_fel:var(--mermaid-flowchartEdgeLabelColor,color(from color(from var(--_feb) srgb-linear clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.130859)*1e9,1) clamp(0,((0.2126*r + 0.7152*g + 0.0722*b) - 0.175)*1e9,1) 0 / 1) srgb calc(0.901961 + 0.098039*r + -1*g) calc(0.882353 + 0.117647*r + -1*g) calc(0.901961 + 0.098039*r + -1*g)))" font-family="var(--_ff)" font-size="var(--_fs)"><g class="edgePaths" fill="none" stroke="var(--_l)" stroke-width="var(--_sw)" stroke-linecap="round"><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_P_T_0" data-ast="e:P&gt;T"><path d="M188,98.76L208,98.76A5,5 0 0,1 213,103.76L213,145.36A5,5 0 0,0 218,150.36L231,150.36" fill="none"/><path class="marker" d="M238,150.36L230,154.36L230,146.36Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_R_0" data-ast="e:T&gt;R"><path d="M383.2,127.16L481.8,127.16A5,5 0 0,0 486.8,122.16L486.8,52.16A5,5 0 0,1 491.8,47.16L497.8,47.16" fill="none"/><path class="marker" d="M504.8,47.16L496.8,51.16L496.8,43.16Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_T_A_0" data-ast="e:T&gt;A"><path d="M383.2,173.56L497.8,173.56" fill="none"/><path class="marker" d="M504.8,173.56L496.8,177.56L496.8,169.56Z" fill="var(--_ah)" stroke="none"/></g><g class="edge flowchart-link edge-thickness-normal edge-pattern-solid" data-id="L_R_P_0" data-ast="e:R&gt;P"><path d="M504.8,31.16L218,31.16A5,5 0 0,0 213,36.16L213,77.76A5,5 0 0,1 208,82.76L195,82.76" fill="none"/><path class="marker" d="M188,82.76L196,78.76L196,86.76Z" fill="var(--_ah)" stroke="none"/></g></g><g class="edgeLabels"><g class="edgeLabel" data-id="L_T_R_0"><rect x="427.9" y="113.96" width="40.9" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="132.44" text-anchor="middle">yes</text></g><g class="edgeLabel" data-id="L_T_A_0"><rect x="431.45" y="160.36" width="33.79" height="26.4" rx="6" fill="var(--_feb)" stroke="var(--_l)" stroke-width="1"/><text fill="var(--_fel)" x="448.35" y="178.84" text-anchor="middle">no</text></g></g><g class="nodes" fill="var(--_nt)"><g class="node default" data-id="P" data-ast="n:P" transform="translate(98,90.76)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Prompt</text></g><g class="node default" data-id="T" data-ast="n:T" transform="translate(322.2,150.36)"><polygon points="0,-84.2 84.2,0 0,84.2 -84.2,0" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Tool call?</text></g><g class="node default" data-id="R" data-ast="n:R" transform="translate(572.3,39.16)"><path d="M-67.5,-21.52A67.5,9.64 0 0,1 67.5,-21.52L67.5,21.52A67.5,9.64 0 0,1 -67.5,21.52Z" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><path d="M-67.5,-21.52A67.5,9.64 0 0,0 67.5,-21.52" stroke="var(--_nb)" stroke-width="var(--_sw)" fill="none"/><text x="0" y="10.1" text-anchor="middle">Run tool</text></g><g class="node default" data-id="A" data-ast="n:A" transform="translate(594.8,173.56)"><rect x="-90" y="-24.2" width="180" height="48.4" fill="var(--_mb)" stroke="var(--_nb)" stroke-width="var(--_sw)"/><text x="0" y="5.28" text-anchor="middle">Answer</text></g></g></svg><span class="expand"><span class="icon">open_in_full</span></span></div>
+        <p>mermaid loads on the first diagram, so the main bundle does not grow:</p>
+        <pre class="code"><span class="k">const</span> m = <span class="k">await</span> <span class="k">import</span>(<span class="s">'mermaid'</span>);
+m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
+        <p>A diagram that mermaid cannot draw stays a code block.</p>
+        <div class="actions"><span class="a"><span class="icon">content_copy</span></span><span class="a"><span class="icon">rate_review</span></span><span class="a"><span class="icon">volume_up</span></span><span class="meta">12.4k tokens · $0.21</span></div>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">8</span><span><b>Body text at 14 px</b> (Material's body-medium) instead of 16 px: about 14% more characters per line. This could be a setting rather than the default.</span></li>
+  </ol></figcaption>
+</figure>
+
+</div>
+</body>
+</html>
