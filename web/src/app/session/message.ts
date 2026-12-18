@@ -1,12 +1,10 @@
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import {
-  afterNextRender,
   Component,
   computed,
   DestroyRef,
   ElementRef,
   inject,
-  Injector,
   input,
   linkedSignal,
   signal,
@@ -37,37 +35,10 @@ import { Speech } from './speech';
   ],
   host: {
     '[class]': "from() + ' ' + cls()",
-    '[class.speakable]': 'speakable()',
     '[class.commenting]': 'commenting()',
-    '(dblclick)': 'doubleClicked($event)',
-    '(pointerup)': 'release($event)',
   },
   template: `
     @let html = linked() | markdown;
-    @if (from() === 'agent') {
-      <!-- Floated, so the text runs full width below the buttons. -->
-      <div class="actions">
-        <button
-          class="copy"
-          type="button"
-          title="Copy"
-          aria-label="Copy response"
-          [cdkCopyToClipboard]="text()"
-          (cdkCopyToClipboardCopied)="copied($event)"
-        >
-          <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
-        </button>
-        <button
-          class="edit"
-          type="button"
-          title="Comment"
-          aria-label="Comment on response"
-          (click)="commenting.set(!commenting())"
-        >
-          <mat-icon>rate_review</mat-icon>
-        </button>
-      </div>
-    }
     <!-- Hidden, not removed: reading aloud takes its text. -->
     <div
       #body
@@ -106,17 +77,38 @@ import { Speech } from './speech';
         }
       </div>
     }
-    <!-- Hidden while the player shows; after an error it tries again. -->
-    @if (speakable() || speech()?.error()) {
-      <button
-        class="speak"
-        type="button"
-        title="Read aloud"
-        aria-label="Read response aloud"
-        (click)="speak()"
-      >
-        <mat-icon>volume_up</mat-icon>
-      </button>
+    @if (from() === 'agent' && !commenting()) {
+      <div class="actions">
+        <button
+          type="button"
+          title="Copy"
+          aria-label="Copy response"
+          [cdkCopyToClipboard]="text()"
+          (cdkCopyToClipboardCopied)="copied($event)"
+        >
+          <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
+        </button>
+        <button
+          class="edit"
+          type="button"
+          title="Comment"
+          aria-label="Comment on response"
+          (click)="commenting.set(true)"
+        >
+          <mat-icon>rate_review</mat-icon>
+        </button>
+        <!-- Hidden while the player shows; after an error it tries again. -->
+        @if (!speech() || speech()?.error()) {
+          <button
+            type="button"
+            title="Read aloud"
+            aria-label="Read response aloud"
+            (click)="speak()"
+          >
+            <mat-icon>volume_up</mat-icon>
+          </button>
+        }
+      </div>
     }
   `,
   styles: `
@@ -132,61 +124,34 @@ import { Speech } from './speech';
       background: var(--mat-sys-primary-container);
       color: var(--mat-sys-on-primary-container);
     }
+    /* No bubble: the answer runs the full width (ADR 0093). */
     :host(.agent) {
-      /* No double-tap zoom: a double tap opens comment mode. */
-      touch-action: manipulation;
-      position: relative;
-      /* Contains the floated buttons. */
-      display: flow-root;
-      /* Room for the copy, comment and speaker buttons. */
-      min-height: 92px;
-      align-self: flex-start;
-      max-width: 100%;
-      background: var(--mat-sys-tertiary-container);
-      color: var(--mat-sys-on-tertiary-container);
+      align-self: stretch;
+      padding: 0;
+      border-radius: 0;
+      color: var(--mat-sys-on-surface);
     }
-    /* Inside the bubble, so the layout does not move when comment mode opens. */
-    :host(.agent.commenting) {
-      outline: 2px solid var(--mat-sys-tertiary);
-      outline-offset: -2px;
-    }
-    /* Text keeps the usual 16px from the edge; the buttons sit 4px from it. */
+    /* Copy, comment and read aloud in a row under the answer. */
     .actions {
-      float: right;
       display: flex;
-      flex-direction: column;
-      gap: 2px;
-      margin: 2px -12px 0 4px;
+      align-items: center;
+      gap: 4px;
+      margin: 0 -6px;
+      color: var(--mat-sys-on-surface-variant);
     }
-    /* The last line ends above the speaker button. */
-    :host(.agent.speakable) {
-      padding-bottom: 16px;
-    }
-    .copy,
-    .edit,
-    .speak {
+    .actions button {
       display: flex;
-      padding: 4px;
+      padding: 6px;
       border: none;
-      border-radius: var(--mat-sys-corner-small);
+      border-radius: var(--mat-sys-corner-full);
       background: none;
       color: inherit;
-      opacity: 0.5;
       cursor: pointer;
     }
-    .speak {
-      position: absolute;
-      right: 4px;
-      bottom: 4px;
+    .actions button:hover {
+      background: color-mix(in srgb, currentColor 8%, transparent);
     }
-    .copy:hover,
-    .edit:hover,
-    .speak:hover {
-      opacity: 1;
-    }
-    .copy mat-icon,
-    .edit mat-icon,
-    .speak mat-icon {
+    .actions mat-icon {
       font-size: 18px;
       width: 18px;
       height: 18px;
@@ -198,16 +163,14 @@ import { Speech } from './speech';
     .comment-actions {
       margin-bottom: 8px;
     }
-    /* Ends 4px above the bubble's edge, like the speaker button. */
     .player {
-      margin: 4px 0 2px;
+      margin: 4px 0;
     }
     .player audio {
       display: block;
       width: 100%;
       margin-bottom: 6px;
     }
-    /* As tall as the speaker button, so the text sits where it was. */
     .status {
       display: flex;
       align-items: center;
@@ -262,13 +225,9 @@ export class ChatMessage {
   });
   private readonly acp = inject(Acp);
   private readonly router = inject(Router);
-  private readonly host = inject(ElementRef);
-  private readonly injector = inject(Injector);
   /** The text with `@<session id>` mentions as links named by the session title. */
   protected readonly linked = computed(() => linkSessions(this.text(), (id) => this.acp.title(id)));
   protected readonly speech = signal<Speech | undefined>(undefined);
-  /** Shows the speaker button at the bottom; after an error it shows again beside the status. */
-  protected readonly speakable = computed(() => this.from() === 'agent' && !this.speech());
   private readonly settings = inject(Settings);
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
 
@@ -310,56 +269,6 @@ export class ChatMessage {
     await this.acp.send(this.sessionId(), text);
   }
 
-  /** The last tap, to tell a double tap. */
-  private tapped?: { x: number; y: number; at: number };
-
-  /** A double click on a response opens comment mode. */
-  protected doubleClicked(e: MouseEvent) {
-    if (this.canComment(e)) this.startCommenting(e.clientY);
-  }
-
-  /** A double tap on a response opens comment mode; touch browsers do not all send `dblclick`. */
-  protected release(e: PointerEvent) {
-    if (e.pointerType === 'mouse' || !this.canComment(e)) return;
-    const t = this.tapped;
-    const at = Date.now();
-    if (t && at - t.at < DOUBLE_TAP_MS && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 30) {
-      this.tapped = undefined;
-      this.startCommenting(e.clientY);
-    } else {
-      this.tapped = { x: e.clientX, y: e.clientY, at };
-    }
-  }
-
-  /** An agent response, not already commented, and not a press on its buttons or links. */
-  private canComment(e: Event) {
-    const target = e.target as Element | null;
-    return this.from() === 'agent' && !this.commenting() && !target?.closest?.('a, button');
-  }
-
-  /** Opens comment mode with the comment box of the block at height `y`. */
-  private startCommenting(y: number) {
-    // A double click or tap may have selected a word.
-    window.getSelection()?.removeAllRanges();
-    this.commenting.set(true);
-    afterNextRender(() => this.selectAt(y), { injector: this.injector });
-  }
-
-  /** Selects the block at height `y`, or the closest one if `y` is between blocks. */
-  private selectAt(y: number) {
-    const host = this.host.nativeElement as HTMLElement;
-    const blocks = [...host.querySelectorAll<HTMLElement>('app-plan-comments .block')];
-    const distance = (b: HTMLElement) => {
-      const r = b.getBoundingClientRect();
-      return Math.max(0, r.top - y, y - r.bottom);
-    };
-    const closest = blocks.reduce<HTMLElement | undefined>(
-      (best, b) => (!best || distance(b) < distance(best) ? b : best),
-      undefined,
-    );
-    closest?.click();
-  }
-
   /** Session links open in the app, not in a new tab. */
   protected follow(e: MouseEvent) {
     const href = (e.target as Element).closest('a')?.getAttribute('href');
@@ -374,8 +283,6 @@ export class ChatMessage {
     setTimeout(() => this.done.set(false), 1500);
   }
 }
-
-const DOUBLE_TAP_MS = 300;
 
 /** FNV-1a over the UTF-16 code units, as hex: a short key for a text. */
 function hash(text: string) {

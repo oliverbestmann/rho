@@ -181,8 +181,10 @@ app-plan-comments .block {
   .diagram {
     margin: 1em 0;
     padding: 12px;
-    border-radius: var(--mat-sys-corner-small);
+    border-radius: var(--mat-sys-corner-medium);
     background: var(--mat-sys-surface);
+    // Outlined: answers have no bubble, so the panel would not stand out from the page.
+    border: 1px solid var(--mat-sys-outline-variant);
 
     svg {
       display: block;
