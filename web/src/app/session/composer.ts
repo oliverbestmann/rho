@@ -60,10 +60,6 @@ export function readImage(file: File): Promise<Image> {
       <mat-icon>more_vert</mat-icon>
     </button>
     <mat-menu #more>
-      <button mat-menu-item (click)="optionsOpen.update((v) => !v)">
-        <mat-icon>tune</mat-icon>
-        <span>{{ optionsOpen() ? 'Hide settings' : 'Session settings' }}</span>
-      </button>
       <button mat-menu-item (click)="file.click()">
         <mat-icon>image</mat-icon>
         <span>Attach image</span>
@@ -75,16 +71,6 @@ export function readImage(file: File): Promise<Image> {
         </button>
       }
     </mat-menu>
-    <button
-      matIconButton
-      class="wide"
-      aria-label="Session settings"
-      aria-controls="session-options"
-      [attr.aria-expanded]="optionsOpen()"
-      (click)="optionsOpen.update((v) => !v)"
-    >
-      <mat-icon>{{ optionsOpen() ? 'expand_more' : 'tune' }}</mat-icon>
-    </button>
     <mat-form-field subscriptSizing="dynamic" class="field">
       <textarea
         matInput
@@ -210,8 +196,6 @@ export class Composer {
   readonly ready = input(false);
   /** Why the session takes no prompts now, shown in the disabled field. */
   readonly locked = input<string>();
-  /** The session options, toggled by the settings button. */
-  readonly optionsOpen = model(false);
   /** Images sent with the draft. */
   readonly images = model<Image[]>([]);
   readonly send = output();

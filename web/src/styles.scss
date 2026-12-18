@@ -87,10 +87,12 @@ body {
 }
 
 // App shell: the page never scrolls, each view scrolls inside itself.
+// 100% of body and html, not 100dvh: with 100dvh the page was sometimes taller
+// than the screen on Android until the next resize (probably a stale dvh).
 app-root {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
 
   // The routed view: router-outlet inserts it as the last child.
   > :last-child {

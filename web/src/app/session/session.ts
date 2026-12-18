@@ -21,7 +21,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectChange } from '@angular/material/select';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { MatMenuModule } from '@angular/material/menu';
 import { Acp, Ask, Opened } from '../acp';
 import type { Entry } from './session-state';
 import { loadHighlighter } from '../highlight';
@@ -30,7 +29,7 @@ import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { ContextUsage } from './context-usage';
 import { ChatMessage } from './message';
-import { OptionSelect } from './option-select';
+import { OptionSelect, optionSummary } from './option-select';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
 import { ThoughtCard } from './thought-card';
@@ -56,7 +55,6 @@ import { Working } from './working';
     MatIconModule,
     MatProgressSpinnerModule,
     MatToolbarModule,
-    MatMenuModule,
   ],
   templateUrl: './session.html',
   styleUrl: './session.scss',
@@ -74,8 +72,8 @@ export class Session {
     source: this.id,
     computation: () => [],
   });
-  /** Model, thinking and profile selectors, hidden behind a button. */
-  protected readonly showOptions = linkedSignal({ source: this.id, computation: () => false });
+  /** The full title, directory and settings, opened from the title. */
+  protected readonly showInfo = linkedSignal({ source: this.id, computation: () => false });
 
   protected readonly commands = computed(() => this.shown()?.state.commands() ?? []);
   /** Synchronous, unlike a resource: a session opened before shows at once. */
@@ -172,6 +170,12 @@ export class Session {
 
   protected readonly title = computed(() => this.shown()?.state.title() ?? 'Session');
   protected readonly cwd = computed(() => this.shown()?.state.cwd() ?? '');
+  /** Profile, model and thinking, changed from the title's menu. */
+  protected readonly options = computed(() =>
+    (this.shown()?.state.options() ?? []).filter((o) => o.type === 'select'),
+  );
+  /** Shown under the title, after the directory. */
+  protected readonly summary = computed(() => optionSummary(this.options()));
 
   protected readonly usage = computed(() => {
     const u = this.shown()?.state.usage();

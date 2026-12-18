@@ -1,5 +1,3 @@
-@use '@angular/material' as mat;
-
 // A fixed column: only the message list scrolls, so the composer growing or
 // the keyboard opening shrinks the list instead of covering it.
 :host {
@@ -45,10 +43,20 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-// Same look as the context usage details.
-.full-title {
-  padding: 8px 16px;
+// Under the toolbar, as wide as the messages; one setting per row, so long
+// model and profile names fit.
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px max(16px, calc((100% - 868px) / 2)) 12px;
+  background: var(--mat-sys-surface-container);
   font: var(--mat-sys-body-medium);
+  overflow-wrap: anywhere;
+
+  .dir {
+    margin-bottom: 4px;
+  }
 }
 
 main {
@@ -88,26 +96,9 @@ main {
 footer {
   display: flex;
   flex-direction: column;
-  // Like the gap between the options, so both rows read as one grid.
   gap: 8px;
   padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
   background: var(--mat-sys-surface-container);
   // Snack bars sit above it, see styles.scss.
   anchor-name: --composer;
-
-  .options {
-    display: flex;
-    gap: 8px;
-    @include mat.form-field-density(-4);
-
-    app-option-select {
-      flex: none;
-      width: 112px;
-    }
-
-    .model {
-      flex: 1;
-      min-width: 0;
-    }
-  }
 }
