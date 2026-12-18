@@ -17,8 +17,10 @@ The design was worked out as static mockups, kept in
 ## Decision
 
 - **Steps are grouped.** The tool calls and thinking between two messages
-  show as one 40 px row: stacked icons, "N steps" and the last step's title.
-  Opened, the steps form one list with a timeline line and each step's
+  show as one group with a header row: stacked icons, "N steps" and, while
+  closed, the last step's title. A group starts open, showing its steps but
+  not their output; a tap on the header closes it to the 40 px row. The
+  steps form one list with a timeline line and each step's
   duration; a tap on a step shows its output in place. ShowImage and
   ShareFile stay single cards outside the group, open, since they are there
   to be seen.

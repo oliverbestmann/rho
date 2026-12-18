@@ -447,7 +447,8 @@ export class Steps {
   /** When the entry after the steps started, see `Item`. */
   readonly end = input<number>();
 
-  protected readonly open = signal(false);
+  /** Opens to the list of steps; their output stays closed. */
+  protected readonly open = signal(true);
   /** The steps whose output shows. */
   protected readonly shownSteps = signal(new Set<Step>());
 
@@ -490,7 +491,10 @@ export class Steps {
   protected took(i: number) {
     const start = this.steps()[i]?.at;
     const end = this.until(i);
-    return start !== undefined && end !== undefined ? duration(end - start) : undefined;
+    if (start === undefined || end === undefined) return undefined;
+    // Still running: the clock ticks each second and may be behind the start.
+    if (end === this.now()) return `${Math.max(0, Math.floor((end - start) / 1000))} s`;
+    return duration(end - start);
   }
 
   /** When step `i` ended: a call's end, a thought's next step; now if it still runs. */
