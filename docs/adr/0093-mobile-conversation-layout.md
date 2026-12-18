@@ -28,8 +28,10 @@ The design was worked out as static mockups, kept in
   to be seen.
 - **Answers have no bubble.** Agent text runs the full width. Copy, comment
   and read aloud sit in a row under the answer, with the turn's tokens and
-  cost on the right. Comment mode opens only from that button; double tap
-  and double click were dropped.
+  cost on the right. Responses under 200 characters (about four lines on a
+  phone, e.g. "Now the tests.") get no buttons, only the usage if they end
+  a turn. Comment mode opens only from that button; double tap and double
+  click were dropped.
 - **Live thinking.** While a turn runs, its steps row shows the last five
   lines of the current thinking (or the running tool's last output lines)
   in a small panel that closes when the answer starts. A pulsing dot

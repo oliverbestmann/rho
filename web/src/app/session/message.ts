@@ -84,36 +84,38 @@ import { TurnUsage } from './session-state';
         }
       </div>
     }
-    @if (from() === 'agent' && !commenting()) {
+    @if (from() === 'agent' && !commenting() && (long() || turn())) {
       <div class="actions">
-        <button
-          type="button"
-          title="Copy"
-          aria-label="Copy response"
-          [cdkCopyToClipboard]="text()"
-          (cdkCopyToClipboardCopied)="copied($event)"
-        >
-          <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
-        </button>
-        <button
-          class="edit"
-          type="button"
-          title="Comment"
-          aria-label="Comment on response"
-          (click)="commenting.set(true)"
-        >
-          <mat-icon>rate_review</mat-icon>
-        </button>
-        <!-- Hidden while the player shows; after an error it tries again. -->
-        @if (!speech() || speech()?.error()) {
+        @if (long()) {
           <button
             type="button"
-            title="Read aloud"
-            aria-label="Read response aloud"
-            (click)="speak()"
+            title="Copy"
+            aria-label="Copy response"
+            [cdkCopyToClipboard]="text()"
+            (cdkCopyToClipboardCopied)="copied($event)"
           >
-            <mat-icon>volume_up</mat-icon>
+            <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
           </button>
+          <button
+            class="edit"
+            type="button"
+            title="Comment"
+            aria-label="Comment on response"
+            (click)="commenting.set(true)"
+          >
+            <mat-icon>rate_review</mat-icon>
+          </button>
+          <!-- Hidden while the player shows; after an error it tries again. -->
+          @if (!speech() || speech()?.error()) {
+            <button
+              type="button"
+              title="Read aloud"
+              aria-label="Read response aloud"
+              (click)="speak()"
+            >
+              <mat-icon>volume_up</mat-icon>
+            </button>
+          }
         }
         @if (turn(); as t) {
           <span class="usage" [title]="usageDetail(t)">{{ usage(t) }}</span>
@@ -224,6 +226,8 @@ export class ChatMessage {
   /** What the turn used, on its answer. */
   readonly turn = input<TurnUsage>();
   protected readonly done = signal(false);
+  /** About four lines on a phone; shorter ones like "Now the tests." get no copy, comment or read aloud. */
+  protected readonly long = computed(() => this.text().length >= 200);
   /** Kept per session and text: a finished response does not change, entries have no id. */
   private readonly key = computed(() =>
     this.from() === 'agent' ? `rho.response-comments.${this.sessionId()}.${hash(this.text())}` : '',

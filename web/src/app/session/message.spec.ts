@@ -29,7 +29,10 @@ describe('ChatMessage comments', () => {
     TestBed.configureTestingModule({
       providers: [{ provide: Acp, useValue: { send, title: () => undefined } }],
     });
-    const { el, stable } = await render('First\n\n- item');
+    // Short responses have no comment button.
+    expect((await render('First\n\n- item')).el.querySelector('.edit')).toBeNull();
+    const long = `${'First '.repeat(40)}\n\n- item`;
+    const { el, stable } = await render(long);
     el.querySelector<HTMLButtonElement>('.edit')!.click();
     await stable();
     el.querySelectorAll<HTMLElement>('app-plan-comments .block')[1].click();
@@ -41,7 +44,7 @@ describe('ChatMessage comments', () => {
 
     // A new bubble for the same response opens with the draft and ends the
     // first one's comment mode: one answer is in comment mode at a time.
-    const again = await render('First\n\n- item');
+    const again = await render(long);
     expect(again.el.querySelector('.comment-text')?.textContent).toBe('why?');
     await stable();
     expect(el.querySelector('app-plan-comments')).toBeNull();
