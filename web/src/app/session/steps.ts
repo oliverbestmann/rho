@@ -132,13 +132,13 @@ function stepIcon(step: Step) {
       @if (live() && !open()) {
         <span class="pulse" aria-label="Running"></span>
       }
-      <mat-icon class="chevron">{{ open() ? 'expand_less' : 'expand_more' }}</mat-icon>
+      <mat-icon class="chevron" [class.up]="open()">expand_more</mat-icon>
     </button>
     @if (!open()) {
       <ng-container *ngTemplateOutlet="tailPanel; context: { $implicit: false }" />
     }
     @if (open()) {
-      <ol>
+      <ol animate.enter="expand-enter" animate.leave="expand-leave">
         @for (step of steps(); track $index) {
           @let shown = shownSteps().has(step);
           @let current = live() && $last;
@@ -182,7 +182,12 @@ function stepIcon(step: Step) {
             }
           </li>
           @if (shown) {
-            <li class="output" [class.last]="$last">
+            <li
+              class="output"
+              [class.last]="$last"
+              animate.enter="expand-enter"
+              animate.leave="expand-leave"
+            >
               @if (step.kind === 'thought') {
                 <div class="markdown thought" [innerHTML]="step.text() | markdown"></div>
               } @else if (step.terminal() !== undefined) {
@@ -205,6 +210,9 @@ function stepIcon(step: Step) {
   `,
   styles: `
     :host {
+      /* Lets the expand animation run to and from height: auto (Chromium; elsewhere it fades). */
+      interpolate-size: allow-keywords;
+      --ease: cubic-bezier(0.2, 0, 0, 1);
       display: block;
       align-self: flex-start;
       max-width: 100%;
@@ -281,6 +289,26 @@ function stepIcon(step: Step) {
       font-size: 20px;
       width: 20px;
       height: 20px;
+      transition: rotate 200ms var(--ease);
+      &.up {
+        rotate: 180deg;
+      }
+    }
+    /* animate.enter and animate.leave classes: opening and closing slide. */
+    .expand-enter {
+      overflow: clip;
+      animation: expand 200ms var(--ease) both;
+    }
+    .expand-leave {
+      overflow: clip;
+      animation: expand 150ms var(--ease) reverse both;
+    }
+    @keyframes expand {
+      from {
+        height: 0;
+        padding-block: 0;
+        opacity: 0;
+      }
     }
     ol {
       margin: 0;
@@ -306,8 +334,13 @@ function stepIcon(step: Step) {
       }
     }
     @media (prefers-reduced-motion: reduce) {
-      .pulse {
+      .pulse,
+      .expand-enter,
+      .expand-leave {
         animation: none;
+      }
+      .chevron {
+        transition: none;
       }
     }
     /* Five lines, newest at the bottom; older lines fade out at the top. */

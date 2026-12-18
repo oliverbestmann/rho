@@ -1,5 +1,5 @@
-import { Component, computed, inject, Signal, signal } from '@angular/core';
-import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
+import { Component, computed, ElementRef, inject, Signal, signal } from '@angular/core';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { MatIconModule } from '@angular/material/icon';
 import { choices, SelectOption, splitModel } from './options';
 
@@ -31,15 +31,23 @@ const rank = (o: SelectOption) => {
   selector: 'app-settings-sheet',
   imports: [MatIconModule],
   template: `
-    <div class="handle"></div>
-    <h2 class="title">{{ data.title() }}</h2>
-    <div class="where">
-      <mat-icon>folder</mat-icon>
-      <span class="cwd">{{ data.cwd() }}</span>
-      @if (data.project(); as project) {
-        <span class="project">project {{ project }}</span>
-      }
-    </div>
+    <!-- Dragged down, it closes the sheet. -->
+    <header
+      (pointerdown)="dragStart($event)"
+      (pointermove)="dragMove($event)"
+      (pointerup)="dragEnd($event)"
+      (pointercancel)="dragEnd($event, true)"
+    >
+      <div class="handle"></div>
+      <h2 class="title">{{ data.title() }}</h2>
+      <div class="where">
+        <mat-icon>folder</mat-icon>
+        <span class="cwd">{{ data.cwd() }}</span>
+        @if (data.project(); as project) {
+          <span class="project">project {{ project }}</span>
+        }
+      </div>
+    </header>
     @for (option of options(); track option.id) {
       <h3 [id]="'opt-' + option.id">{{ option.name }}</h3>
       @switch (option.category) {
@@ -109,6 +117,17 @@ const rank = (o: SelectOption) => {
       gap: 8px;
       padding: 0 2px 16px;
       font: var(--mat-sys-body-medium);
+    }
+    header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      /* The whole top of the sheet, up to its edges, is the grip. */
+      margin: -8px -18px 0;
+      padding: 8px 18px 4px;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
     }
     .handle {
       width: 32px;
@@ -270,6 +289,9 @@ const rank = (o: SelectOption) => {
 })
 export class SettingsSheet {
   protected readonly data = inject<SettingsData>(MAT_BOTTOM_SHEET_DATA);
+  private readonly ref = inject(MatBottomSheetRef, { optional: true });
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private drag?: { id: number; y: number; dy: number; t: number; v: number };
   protected readonly choices = choices;
   protected readonly icons = PROFILE_ICONS;
   protected readonly showAll = signal(false);
@@ -305,5 +327,48 @@ export class SettingsSheet {
     this.recent.set(recent.slice(0, SHORT));
     localStorage.setItem(RECENT_KEY, JSON.stringify(this.recent()));
     this.data.set(option, value);
+  }
+
+  /**
+   * The sheet follows the pointer down with `translate`, which Material's
+   * own `transform` animations leave alone, so closing slides on from there.
+   */
+  private get sheet() {
+    const el = this.host.nativeElement;
+    return el.closest<HTMLElement>('.mat-bottom-sheet-container') ?? el;
+  }
+
+  protected dragStart(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    this.drag = { id: e.pointerId, y: e.clientY, dy: 0, t: e.timeStamp, v: 0 };
+    this.sheet.style.transition = 'none';
+  }
+
+  protected dragMove(e: PointerEvent) {
+    const drag = this.drag;
+    if (drag?.id !== e.pointerId) return;
+    const dy = Math.max(0, e.clientY - drag.y);
+    // px per ms of the last move, for a flick.
+    drag.v = (dy - drag.dy) / Math.max(1, e.timeStamp - drag.t);
+    Object.assign(drag, { dy, t: e.timeStamp });
+    this.sheet.style.translate = `0 ${dy}px`;
+  }
+
+  /** Closes the sheet when pulled down a quarter of its height or flicked; else it springs back. */
+  protected dragEnd(e: PointerEvent, cancelled = false) {
+    const drag = this.drag;
+    if (drag?.id !== e.pointerId) return;
+    this.drag = undefined;
+    const sheet = this.sheet;
+    sheet.style.transition = '';
+    if (!cancelled && (drag.dy > sheet.offsetHeight / 4 || (drag.v > 0.5 && drag.dy > 16))) {
+      this.ref?.dismiss();
+      return;
+    }
+    sheet.animate?.([{ translate: `0 ${drag.dy}px` }, { translate: '0 0' }], {
+      duration: 200,
+      easing: 'cubic-bezier(0.2, 0, 0, 1)',
+    });
+    sheet.style.translate = '';
   }
 }

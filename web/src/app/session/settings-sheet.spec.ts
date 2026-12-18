@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
+import { MAT_BOTTOM_SHEET_DATA, MatBottomSheetRef } from '@angular/material/bottom-sheet';
 import { SelectOption } from './options';
 import { SettingsSheet } from './settings-sheet';
 
@@ -59,5 +59,42 @@ describe('SettingsSheet', () => {
     el.querySelectorAll<HTMLButtonElement>('.models button')[2].click();
     expect(set).toHaveBeenCalledWith(model, 'o/gpt');
     expect(JSON.parse(localStorage.getItem('rho.recent-models')!)).toEqual(['a/opus']);
+  });
+
+  it('closes when dragged down by its top, not when the drag is cancelled', async () => {
+    const dismiss = vi.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: MatBottomSheetRef, useValue: { dismiss } },
+        {
+          provide: MAT_BOTTOM_SHEET_DATA,
+          useValue: {
+            title: signal('T'),
+            cwd: signal('/p'),
+            project: signal(undefined),
+            options: signal([]),
+            set: vi.fn(),
+          },
+        },
+      ],
+    });
+    Element.prototype.setPointerCapture ??= () => {};
+    const fixture = TestBed.createComponent(SettingsSheet);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const header = el.querySelector('header')!;
+    const pointer = (type: string, clientY: number) =>
+      header.dispatchEvent(new MouseEvent(type, { clientY }));
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 180);
+    expect(el.style.translate).toBe('0px 80px');
+    pointer('pointercancel', 180);
+    expect([dismiss.mock.calls.length, el.style.translate]).toEqual([0, '']);
+
+    pointer('pointerdown', 100);
+    pointer('pointermove', 300);
+    pointer('pointerup', 300);
+    expect(dismiss).toHaveBeenCalledOnce();
   });
 });

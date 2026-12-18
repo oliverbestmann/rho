@@ -20,6 +20,8 @@ The design was worked out as static mockups, kept in
   show as one group with a header row: stacked icons, "N steps" and, while
   closed, the last step's title. A group starts open, showing its steps but
   not their output; a tap on the header closes it to the 40 px row. The
+  list and each output slide open and closed (`animate.enter` and
+  `animate.leave`), except with reduced motion. The
   steps form one list with a timeline line and each step's
   duration; a tap on a step shows its output in place. ShowImage and
   ShareFile stay single cards outside the group, open, since they are there
@@ -39,8 +41,11 @@ The design was worked out as static mockups, kept in
   button and the profiles as tiles. The panel under the title is gone.
   The short model list holds the current model and the last ones picked in
   this browser (kept in localStorage); "All N models" opens the full list
-  in place, without a search. A tap on the scrim closes the sheet; a swipe
-  down does not.
+  in place, without a search. A tap on the scrim closes the sheet, and so
+  does dragging its top (handle, title and folder) down by a quarter of its
+  height or a flick; a shorter drag springs back. The drag moves the sheet
+  with the CSS `translate` property, which Material's `transform`
+  animations leave alone, so the close animation goes on from there.
 - **Composer.** Attach image is the left button. While a turn runs, stop
   shows; once there is text, a queue button joins it and attach hides, so
   the field keeps its width. rho queues text only, so images still wait
