@@ -1,4 +1,5 @@
 import { Component, computed, inject, input, signal, WritableSignal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
@@ -47,6 +48,23 @@ function shownAlone(call: acp.ToolCall) {
   return tool === 'ShowImage' || tool === 'ShareFile';
 }
 
+/**
+ * The last `n` lines of terminal output, without colour codes; a carriage
+ * return starts its line over, like a progress bar does.
+ */
+export function tailLines(output: string, n: number) {
+  return (
+    output
+      // CSI sequences (colours, cursor moves) and OSC sequences (titles, links).
+      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
+      .split('\n')
+      .map((line) => line.slice(line.lastIndexOf('\r', line.length - 2) + 1).trimEnd())
+      .filter((line) => line)
+      .slice(-n)
+      .join('\n')
+  );
+}
+
 /** The Material icon of a step. */
 function stepIcon(step: Step) {
   return step.kind === 'thought' ? 'psychology' : toolIcon(step.call());
@@ -64,9 +82,24 @@ function stepIcon(step: Step) {
     MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule,
+    NgTemplateOutlet,
     TerminalView,
   ],
   template: `
+    <!-- The running step's last lines: under the row, or under its step when opened. -->
+    <ng-template #tailPanel let-inRow>
+      @if (tail(); as t) {
+        @if (t.kind === 'thought') {
+          <div class="tail" [class.in-row]="inRow">
+            <div class="markdown" [innerHTML]="t.text | markdown"></div>
+          </div>
+        } @else {
+          <div class="tail mono" [class.in-row]="inRow">
+            <div>{{ t.text }}</div>
+          </div>
+        }
+      }
+    </ng-template>
     <button class="head" type="button" [attr.aria-expanded]="open()" (click)="open.set(!open())">
       <span class="stack" aria-hidden="true">
         @for (icon of icons(); track icon) {
@@ -81,13 +114,20 @@ function stepIcon(step: Step) {
           · {{ title(steps().at(-1)!) }}
         }
       </span>
+      @if (live() && !open()) {
+        <span class="pulse" aria-label="Running"></span>
+      }
       <mat-icon class="chevron">{{ open() ? 'expand_less' : 'expand_more' }}</mat-icon>
     </button>
+    @if (!open()) {
+      <ng-container *ngTemplateOutlet="tailPanel; context: { $implicit: false }" />
+    }
     @if (open()) {
       <ol>
         @for (step of steps(); track $index) {
           @let shown = shownSteps().has(step);
-          <li [class.open]="shown">
+          @let current = live() && $last;
+          <li class="step" [class.open]="shown" [class.live]="current">
             <button
               class="row"
               type="button"
@@ -107,6 +147,9 @@ function stepIcon(step: Step) {
                 }
               </span>
               <span class="name">{{ title(step) }}</span>
+              @if (current) {
+                <span class="pulse" aria-label="Running"></span>
+              }
             </button>
             @if (step.kind === 'tool' && isReview(step.call()) && !asked(step.call())) {
               <a
@@ -135,6 +178,8 @@ function stepIcon(step: Step) {
                 }
               }
             </li>
+          } @else if (current) {
+            <li><ng-container *ngTemplateOutlet="tailPanel; context: { $implicit: true }" /></li>
           }
         }
       </ol>
@@ -151,7 +196,8 @@ function stepIcon(step: Step) {
       font: var(--mat-sys-body-medium);
       overflow: hidden;
     }
-    :host(.open) {
+    :host(.open),
+    :host(.live) {
       align-self: stretch;
     }
     button {
@@ -174,7 +220,8 @@ function stepIcon(step: Step) {
       height: 40px;
       padding: 0 8px 0 10px;
     }
-    :host(.open) .head {
+    :host(.open) .head,
+    :host(.live) .head {
       height: 44px;
       padding-left: 12px;
     }
@@ -222,7 +269,57 @@ function stepIcon(step: Step) {
       padding: 0 0 8px;
       list-style: none;
     }
-    li:not(.output) {
+    .pulse {
+      flex: none;
+      width: 8px;
+      height: 8px;
+      margin: 0 6px 0 auto;
+      border-radius: 50%;
+      background: var(--mat-sys-primary);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--mat-sys-primary) 22%, transparent);
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+    .pulse + .chevron {
+      margin-left: 0;
+    }
+    @keyframes pulse {
+      50% {
+        opacity: 0.4;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse {
+        animation: none;
+      }
+    }
+    /* Five lines, newest at the bottom; older lines fade out at the top. */
+    .tail {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      height: calc(5 * 1.5em + 16px);
+      margin: 0 12px 12px;
+      padding: 8px 12px 8px 14px;
+      box-sizing: border-box;
+      overflow: hidden;
+      border-radius: 12px;
+      background: var(--mat-sys-surface-container-lowest);
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 12.5px;
+      line-height: 1.5;
+      font-style: italic;
+      mask-image: linear-gradient(transparent 0, #000 2.2em);
+      &.in-row {
+        margin: 2px 12px 8px 44px;
+      }
+      &.mono {
+        font-family: Iosevka, monospace;
+        font-size: 12px;
+        font-style: normal;
+        white-space: pre;
+      }
+    }
+    .step {
       position: relative;
       display: flex;
       align-items: center;
@@ -243,6 +340,13 @@ function stepIcon(step: Step) {
       }
       &.open {
         background: var(--mat-sys-surface-container-high);
+      }
+      &.live .name {
+        font-weight: 600;
+      }
+      &.live .dot {
+        background: var(--mat-sys-primary-container);
+        color: var(--mat-sys-on-primary-container);
       }
     }
     .row {
@@ -298,12 +402,14 @@ function stepIcon(step: Step) {
       }
     }
   `,
-  host: { '[class.open]': 'open()' },
+  host: { '[class.open]': 'open()', '[class.live]': 'live()' },
 })
 export class Steps {
   readonly steps = input.required<Step[]>();
   /** For fetching images and review links. */
   readonly sessionId = input.required<string>();
+  /** The running turn works on these steps: the last one shows its last lines. */
+  readonly live = input(false);
 
   protected readonly open = signal(false);
   /** The steps whose output shows. */
@@ -313,6 +419,15 @@ export class Steps {
   protected readonly icons = computed(() => {
     const icons = [...new Set(this.steps().map(stepIcon).reverse())].slice(0, 3);
     return icons.reverse();
+  });
+
+  /** The running step's thinking, or the last lines of its terminal output. */
+  protected readonly tail = computed(() => {
+    const step = this.steps().at(-1);
+    if (!this.live() || !step) return undefined;
+    if (step.kind === 'thought') return { kind: 'thought' as const, text: step.text() };
+    const output = tailLines(step.terminal() ?? '', 5);
+    return output ? { kind: 'output' as const, text: output } : undefined;
   });
 
   protected readonly icon = stepIcon;

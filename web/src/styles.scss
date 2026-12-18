@@ -141,8 +141,8 @@ pre {
   margin-top: 8px;
 }
 
-// A step's output under its row, see app-steps.
-app-steps .output .markdown {
+// A step's output and the running step's last lines, see app-steps.
+app-steps .markdown {
   > :first-child {
     margin-top: 0;
   }

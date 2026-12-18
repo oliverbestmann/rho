@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { Entry } from './session-state';
-import { groupSteps } from './steps';
+import { groupSteps, tailLines } from './steps';
 
 const text = (kind: 'user' | 'agent' | 'thought'): Entry => ({ kind, text: signal('') });
 const tool = (name?: string): Entry => ({
@@ -28,5 +28,12 @@ describe('groupSteps', () => {
       img,
       { kind: 'steps', steps: [c2] },
     ]);
+  });
+});
+
+describe('tailLines', () => {
+  it('keeps the last lines without colour codes or overwritten progress', () => {
+    const output = '\x1b[32mok\x1b[0m one\n\ntwo\n10%\r50%\r100%\nthree\r\n';
+    expect(tailLines(output, 3)).toBe('two\n100%\nthree');
   });
 });

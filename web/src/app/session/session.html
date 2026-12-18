@@ -61,7 +61,7 @@
                   <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />
                 }
                 @case ('steps') {
-                  <app-steps [steps]="entry.steps" [sessionId]="id()" />
+                  <app-steps [steps]="entry.steps" [sessionId]="id()" [live]="entry === live()" />
                 }
                 @case ('tool') {
                   <!-- Only ShowImage and ShareFile, see groupSteps. -->
@@ -77,13 +77,13 @@
             <div class="chunk-placeholder"></div>
           }
         }
-        <!-- An open question is what the turn waits for, so it shows instead. -->
+        <!-- An open question is what the turn waits for, so it shows instead; steps show their own. -->
         @if (reconnecting()) {
           <app-working>{{ acp.reconnectText() }}</app-working>
         } @else if (shown()?.loading()) {
           <!-- Below the browser's copy while rho sends what is new. -->
           <app-working>Loading…</app-working>
-        } @else if (running() && !asks().length) {
+        } @else if (running() && !asks().length && !live()) {
           <app-working />
         }
       }

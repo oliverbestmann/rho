@@ -123,7 +123,7 @@ export class Session {
    * keeps them once shown.
    */
   protected readonly chunks = computed(() => {
-    const items = groupSteps(this.shown()?.state.entries() ?? []);
+    const items = this.items();
     const id = this.id();
     const chunks = [];
     for (let start = 0; start < items.length; start += CHUNK) {
@@ -135,6 +135,14 @@ export class Session {
       });
     }
     return chunks;
+  });
+
+  protected readonly items = computed(() => groupSteps(this.shown()?.state.entries() ?? []));
+
+  /** The steps the running turn works on, unless it waits for an answer. */
+  protected readonly live = computed(() => {
+    const last = this.items().at(-1);
+    return this.running() && !this.asks().length && last?.kind === 'steps' ? last : undefined;
   });
 
   /** Typed while a turn ran; sent after it, see `Acp.prompt`. */

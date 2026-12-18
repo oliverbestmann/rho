@@ -28,7 +28,8 @@ The design was worked out as static mockups, kept in
   and double click were dropped.
 - **Live thinking.** While a turn runs, its steps row shows the last five
   lines of the current thinking (or the running tool's last output lines)
-  in a small panel that closes when the answer starts.
+  in a small panel that closes when the answer starts. A pulsing dot
+  replaces the "Working…" line then. The running step's seconds wait for rho to send step durations.
 - **Settings in a sheet.** The summary under the title ("Opus 5.5 · high ·
   write") opens a bottom sheet with the models, thinking as a segmented
   button and the profiles as tiles. The panel under the title is gone.
