@@ -92,15 +92,19 @@
       (steer)="steer($event)"
     />
   }
-  <app-composer
-    [(draft)]="draft"
-    [(images)]="images"
-    [commands]="commands()"
-    [sessions]="others()"
-    [running]="running()"
-    [ready]="ready()"
-    [locked]="apiRun() ? 'API run in progress' : undefined"
-    (send)="send()"
-    (cancel)="cancel()"
-  />
+  @if (footerActions(); as actions) {
+    <div class="footer-actions"><ng-container [ngTemplateOutlet]="actions" /></div>
+  } @else {
+    <app-composer
+      [(draft)]="draft"
+      [(images)]="images"
+      [commands]="commands()"
+      [sessions]="others()"
+      [running]="running()"
+      [ready]="ready()"
+      [locked]="apiRun() ? 'API run in progress' : undefined"
+      (send)="send()"
+      (cancel)="cancel()"
+    />
+  }
 </footer>

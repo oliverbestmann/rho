@@ -1,7 +1,19 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, input, TemplateRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Acp } from '../acp';
 import { ChatMessage } from './message';
+import { FooterActions } from './footer-actions';
+
+/** Renders the footer buttons, as the session view does. */
+@Component({
+  imports: [NgTemplateOutlet],
+  template: '<ng-container [ngTemplateOutlet]="actions()" />',
+})
+class Outlet {
+  readonly actions = input<TemplateRef<unknown>>();
+}
 
 async function render(text: string) {
   const fixture = TestBed.createComponent(ChatMessage);
@@ -34,14 +46,23 @@ describe('ChatMessage comments', () => {
     input.dispatchEvent(new Event('input'));
     await stable();
 
-    // A new bubble for the same response opens with the draft.
+    // A new bubble for the same response opens with the draft and ends the
+    // first one's comment mode: one answer is in comment mode at a time.
     const again = await render('First\n\n- item');
     expect(again.el.querySelector('.comment-text')?.textContent).toBe('why?');
-
-    button(el, 'Send comments (1)').click();
-    expect(send).toHaveBeenCalledWith('s', 'Comments on your response:\n\n> - item\n\nwhy?');
     await stable();
     expect(el.querySelector('app-plan-comments')).toBeNull();
+
+    // Cancel and Send take the composer's place.
+    const footer = TestBed.inject(FooterActions);
+    const outlet = TestBed.createComponent(Outlet);
+    outlet.componentRef.setInput('actions', footer.shown());
+    await outlet.whenStable();
+    button(outlet.nativeElement as HTMLElement, 'Send 1 comment').click();
+    expect(send).toHaveBeenCalledWith('s', 'Comments on your response:\n\n> - item\n\nwhy?');
+    await again.stable();
+    expect(again.el.querySelector('app-plan-comments')).toBeNull();
+    expect(footer.shown()).toBeUndefined();
     expect(localStorage.length).toBe(0);
   });
 });

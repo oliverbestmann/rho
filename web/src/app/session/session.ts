@@ -14,6 +14,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
@@ -26,6 +27,7 @@ import { loadHighlighter } from '../highlight';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
+import { FooterActions } from './footer-actions';
 import { ContextUsage } from './context-usage';
 import { ChatMessage } from './message';
 import { optionSummary, SelectOption } from './options';
@@ -54,6 +56,7 @@ import { Working } from './working';
     MatIconModule,
     MatProgressSpinnerModule,
     MatToolbarModule,
+    NgTemplateOutlet,
   ],
   templateUrl: './session.html',
   styleUrl: './session.scss',
@@ -164,6 +167,8 @@ export class Session {
 
   protected readonly dir = dir;
   private readonly sheet = inject(MatBottomSheet);
+  /** Buttons in the composer's place, e.g. in comment mode. */
+  protected readonly footerActions = inject(FooterActions).shown;
 
   /** The session's tags; they come from the session list. */
   private readonly tags = computed(() => {

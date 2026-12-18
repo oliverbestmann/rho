@@ -1,10 +1,11 @@
-import { Component, computed, input, model, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, model, signal } from '@angular/core';
 import { TextFieldModule } from '@angular/cdk/text-field';
-import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
 import { lexer, Tokens } from 'marked';
 import { MarkdownPipe } from '../markdown';
 import { Comments, written } from '../review/drafts';
 import { Autofocus } from '../autofocus';
+import { HighlightCode } from '../highlight';
 
 /** A top-level block of the plan, or one item of a list, nested ones included. */
 export interface Block {
@@ -18,13 +19,17 @@ export interface Block {
 
 /**
  * A plan as markdown, block by block: tapping a block highlights it and
- * opens a comment box under it (ADR 0076).
+ * opens a comment bubble under it (ADR 0076, 0093). A tap elsewhere closes it;
+ * a cleared comment is gone.
  */
 @Component({
   selector: 'app-plan-comments',
-  imports: [MarkdownPipe, TextFieldModule, MatButtonModule, Autofocus],
+  imports: [MarkdownPipe, TextFieldModule, MatIconModule, Autofocus, HighlightCode],
+  host: { '(document:click)': 'outside($event)' },
   template: `
+    <div class="hint"><mat-icon>touch_app</mat-icon>Tap a paragraph to comment on it</div>
     @for (b of blocks(); track $index; let i = $index) {
+      @let html = b.raw | markdown;
       <div
         class="block"
         [class.item]="b.item"
@@ -33,7 +38,8 @@ export interface Block {
         [class.selected]="selected() === i"
         [class.commented]="!!comments()[i]?.trim()"
         [style.--depth]="b.item?.depth"
-        [innerHTML]="b.raw | markdown"
+        [innerHTML]="html"
+        [appHighlight]="html"
         (click)="select(i, $event)"
       ></div>
       @if (selected() === i) {
@@ -43,16 +49,12 @@ export interface Block {
             placeholder="Comment"
             aria-label="Comment"
             cdkTextareaAutosize
-            cdkAutosizeMinRows="2"
             appAutofocus
             [value]="comments()[i] ?? ''"
             (input)="set(i, $any($event.target).value)"
             (keydown.control.enter)="selected.set(undefined)"
+            (keydown.escape)="selected.set(undefined)"
           ></textarea>
-          <div class="comment-actions">
-            <button matButton (click)="set(i, ''); selected.set(undefined)">Delete</button>
-            <button matButton="tonal" (click)="selected.set(undefined)">Done</button>
-          </div>
         </div>
       } @else if (comments()[i]?.trim()) {
         <div class="thread" [style.--depth]="b.item?.depth">
@@ -65,13 +67,26 @@ export interface Block {
     :host {
       display: block;
     }
+    .hint {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0 4px;
+      font: var(--mat-sys-body-small);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .hint mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
     /* The spacing is padding, so the highlight covers it and the comment joins it. */
     /* A nested item starts where the browser indents a nested list. */
     .block {
       cursor: pointer;
       margin-inline: calc(var(--depth, 0) * 40px - 8px) -8px;
       padding: 0.5em 8px;
-      border-radius: var(--mat-sys-corner-small);
+      border-radius: 14px;
       transition: background 0.15s;
     }
     /* Items sit as close as in the rendered response; a highlighted one gets room around its text. */
@@ -94,7 +109,7 @@ export interface Block {
     }
     .selected,
     .selected + .thread {
-      background: color-mix(in srgb, var(--mat-sys-tertiary) 22%, transparent);
+      background: color-mix(in srgb, var(--mat-sys-tertiary) 18%, transparent);
     }
     .block:has(+ .thread) {
       border-bottom-left-radius: 0;
@@ -103,12 +118,30 @@ export interface Block {
     .thread {
       margin: 0 -8px 0.5em calc(var(--depth, 0) * 40px - 8px);
       padding: 0 8px 8px;
-      border-radius: 0 0 var(--mat-sys-corner-small) var(--mat-sys-corner-small);
+      border-radius: 0 0 14px 14px;
+    }
+    /* Comments are chat bubbles, indented under their block. */
+    .comment-text,
+    .comment-input {
+      margin-left: 24px;
+      padding: 8px 12px;
+      border-radius: 14px 14px 14px 4px;
+      font: var(--mat-sys-body-medium);
     }
     .comment-text {
-      padding: 8px 12px;
-      border-radius: var(--mat-sys-corner-small);
-      background: var(--mat-sys-surface);
+      width: fit-content;
+      max-width: calc(100% - 24px);
+      box-sizing: border-box;
+      background: var(--mat-sys-tertiary-container);
+      color: var(--mat-sys-on-tertiary-container);
+    }
+    .comment-input {
+      width: calc(100% - 24px - 28px);
+      border: 2px solid var(--mat-sys-tertiary);
+    }
+    /* The tertiary border shows the focus. */
+    .comment-input:focus {
+      outline: none;
     }
   `,
 })
@@ -119,6 +152,12 @@ export class PlanComments {
 
   protected readonly blocks = computed(() => planBlocks(this.plan()));
   protected readonly selected = signal<number | undefined>(undefined);
+  private readonly el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  /** A tap outside the plan closes the comment; one on a block is handled there. */
+  protected outside(event: MouseEvent) {
+    if (!this.el.contains(event.target as Node)) this.selected.set(undefined);
+  }
 
   protected select(i: number, event: MouseEvent) {
     // Links still open.

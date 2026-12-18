@@ -47,10 +47,15 @@ The design was worked out as static mockups, kept in
 - **Actions take the composer's place.** In comment mode, during a plan
   approval and while questions wait, their buttons (Cancel and Send,
   Request changes and Approve, Decline and Submit) replace the composer, so
-  they are in reach of the thumb while the content scrolls.
+  they are in reach of the thumb while the content scrolls. A component
+  hands its buttons to the session footer as a template (`FooterActions`);
+  the newest claim shows. Only one answer is in comment mode at a time:
+  opening it on another answer closes the first, keeping its drafts.
 - **Comments as bubbles.** Answers and plans use one comment mode: a hint
   line, no markers, a tap selects a block, a commented block is tinted and
-  its comment hangs under it as a bubble. Clearing the field deletes a
+  its comment hangs under it as a bubble. The selected block shows the
+  field as a bubble; a tap outside, Escape or Ctrl+Enter closes it, and
+  there are no Delete or Done buttons. Clearing the field deletes a
   comment. Drafts stay when the mode closes, as before. Diagrams show drawn
   in comment mode and plans.
 - **Questions in the feed.** All questions stay open at once, in the

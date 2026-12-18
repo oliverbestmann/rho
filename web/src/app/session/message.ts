@@ -3,11 +3,13 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   input,
   linkedSignal,
   signal,
+  TemplateRef,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -21,6 +23,7 @@ import { HighlightCode } from '../highlight';
 import { linkSessions, MarkdownPipe, SESSION_LINK } from '../markdown';
 import { Settings } from '../settings';
 import { Speech } from './speech';
+import { FooterActions } from './footer-actions';
 
 /** A chat bubble, right for the user and left for the agent; a note is plain text. */
 @Component({
@@ -49,16 +52,18 @@ import { Speech } from './speech';
       (click)="follow($event)"
     ></div>
     @if (commenting()) {
-      <div class="markdown comments">
+      <div class="markdown">
         <app-plan-comments [plan]="text()" [(comments)]="comments" />
       </div>
-      <div class="comment-actions">
-        <button matButton (click)="commenting.set(false)">Cancel</button>
-        @if (commented(); as n) {
-          <button matButton="filled" (click)="sendComments()">Send comments ({{ n }})</button>
-        }
-      </div>
     }
+    <!-- In the composer's place while commenting, see FooterActions. -->
+    <ng-template #actions>
+      <button matButton="outlined" (click)="commenting.set(false)">Cancel</button>
+      @let n = commented();
+      <button matButton="filled" [disabled]="!n" (click)="sendComments()">
+        <mat-icon>send</mat-icon>Send {{ n || '' }} {{ n === 1 ? 'comment' : 'comments' }}
+      </button>
+    </ng-template>
     @if (speech(); as s) {
       <div class="player">
         @if (s.error(); as error) {
@@ -156,13 +161,6 @@ import { Speech } from './speech';
       width: 18px;
       height: 18px;
     }
-    /* The blocks drop their paragraph margins: as much room above and below as beside them. */
-    .comments {
-      padding-top: 8px;
-    }
-    .comment-actions {
-      margin-bottom: 8px;
-    }
     .player {
       margin: 4px 0;
     }
@@ -230,9 +228,17 @@ export class ChatMessage {
   protected readonly speech = signal<Speech | undefined>(undefined);
   private readonly settings = inject(Settings);
   private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
+  private readonly actions = viewChild.required('actions', { read: TemplateRef });
+  private readonly footer = inject(FooterActions);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.speech()?.close());
+    effect((cleanup) => {
+      if (!this.commenting()) return;
+      const actions = this.actions();
+      untracked(() => this.footer.claim(actions, () => this.commenting.set(false)));
+      cleanup(() => this.footer.release(actions));
+    });
   }
 
   protected speak() {

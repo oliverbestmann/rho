@@ -104,3 +104,13 @@ footer {
   // Snack bars sit above it, see styles.scss.
   anchor-name: --composer;
 }
+
+// Buttons in the composer's place (ADR 0093): the first on the left, the last on the right.
+// They come from other components' templates, out of reach of selectors below this one.
+.footer-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 57.6px;
+}
