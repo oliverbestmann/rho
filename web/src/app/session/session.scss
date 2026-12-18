@@ -22,6 +22,45 @@
 
 .top {
   gap: 8px;
+
+  &.hidden {
+    display: none;
+  }
+}
+
+// The title while the keyboard is open, see `Session.keyboard`.
+.peek {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 48px);
+  padding: 6px 12px 6px 8px;
+  border: none;
+  border-radius: var(--mat-sys-corner-full);
+  background: color-mix(in srgb, var(--mat-sys-surface-container-highest) 88%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--mat-sys-level2);
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+  cursor: pointer;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  mat-icon {
+    flex: none;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+  }
 }
 
 .title {

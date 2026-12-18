@@ -73,7 +73,11 @@ The design was worked out as static mockups, kept in
   question has a pick or own text. Fields of other forms (text, number,
   yes/no) keep the Material form fields below the questions.
 - **Keyboard.** While the keyboard is open, the title bar hides; a small
-  pill with the title stays at the top.
+  pill with the title stays at the top; a tap on it closes the keyboard.
+  The client has no direct signal for the keyboard: it counts it as open
+  when a text field has focus, the pointer is coarse (a touch screen) and
+  the window is less than 75% of the screen's height, which works because
+  the viewport resizes with the keyboard (`interactive-widget`).
 - **Full-screen diagrams.** A tap on a diagram opens it full screen with
   pinch zoom.
 - **Body text stays at 16 px.** 14 px may become an option later.

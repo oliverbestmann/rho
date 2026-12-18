@@ -1,4 +1,4 @@
-<mat-toolbar class="top">
+<mat-toolbar class="top" [class.hidden]="keyboard()">
   <a matIconButton routerLink="/" aria-label="Back">
     <mat-icon>arrow_back</mat-icon>
   </a>
@@ -17,6 +17,12 @@
   />
 </mat-toolbar>
 <div class="stream">
+  @if (keyboard()) {
+    <!-- Instead of the title bar; a tap closes the keyboard and brings the bar back. -->
+    <button class="peek" (click)="closeKeyboard()">
+      <mat-icon>arrow_back</mat-icon><span>{{ title() }}</span>
+    </button>
+  }
   <div class="scroller" #scroller>
     <main>
       @if (shown()?.error(); as error) {

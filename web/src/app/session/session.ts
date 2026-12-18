@@ -60,6 +60,11 @@ import { Working } from './working';
   ],
   templateUrl: './session.html',
   styleUrl: './session.scss',
+  host: {
+    '(window:resize)': 'checkKeyboard()',
+    '(document:focusin)': 'checkKeyboard()',
+    '(document:focusout)': 'checkKeyboard()',
+  },
 })
 export class Session {
   /** Route parameter. */
@@ -177,6 +182,26 @@ export class Session {
   });
 
   protected readonly title = computed(() => this.shown()?.state.title() ?? 'Session');
+
+  /** The on-screen keyboard is open: the title bar gives the messages its room (ADR 0093). */
+  protected readonly keyboard = signal(false);
+
+  /**
+   * shortcut: guesses from a focused field and a window much shorter than the screen
+   * (the viewport resizes with the keyboard); use the VirtualKeyboard API if it misfires.
+   */
+  protected checkKeyboard() {
+    // focusout comes before the next field's focusin, so look once focus has settled.
+    setTimeout(() => {
+      const field = !!document.activeElement?.matches('textarea, input:not([type=checkbox])');
+      const touch = matchMedia('(pointer: coarse)').matches;
+      this.keyboard.set(field && touch && innerHeight < screen.height * 0.75);
+    });
+  }
+
+  protected closeKeyboard() {
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
   protected readonly cwd = computed(() => this.shown()?.state.cwd() ?? '');
   /** Profile, model and thinking, changed from the title's menu. */
   protected readonly options = computed(() =>
