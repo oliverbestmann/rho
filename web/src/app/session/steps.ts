@@ -142,7 +142,7 @@ function stepIcon(step: Step) {
         @for (step of steps(); track $index) {
           @let shown = shownSteps().has(step);
           @let current = live() && $last;
-          <li class="step" [class.open]="shown" [class.live]="current">
+          <li class="step" [class.open]="shown" [class.live]="current" [class.last]="$last">
             <button
               class="row"
               type="button"
@@ -182,7 +182,7 @@ function stepIcon(step: Step) {
             }
           </li>
           @if (shown) {
-            <li class="output">
+            <li class="output" [class.last]="$last">
               @if (step.kind === 'thought') {
                 <div class="markdown thought" [innerHTML]="step.text() | markdown"></div>
               } @else if (step.terminal() !== undefined) {
@@ -337,24 +337,28 @@ function stepIcon(step: Step) {
         white-space: pre;
       }
     }
+    /* The timeline through the step icons, past opened output, ending at the last icon. */
+    .step::before,
+    .output:not(.last)::before {
+      content: '';
+      position: absolute;
+      left: 25px;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--mat-sys-outline-variant);
+      opacity: 0.6;
+    }
     .step {
       position: relative;
       display: flex;
       align-items: center;
       color: var(--mat-sys-on-surface);
-      /* The timeline through the step icons. */
-      &::before {
-        content: '';
-        position: absolute;
-        left: 25px;
-        top: 0;
-        bottom: 0;
-        width: 2px;
-        background: var(--mat-sys-outline-variant);
-        opacity: 0.6;
-      }
       &:first-child::before {
         top: 50%;
+      }
+      &.last::before {
+        bottom: 50%;
       }
       &.open {
         background: var(--mat-sys-surface-container-high);
@@ -419,7 +423,8 @@ function stepIcon(step: Step) {
       margin-right: 4px;
     }
     .output {
-      margin: 8px 12px 8px 44px;
+      position: relative;
+      padding: 8px 12px 8px 44px;
       min-width: 0;
       .markdown {
         color: var(--mat-sys-on-surface);
