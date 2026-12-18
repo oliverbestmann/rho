@@ -176,6 +176,22 @@ app-plan-comments .block {
     tab-size: 2;
   }
 
+  // Diagrams of ```mermaid blocks (ADR 0092), shrunk to the bubble's width. The
+  // background is mermaid's `background`, so edge labels match it.
+  .diagram {
+    margin: 1em 0;
+    padding: 12px;
+    border-radius: var(--mat-sys-corner-small);
+    background: var(--mat-sys-surface);
+
+    svg {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 0 auto;
+    }
+  }
+
   // Diff lines, one block each; `min-height` keeps empty lines.
   .language-diff {
     display: block;

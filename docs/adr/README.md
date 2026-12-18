@@ -99,3 +99,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted, amended (preset tag, hidden in the overview, quick switch, @ suggestions and switcher; features, 0090) |
 | [0090](0090-features-are-the-only-home-of-mcp-servers-and-skills.md) | Features are the only home of MCP servers and skills | Accepted |
 | [0091](0091-config-editable-from-the-cli-and-reloaded-per-turn.md) | Config editable from the CLI, reloaded on the next turn | Accepted |
+| [0092](0092-mermaid-diagrams-in-the-web-client.md) | Mermaid diagrams in the web client | Accepted |

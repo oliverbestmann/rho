@@ -4,7 +4,7 @@ import type { HLJSApi } from 'highlight.js';
 /**
  * Highlights the `language-*` code blocks in its element. highlight.js, with all
  * its languages, loads on first use, so only when such a block is shown.
- * Unknown languages stay plain.
+ * Unknown languages stay plain. `mermaid` blocks become diagrams.
  */
 @Directive({ selector: '[appHighlight]' })
 export class HighlightCode {
@@ -15,9 +15,11 @@ export class HighlightCode {
   constructor() {
     afterRenderEffect(() => {
       this.appHighlight();
+      const el = this.el.nativeElement;
+      el.querySelectorAll<HTMLElement>('code.language-mermaid').forEach(drawDiagram);
       const blocks = [
-        ...this.el.nativeElement.querySelectorAll<HTMLElement>(
-          'code[class^="language-"]:not(.language-diff)',
+        ...el.querySelectorAll<HTMLElement>(
+          'code[class^="language-"]:not(.language-diff, .language-mermaid)',
         ),
       ];
       if (!blocks.length) return;
@@ -57,4 +59,111 @@ function highlight(hljs: HLJSApi, blocks: HTMLElement[]) {
     block.innerHTML = html; // highlight.js escapes the code
     block.classList.add('hljs');
   }
+}
+
+/** The SVG per scheme and source, undefined if it cannot be drawn; a promise while drawing. */
+const diagrams = new Map<string, string | undefined | Promise<string | undefined>>();
+let mermaid: Promise<typeof import('mermaid').default> | undefined;
+let drawn = 0;
+// Missing in jsdom.
+const dark = globalThis.matchMedia?.('(prefers-color-scheme: dark)');
+
+/**
+ * Shows the diagram of a closed ```` ```mermaid ```` block above it and hides the code, which
+ * stays for reading aloud. mermaid loads on first use. A diagram that fails stays code.
+ */
+function drawDiagram(code: HTMLElement) {
+  const source = code.textContent ?? '';
+  const key = `${dark?.matches}\0${source}`;
+  let svg = diagrams.get(key);
+  if (!diagrams.has(key)) {
+    svg = draw(key, source);
+    if (diagrams.size >= CACHE_SIZE) diagrams.clear();
+    diagrams.set(key, svg);
+  }
+  // Once drawn, synchronously, so a streaming message does not flash the code.
+  if (svg instanceof Promise) void svg.then((s) => show(code, s));
+  else show(code, svg);
+}
+
+async function draw(key: string, source: string) {
+  let svg: string | undefined;
+  try {
+    // shortcut: a failed load is not retried until a page reload.
+    const m = await (mermaid ??= import('mermaid').then((m) => {
+      m.default.initialize({ securityLevel: 'strict' });
+      // Diagrams on the page take the colours of the new scheme.
+      dark?.addEventListener('change', () =>
+        document.querySelectorAll<HTMLElement>('code.language-mermaid').forEach(drawDiagram),
+      );
+      return m.default;
+    }));
+    const config = { theme: 'base' as const, themeVariables: themeVariables() };
+    svg = (await m.render(`mermaid-${++drawn}`, source, { config })).svg;
+  } catch {
+    svg = undefined;
+  }
+  diagrams.set(key, svg);
+  return svg;
+}
+
+/**
+ * mermaid's theme variables and the app's colour tokens (`--mat-sys-*`) they take. Lists are
+ * palettes: `cScale` colours mindmap and timeline sections (`cScaleInv` their lines), `git` gitgraph branches and the
+ * mindmap root.
+ */
+const COLORS: Record<string, string | string[]> = {
+  primaryColor: 'primary-container',
+  primaryTextColor: 'on-primary-container',
+  primaryBorderColor: 'primary',
+  secondaryColor: 'secondary-container',
+  tertiaryColor: 'tertiary-container',
+  background: 'surface',
+  lineColor: 'on-surface-variant',
+  textColor: 'on-surface',
+  noteBkgColor: 'surface-container-highest',
+  noteTextColor: 'on-surface',
+  noteBorderColor: 'outline-variant',
+  pieStrokeColor: 'surface',
+  pieOuterStrokeColor: 'outline-variant',
+  cScale: ['primary-container', 'secondary-container', 'tertiary-container'],
+  cScaleLabel: ['on-primary-container', 'on-secondary-container', 'on-tertiary-container'],
+  cScaleInv: ['primary', 'secondary', 'tertiary'],
+  git: ['primary', 'secondary', 'tertiary'],
+  gitBranchLabel: ['on-primary', 'on-secondary', 'on-tertiary'],
+};
+
+/**
+ * The base theme's variables from the current scheme; mermaid derives its other colours from
+ * them. It needs literal colours, so the tokens are resolved on a probe element.
+ */
+function themeVariables() {
+  const probe = document.body.appendChild(document.createElement('span'));
+  const color = (token: string) => {
+    probe.style.color = `var(--mat-sys-${token})`;
+    return getComputedStyle(probe).color;
+  };
+  const vars: Record<string, unknown> = {
+    darkMode: !!dark?.matches,
+    fontFamily: getComputedStyle(document.body).fontFamily,
+  };
+  for (const [name, token] of Object.entries(COLORS)) {
+    vars[name] = Array.isArray(token) ? token.map(color) : color(token);
+  }
+  probe.remove();
+  return vars;
+}
+
+function show(code: HTMLElement, svg: string | undefined) {
+  const pre = code.parentElement;
+  // The block may have been replaced while drawing.
+  if (!svg || !code.isConnected || pre?.tagName !== 'PRE') return;
+  let diagram = pre.previousElementSibling;
+  if (!diagram?.classList.contains('diagram')) {
+    diagram = document.createElement('div');
+    diagram.className = 'diagram';
+    pre.before(diagram);
+  }
+  diagram.innerHTML = svg; // mermaid's SVG under securityLevel strict
+  pre.hidden = true;
 }

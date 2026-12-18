@@ -130,3 +130,20 @@ describe('ChatMessage session links', () => {
     expect(navigate).toHaveBeenCalledWith(`/session/${id}`);
   });
 });
+
+describe('ChatMessage mermaid', () => {
+  it('draws a closed mermaid block and keeps a broken one as code', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: Acp, useValue: { title: () => undefined } }],
+    });
+    const { el } = await render(
+      '```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nnot a diagram\n```',
+    );
+    await vi.waitFor(() => expect(el.querySelector('.diagram svg')).not.toBeNull(), {
+      timeout: 5000,
+    });
+    const pres = [...el.querySelectorAll('pre')];
+    expect(pres.map((pre) => pre.hidden)).toEqual([true, false]);
+    expect(el.querySelectorAll('.diagram').length).toBe(1);
+  });
+});

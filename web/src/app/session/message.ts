@@ -282,6 +282,7 @@ export class ChatMessage {
     if (!server) return;
     // The rendered text, with code blocks fenced: rho has them described.
     const text = this.body().nativeElement.cloneNode(true) as HTMLElement;
+    text.querySelectorAll('.diagram').forEach((diagram) => diagram.remove());
     text
       .querySelectorAll('pre')
       .forEach((pre) => pre.replaceWith(`\n\`\`\`\n${pre.textContent}\n\`\`\`\n`));
