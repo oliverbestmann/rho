@@ -6,13 +6,13 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::engine::extension::{Context, Extension, SessionSetup, Settle, TurnEnd};
+use crate::engine::extension::{ConfigSetup, Context, Extension, SessionSetup, Settle, TurnEnd};
 use crate::engine::feature::{Enabled, FeatureId};
 use crate::engine::profile::{Profile, ProfileId};
 use crate::provider::{ModelSpec, Thinking, ToolName};
@@ -108,18 +108,30 @@ fn profile(preset: &Preset) -> Profile {
 
 /// The preset of a session of the API, in its `Context::state`.
 #[derive(Default)]
-pub(crate) struct Active(OnceLock<Arc<Preset>>);
+pub(crate) struct Active(Mutex<Option<Arc<Preset>>>);
 
 impl Active {
     /// Gives the session `preset`; call it before the `session_start` hooks.
     pub fn set(ctx: &Context, preset: Arc<Preset>) {
-        let _ = ctx.state::<Active>().0.set(preset);
+        *ctx.state::<Active>().0.lock().unwrap() = Some(preset);
     }
 
     /// The session's preset, `None` if it is not a session of the API.
     pub fn of(ctx: &Context) -> Option<Arc<Preset>> {
-        ctx.state::<Active>().0.get().cloned()
+        ctx.state::<Active>().0.lock().unwrap().clone()
     }
+}
+
+/// Preset `name` in the merged `config`; an empty one (no tools) if it is
+/// gone.
+fn find(config: &Value, name: &str) -> Preset {
+    let found = load(config)
+        .ok()
+        .and_then(|mut presets| presets.remove(name));
+    found.unwrap_or(Preset {
+        name: name.into(),
+        ..Preset::default()
+    })
 }
 
 /// Gives a resumed session of the API its preset, read again from the
@@ -137,14 +149,13 @@ impl Extension for Restore {
         };
         let preset = match store.api_session(session.ctx.session_id()).await {
             Ok(None) => return,
-            Ok(Some(s)) => from_dir(&self.config_dir)
-                .map_err(|e| eprintln!("rho: presets: {e:#}"))
-                .ok()
-                .and_then(|mut presets| presets.remove(&s.preset))
-                .unwrap_or(Preset {
-                    name: s.preset,
-                    ..Preset::default()
-                }),
+            Ok(Some(s)) => match crate::config::load(&self.config_dir) {
+                Ok(config) => find(&config, &s.preset),
+                Err(e) => {
+                    eprintln!("rho: presets: {e:#}");
+                    find(&Value::Null, &s.preset)
+                }
+            },
             Err(e) => {
                 eprintln!("rho: session of the API not read: {e:#}");
                 Preset::default()
@@ -162,27 +173,32 @@ const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this ses
 /// Locks a session of the API to its preset: one profile, the features
 /// the rules turn on plus the preset's `features`, without its `without`
 /// and those with `"api": false`, a note that it runs unattended, and the
-/// preset's system text. Stops a run that costs more than `max_cost`, and reminds
-/// a run that wants JSON to call `SubmitResult`.
+/// preset's system text. The preset is read again when the config changes.
+/// Stops a run that costs more than `max_cost`, and reminds a run that
+/// wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;
 
 impl Extension for Lock {
-    async fn session_start(&self, session: &mut SessionSetup) {
-        let Some(preset) = Active::of(&session.ctx) else {
+    async fn configure(&self, setup: &mut ConfigSetup) {
+        let Some(mut preset) = Active::of(&setup.ctx) else {
             return;
         };
-        session.profiles = vec![profile(&preset)];
-        session
+        if let Some(config) = &setup.config {
+            preset = Arc::new(find(config, &preset.name));
+            Active::set(&setup.ctx, preset.clone());
+        }
+        setup.profiles = vec![profile(&preset)];
+        setup
             .features
             .retain(|f| f.api && !preset.without.contains(&f.id));
-        for f in &mut session.features {
+        for f in &mut setup.features {
             if preset.features.contains(&f.id) {
                 f.enabled = Enabled::On;
             }
         }
-        session.system += UNATTENDED;
+        setup.system += UNATTENDED;
         if let Some(system) = &preset.system {
-            session.system += &format!("\n\n{}", system.trim());
+            setup.system += &format!("\n\n{}", system.trim());
         }
     }
 

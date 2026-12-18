@@ -1,16 +1,35 @@
 //! `config.d` in the config dir (ADR 0066). Its `*.json` files are applied
 //! in file name order as JSON merge patches (RFC 7396): objects merge,
 //! other values replace, `null` deletes. The result has one key per
-//! subsystem (`sandbox`, `features`, `models`, `mcps`). Prompt files
+//! subsystem (`sandbox`, `features`, `models`, ...). Prompt files
 //! (`*PREAMBLE_SYSTEM.md`, `*APPEND_SYSTEM.md`) are joined in name order.
+//!
+//! `Live` reloads the settings sessions use when a file changes; they
+//! apply on each session's next turn (ADR 0091). `edit` changes the files
+//! for `rho config`.
+
+pub(crate) mod command;
+pub(crate) mod edit;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::engine::feature::Feature;
+
 pub const DIR: &str = "config.d";
+
+/// The top-level keys rho reads.
+pub(crate) const KEYS: [&str; 9] = [
+    "api", "features", "images", "metrics", "models", "presets", "remotes", "sandbox", "tts",
+];
+
+/// Keys only read at startup: a change needs a restart of rho.
+pub(crate) const RESTART: [&str; 5] = ["api", "images", "metrics", "remotes", "tts"];
 
 /// Files of the old layout, with where their content goes now.
 const OLD: [(&str, &str); 6] = [
@@ -95,11 +114,123 @@ pub fn merge(base: &mut Value, patch: Value) {
     let base = base.as_object_mut().expect("an object");
     for (key, value) in patch {
         if value.is_null() {
-            base.remove(&key);
+            base.shift_remove(&key);
         } else {
             merge(base.entry(key).or_insert(Value::Null), value);
         }
     }
+}
+
+/// Parses every section of the merged `config`, so a broken value fails
+/// here instead of at the next start. The default model is not checked
+/// against the `models` rules: it can come from the command line.
+pub fn validate(config: &Value, config_dir: &Path) -> Result<()> {
+    check_moved(config)?;
+    section::<crate::openai_chat::Config>(config, crate::openai_chat::KEY)?;
+    section::<crate::engine::sandbox::Config>(config, "sandbox")?;
+    crate::engine::feature::with_builtin(config, config_dir)?;
+    section::<crate::engine::models::Config>(config, crate::engine::models::Config::KEY)?;
+    section::<crate::server::api::Config>(config, crate::server::api::Config::KEY)?;
+    section::<Option<crate::server::tts::Config>>(config, crate::server::tts::KEY)?;
+    section::<Option<crate::metrics::Config>>(config, crate::metrics::KEY)?;
+    crate::features::image_gen::check(config)?;
+    crate::features::api::preset::load(config)?;
+    Ok(())
+}
+
+/// Refuses top-level keys rho does not read, so a typo is not ignored.
+pub fn check_keys(config: &Value) -> Result<()> {
+    let unknown: Vec<&str> = (config.as_object().into_iter().flatten())
+        .map(|(key, _)| key.as_str())
+        .filter(|key| !KEYS.contains(key))
+        .collect();
+    if !unknown.is_empty() {
+        bail!(
+            "{DIR}: unknown keys {}; rho reads {}",
+            unknown.join(", "),
+            KEYS.join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// What sessions take from the config; it applies on their next turn.
+pub struct Settings {
+    /// Counts the loads; a session set up with an older one reconfigures.
+    pub generation: u64,
+    /// The merged config; `None` for an agent without a config dir.
+    pub config: Option<Arc<Value>>,
+    pub features: Vec<Feature>,
+    pub sandbox: crate::engine::sandbox::Config,
+    pub models: crate::engine::models::Config,
+}
+
+impl Settings {
+    fn load(config_dir: &Path, generation: u64) -> Result<Self> {
+        let config = load(config_dir)?;
+        validate(&config, config_dir)?;
+        Ok(Self {
+            generation,
+            features: crate::engine::feature::with_builtin(&config, config_dir)?,
+            sandbox: section(&config, "sandbox")?,
+            models: section(&config, crate::engine::models::Config::KEY)?,
+            config: Some(Arc::new(config)),
+        })
+    }
+}
+
+/// Name, modification time and size of a `config.d` file.
+type Stamp = (std::ffi::OsString, Option<SystemTime>, u64);
+
+/// The settings of `config.d`, loaded again when its files change.
+pub struct Live {
+    config_dir: PathBuf,
+    state: Mutex<(Vec<Stamp>, Arc<Settings>)>,
+}
+
+impl Live {
+    pub fn load(config_dir: PathBuf) -> Result<Self> {
+        // Before reading, so a change while loading counts as a change.
+        let stamps = stamps(&config_dir);
+        let settings = Settings::load(&config_dir, 1)?;
+        Ok(Self {
+            config_dir,
+            state: Mutex::new((stamps, Arc::new(settings))),
+        })
+    }
+
+    /// The current settings. If a file changed since the last call, they
+    /// are loaded again; a broken config keeps the old ones and is
+    /// reported once.
+    pub fn get(&self) -> Arc<Settings> {
+        let mut state = self.state.lock().unwrap();
+        let stamps = stamps(&self.config_dir);
+        if stamps != state.0 {
+            state.0 = stamps;
+            match Settings::load(&self.config_dir, state.1.generation + 1) {
+                Ok(settings) => state.1 = Arc::new(settings),
+                Err(e) => eprintln!("rho: config not reloaded, keeping the last one: {e:#}"),
+            }
+        }
+        state.1.clone()
+    }
+}
+
+/// The files in `config.d`, through symlinks; empty if it cannot be read.
+fn stamps(config_dir: &Path) -> Vec<Stamp> {
+    let Ok(entries) = std::fs::read_dir(config_dir.join(DIR)) else {
+        return vec![];
+    };
+    let mut stamps: Vec<Stamp> = entries
+        .flatten()
+        .map(|e| {
+            let meta = std::fs::metadata(e.path()).ok();
+            let modified = meta.as_ref().and_then(|m| m.modified().ok());
+            (e.file_name(), modified, meta.map_or(0, |m| m.len()))
+        })
+        .collect();
+    stamps.sort();
+    stamps
 }
 
 /// `config[key]`, or the default if it is missing.
@@ -209,6 +340,34 @@ mod tests {
         std::fs::write(d.join("70-bad.json"), "[1]").unwrap();
         let err = load(dir.path()).unwrap_err();
         assert!(err.to_string().contains("70-bad.json"), "{err}");
+    }
+
+    #[test]
+    fn live_reloads_changed_files_and_keeps_the_last_good_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().join(DIR);
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("10-a.json"), r#"{"features": {}}"#).unwrap();
+        let live = Live::load(dir.path().into()).unwrap();
+        let first = live.get();
+        assert_eq!(first.generation, 1);
+        assert!(
+            Arc::ptr_eq(&first, &live.get()),
+            "unchanged: not loaded again"
+        );
+
+        std::fs::write(d.join("10-a.json"), r#"{"features": {"x": {}}}"#).unwrap();
+        let second = live.get();
+        assert_eq!(second.generation, 2);
+        assert!(second.features.iter().any(|f| f.id.as_str() == "x"));
+
+        std::fs::write(d.join("20-b.json"), r#"{"sandbox": {"paths": 1}}"#).unwrap();
+        assert!(
+            Arc::ptr_eq(&second, &live.get()),
+            "broken: the last good one"
+        );
+        std::fs::remove_file(d.join("20-b.json")).unwrap();
+        assert_eq!(live.get().generation, 3);
     }
 
     #[test]

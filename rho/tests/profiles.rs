@@ -13,7 +13,7 @@ use agent_client_protocol::{Client, v1::ConnectionTo};
 use anyhow::Result;
 use rho::engine::agent::Agent;
 use rho::engine::extension::{
-    Context, Extension, NoFrontend, Profile, ProfileId, SessionSetup, ToolOutput,
+    ConfigSetup, Context, Extension, NoFrontend, Profile, ProfileId, SessionSetup, ToolOutput,
 };
 use rho::engine::tools::Tool;
 use rho::provider::{
@@ -30,7 +30,11 @@ struct Look;
 
 impl Extension for Look {
     async fn session_start(&self, session: &mut SessionSetup) {
-        session.profiles.push(Profile {
+        session.tools.push(Arc::new(Switch));
+    }
+
+    async fn configure(&self, setup: &mut ConfigSetup) {
+        setup.profiles.push(Profile {
             id: ProfileId::new("look"),
             name: "Look".into(),
             description: "read only".into(),
@@ -39,7 +43,6 @@ impl Extension for Look {
             read_only: true,
             instructions: Some("Only look.".into()),
         });
-        session.tools.push(Arc::new(Switch));
     }
 }
 
@@ -199,8 +202,8 @@ async fn switching_changes_tools_and_sandbox_and_tells_the_model() {
 async fn a_restricting_first_profile_is_announced_on_the_first_request() {
     struct Narrow;
     impl Extension for Narrow {
-        async fn session_start(&self, session: &mut SessionSetup) {
-            session.profiles[0].hidden_tools.push(ToolName::new("Bash"));
+        async fn configure(&self, setup: &mut ConfigSetup) {
+            setup.profiles[0].hidden_tools.push(ToolName::new("Bash"));
         }
     }
     let dir = tempfile::tempdir().unwrap();

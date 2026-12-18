@@ -143,6 +143,11 @@ pub struct ImageGen {
     provider: Result<Option<Arc<dyn ImageProvider>>, String>,
 }
 
+/// Fails if the `images` config does not parse.
+pub(crate) fn check(config: &Value) -> anyhow::Result<()> {
+    crate::config::section::<Option<Config>>(config, KEY).map(|_| ())
+}
+
 impl ImageGen {
     pub fn from_config() -> Self {
         let config = crate::config::load(&crate::config_dir())

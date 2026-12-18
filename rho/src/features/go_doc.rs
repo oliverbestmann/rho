@@ -101,7 +101,7 @@ impl Tool for GoDocTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::extension::{NoFrontend, Profile};
+    use crate::engine::extension::NoFrontend;
     use crate::store::SessionId;
     use serde_json::json;
 
@@ -118,8 +118,6 @@ mod tests {
             system: String::new(),
             commands: vec![],
             resumed: false,
-            profiles: vec![Profile::write()],
-            features: vec![],
         };
         GoDoc.session_start(&mut setup).await;
         setup

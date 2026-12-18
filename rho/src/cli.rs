@@ -20,9 +20,10 @@ env:
 
 files in ~/.config/rho/config.d, each kind in file name order:
   *.json                merged (objects merge, later values win, null deletes) into
-                        sandbox, features, models (by path), mcps (MCP servers over HTTP)
-                        api (OpenAI-compatible /v1 on the daemon's listeners)
-                        and remotes (other rho daemons' /v1 as providers)
+                        sandbox, features (with MCP servers and skills), models (by path),
+                        presets, api (OpenAI-compatible /v1 on the daemon's listeners),
+                        remotes (other rho daemons' /v1 as providers), tts, images, metrics;
+                        change them with `rho config`, sessions reload them on their next turn
   *PREAMBLE_SYSTEM.md   joined, replace the preamble (00-rho.PREAMBLE_SYSTEM.md is
                         written on startup without one)
   *APPEND_SYSTEM.md     joined, added to the system prompt
@@ -71,6 +72,11 @@ enum Command {
     User {
         #[command(subcommand)]
         command: crate::features::api::users::UserCommand,
+    },
+    /// Show and change the config in ~/.config/rho/config.d
+    Config {
+        #[command(subcommand)]
+        command: crate::config::command::ConfigCommand,
     },
     /// Serve only the model API (OpenAI /v1, Ollama /api) on http://ADDR/, with a bearer token
     Proxy {
@@ -238,6 +244,11 @@ pub async fn run(options: Options) -> Result<()> {
             );
             Ok(())
         }
+        Command::Config { command } => {
+            let out = crate::config::command::run(&crate::config_dir(), command)?;
+            println!("{out}");
+            Ok(())
+        }
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();
             let token = crate::server::acp_ws::token(&config_dir)?;
@@ -313,9 +324,10 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     let config_dir = crate::config_dir();
     crate::config::check_old(&config_dir)?;
     crate::engine::prompt::ensure_files(&config_dir);
-    let config = crate::config::load(&config_dir)?;
-    crate::config::check_moved(&config)?;
-    let remotes: openai_chat::Config = crate::config::section(&config, openai_chat::KEY)?;
+    let live = Arc::new(crate::config::Live::load(config_dir.clone())?);
+    let settings = live.get();
+    let config = settings.config.as_deref().expect("read from config.d");
+    let remotes: openai_chat::Config = crate::config::section(config, openai_chat::KEY)?;
     let http = reqwest::Client::new();
     for (name, remote) in remotes {
         let provider = Arc::new(OpenAiChat::new(http.clone(), remote));
@@ -336,14 +348,11 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     agent.thinking = thinking;
     agent.model_pinned = model_pinned;
     agent.registry = options.providers;
-    agent.sandbox = crate::config::section(&config, "sandbox")?;
-    agent.features = crate::engine::feature::with_builtin(&config, &config_dir)?;
-    agent.models = crate::config::section(&config, crate::engine::models::Config::KEY)?;
-    agent.api = crate::config::section(&config, crate::server::api::Config::KEY)?;
-    agent.tts = crate::config::section(&config, crate::server::tts::KEY)?;
+    agent.api = crate::config::section(config, crate::server::api::Config::KEY)?;
+    agent.tts = crate::config::section(config, crate::server::tts::KEY)?;
     // shortcut: a one-shot CLI run exits without sending its last points;
     // flush on exit if those matter.
-    if let Some(metrics) = crate::config::section(&config, crate::metrics::KEY)? {
+    if let Some(metrics) = crate::config::section(config, crate::metrics::KEY)? {
         crate::metrics::start(metrics);
     }
     agent.config_dir = Some(config_dir);
@@ -354,11 +363,12 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
         }
         Err(_) => options.compact_model,
     };
-    agent.models.check(
+    settings.models.check(
         (!agent.model_pinned).then_some(&agent.model),
         compact.as_ref().filter(|_| !agent.compact_pinned),
     )?;
     agent.compact_model = compact;
+    agent.live = Some(live);
     agent.extensions = options.extensions;
     Ok(agent)
 }

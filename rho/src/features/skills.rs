@@ -9,6 +9,11 @@
 //! and starts a run with the skill's SKILL.md (unless it is already in the
 //! context) and the args. See ADR 0036.
 //!
+//! The skill dirs are scanned again whenever a session is configured
+//! (ADR 0091): `ReadSkill` and the lists follow the config from the next
+//! turn on, the `/skill:` commands are those of the latest scan when the
+//! session starts.
+//!
 //! The system prompt lists the skills of the features the config turns on
 //! for the session's cwd. The skills of the other features are listed in
 //! their feature's instructions, so the model learns of them when the
@@ -20,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::engine::extension::{
-    CommandName, Context, Extension, NoteType, SessionSetup, SlashCommand, ToolOutput,
+    CommandName, ConfigSetup, Context, Extension, NoteType, SessionSetup, SlashCommand, ToolOutput,
 };
 use crate::engine::feature::{Feature, FeatureId};
 use crate::engine::sandbox::Access;
@@ -97,43 +102,96 @@ struct Frontmatter {
 struct SessionState {
     /// Skills whose SKILL.md was in the latest request.
     in_context: HashSet<String>,
+    /// The skills of the session's features, from `configure`.
+    skills: Arc<Vec<Skill>>,
+}
+
+/// The session's skills.
+fn session_skills(ctx: &Context) -> Arc<Vec<Skill>> {
+    ctx.state::<Mutex<SessionState>>()
+        .lock()
+        .unwrap()
+        .skills
+        .clone()
+}
+
+/// What a scan of the features' skill dirs found.
+#[derive(Default)]
+struct Scan {
+    /// The skill dirs scanned, with their features.
+    dirs: Vec<(FeatureId, PathBuf)>,
+    skills: Vec<Skill>,
+    problems: Vec<String>,
+}
+
+/// The skill dirs of `features`, with their features.
+fn skill_dirs(features: &[Feature]) -> Vec<(FeatureId, PathBuf)> {
+    (features.iter())
+        .flat_map(|f| f.skills.iter().map(|d| (f.id.clone(), d.clone())))
+        .collect()
+}
+
+impl Scan {
+    /// The skills of `features`; of two with the same name the first wins.
+    fn new(features: &[Feature]) -> Self {
+        let (mut skills, mut problems, mut seen) = (vec![], vec![], HashSet::new());
+        let dirs = skill_dirs(features);
+        for (feature, root) in &dirs {
+            scan(root, feature, &mut skills, &mut problems, &mut seen);
+        }
+        Self {
+            dirs,
+            skills,
+            problems,
+        }
+    }
+
+    #[cfg(test)]
+    fn skill(&self, name: &str) -> Option<&Skill> {
+        self.skills.iter().find(|s| s.name == name)
+    }
 }
 
 pub struct Skills {
-    skills: Arc<Vec<Skill>>,
-    problems: Vec<String>,
+    /// Where the features of new sessions come from; `None` in tests.
+    config_dir: Option<PathBuf>,
+    /// The latest scan; new sessions get their commands from it.
+    latest: Mutex<Arc<Scan>>,
 }
 
 impl Skills {
     pub fn from_config() -> Self {
         let dir = crate::config_dir();
-        // A broken features config stops rho at startup, see `cli`.
-        let features = crate::config::load(&dir)
-            .and_then(|c| crate::engine::feature::with_builtin(&c, &dir))
-            .unwrap_or_default();
-        Self::load(&features)
-    }
-
-    /// The skills of `features`; of two with the same name the first wins.
-    fn load(features: &[Feature]) -> Self {
-        let (mut skills, mut problems, mut seen) = (vec![], vec![], HashSet::new());
-        for f in features {
-            for root in &f.skills {
-                scan(root, &f.id, &mut skills, &mut problems, &mut seen);
-            }
-        }
         Self {
-            skills: Arc::new(skills),
-            problems,
+            config_dir: Some(dir.clone()),
+            // A broken config stops rho at startup, see `cli`.
+            ..Self::load(&features(&dir).unwrap_or_default())
         }
     }
 
-    fn skill(&self, name: &str) -> Option<&Skill> {
-        self.skills.iter().find(|s| s.name == name)
+    fn load(features: &[Feature]) -> Self {
+        Self {
+            config_dir: None,
+            latest: Mutex::new(Arc::new(Scan::new(features))),
+        }
+    }
+
+    fn latest(&self) -> Arc<Scan> {
+        self.latest.lock().unwrap().clone()
+    }
+
+    /// The skills of `features`: the latest scan if it has the same dirs,
+    /// else a new one.
+    fn scan(&self, features: &[Feature]) -> Arc<Scan> {
+        let mut latest = self.latest.lock().unwrap();
+        if latest.dirs != skill_dirs(features) {
+            *latest = Arc::new(Scan::new(features));
+        }
+        latest.clone()
     }
 
     /// What `/skill:<name> args` sends to the model.
-    fn message(&self, ctx: &Context, skill: &Skill, args: &str) -> Result<String> {
+    fn message(ctx: &Context, skill: &Skill, args: &str) -> Result<String> {
         let in_context = ctx
             .state::<Mutex<SessionState>>()
             .lock()
@@ -155,6 +213,12 @@ impl Skills {
         }
         Ok(msg)
     }
+}
+
+/// The features in the config of `config_dir`.
+fn features(config_dir: &Path) -> Result<Vec<Feature>> {
+    crate::config::load(config_dir)
+        .and_then(|c| crate::engine::feature::with_builtin(&c, config_dir))
 }
 
 /// Adds the skills under `dir`: a dir with SKILL.md is a skill, others are
@@ -247,16 +311,39 @@ fn escape(s: &str) -> String {
 
 impl Extension for Skills {
     async fn session_start(&self, session: &mut SessionSetup) {
-        for p in &self.problems {
+        // The features as the config has them now, so new skill dirs get
+        // their commands.
+        let features = self.config_dir.as_deref().map(features);
+        let latest = match features {
+            Some(Ok(features)) => self.scan(&features),
+            // Broken: `Live` reports it and keeps the last good config.
+            _ => self.latest(),
+        };
+        for p in &latest.problems {
             session.ctx.notify(NoteType::Info, "Skills", p, true);
         }
+        for s in &latest.skills {
+            session.commands.push(SlashCommand {
+                name: CommandName::new(format!("{COMMAND_PREFIX}{}", s.name)),
+                description: s.description.lines().next().unwrap_or_default().into(),
+                hint: Some("optional request".into()),
+            });
+        }
+        // Also without skills: the config can add some later.
+        session.tools.push(Arc::new(ReadSkill));
+    }
+
+    async fn configure(&self, setup: &mut ConfigSetup) {
+        let scan = self.scan(&setup.features);
         // Only the session's features: `Lock` drops some from API sessions.
         let skills: Arc<Vec<Skill>> = Arc::new(
-            (self.skills.iter())
-                .filter(|s| session.features.iter().any(|f| f.id == s.feature))
+            (scan.skills.iter())
+                .filter(|s| setup.features.iter().any(|f| f.id == s.feature))
                 .cloned()
                 .collect(),
         );
+        let state = setup.ctx.state::<Mutex<SessionState>>();
+        state.lock().unwrap().skills = skills.clone();
         if skills.is_empty() {
             return;
         }
@@ -266,14 +353,14 @@ impl Extension for Skills {
                 .map(Skill::listed)
                 .collect()
         };
-        // The config's rules for the cwd do not change, so neither does the
-        // system prompt on a resume.
-        let cwd = session.ctx.cwd().to_path_buf();
+        // The config's rules for the cwd change only with the config, so
+        // neither does the system prompt on a resume.
+        let cwd = setup.ctx.cwd().to_path_buf();
         let (general, told): (Vec<_>, Vec<_>) =
-            (session.features.iter_mut()).partition(|f| f.enabled.on_in(&cwd).is_some());
+            (setup.features.iter_mut()).partition(|f| f.enabled.on_in(&cwd).is_some());
         let general: Vec<_> = general.iter().flat_map(|f| listed(&f.id)).collect();
         if !general.is_empty() {
-            session.system += &format!(
+            setup.system += &format!(
                 "\n\n<skills>\nSkills give instructions for specific tasks. \
                 When a task matches a skill's description, load it with ReadSkill before you start.\n\
                 <available_skills>\n{}\n</available_skills>\n</skills>",
@@ -297,18 +384,10 @@ impl Extension for Skills {
                 None => text,
             });
         }
-        for s in skills.iter() {
-            session.commands.push(SlashCommand {
-                name: CommandName::new(format!("{COMMAND_PREFIX}{}", s.name)),
-                description: s.description.lines().next().unwrap_or_default().into(),
-                hint: Some("optional request".into()),
-            });
-        }
-        session.tools.push(Arc::new(ReadSkill { skills }));
     }
 
     async fn before_request(&self, ctx: &Context, request: &mut Request) {
-        if self.skills.is_empty() {
+        if session_skills(ctx).is_empty() {
             return;
         }
         // After a compaction the request holds only the new epoch, so this
@@ -334,14 +413,16 @@ impl Extension for Skills {
     }
 
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
-        let skill = self.skill(name.as_str().strip_prefix(COMMAND_PREFIX)?)?;
+        let name = name.as_str().strip_prefix(COMMAND_PREFIX)?;
+        let skills = session_skills(ctx);
+        let skill = skills.iter().find(|s| s.name == name)?;
         if let Some(why) = skill.locked(ctx) {
             return Some(format!(
                 "Cannot load it: {why}. Turn it on with /feature:on {}.",
                 skill.feature
             ));
         }
-        let msg = match self.message(ctx, skill, args) {
+        let msg = match Self::message(ctx, skill, args) {
             Ok(msg) => msg,
             Err(e) => return Some(format!("Could not read the skill {}: {e:#}", skill.name)),
         };
@@ -359,9 +440,8 @@ struct Input {
     path: Option<String>,
 }
 
-struct ReadSkill {
-    skills: Arc<Vec<Skill>>,
-}
+/// Reads the skills of the session's features.
+struct ReadSkill;
 
 impl Tool for ReadSkill {
     fn kind(&self) -> crate::engine::tools::ToolKind {
@@ -380,8 +460,8 @@ impl Tool for ReadSkill {
 
     async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
         let i: Input = parse(input)?;
-        let skill = self
-            .skills
+        let skills = session_skills(ctx);
+        let skill = skills
             .iter()
             .find(|s| s.name == i.name)
             .filter(|s| !s.hidden)
@@ -420,7 +500,7 @@ impl Tool for ReadSkill {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::extension::{NoFrontend, Profile};
+    use crate::engine::extension::NoFrontend;
     use crate::provider::{Message, Role, Thinking};
     use crate::store::SessionId;
     use serde_json::json;
@@ -442,9 +522,34 @@ mod tests {
         ctx
     }
 
+    /// Runs `configure` for `ctx` with `features`, then sets them.
+    async fn configure(skills: &Skills, ctx: &Context, features: Vec<Feature>) -> ConfigSetup {
+        let mut setup = ConfigSetup {
+            ctx: ctx.clone(),
+            config: None,
+            profiles: vec![],
+            features,
+            system: String::new(),
+        };
+        skills.configure(&mut setup).await;
+        ctx.set_features(setup.features.clone());
+        setup
+    }
+
+    fn session(ctx: &Context) -> SessionSetup {
+        SessionSetup {
+            ctx: ctx.clone(),
+            tools: vec![],
+            system: String::new(),
+            commands: vec![],
+            resumed: false,
+        }
+    }
+
     /// `root` with gh-stack (nested, block description, a reference), a
-    /// hidden one named by its dir, a broken one and a duplicate.
-    fn fixture(root: &Path) -> Skills {
+    /// hidden one named by its dir, a broken one and a duplicate; and the
+    /// feature with their dirs.
+    fn fixture(root: &Path) -> (Skills, Vec<Feature>) {
         let a = root.join("a");
         write(
             &a.join("group/gh-stack/SKILL.md"),
@@ -460,7 +565,8 @@ mod tests {
             &root.join("b/gh-stack/SKILL.md"),
             "---\nname: gh-stack\ndescription: other\n---\n",
         );
-        Skills::load(&[general(vec![a, root.join("b"), root.join("missing")])])
+        let features = vec![general(vec![a, root.join("b"), root.join("missing")])];
+        (Skills::load(&features), features)
     }
 
     /// On by the config, like `agent-skills`.
@@ -494,17 +600,10 @@ mod tests {
             "---\ndescription: Team\n---\nbody",
         );
         let features = vec![general(vec![dir.path().join("general")]), work(dir.path())];
-        let skills = Skills::load(&features);
-        let mut setup = SessionSetup {
-            ctx: ctx(dir.path()),
-            tools: vec![],
-            system: String::new(),
-            commands: vec![],
-            resumed: false,
-            profiles: vec![Profile::write()],
-            features,
-        };
-        skills.session_start(&mut setup).await;
+        // A new skill dir in the config: found from the next configure on.
+        let skills = Skills::load(&[]);
+        let ctx = ctx(dir.path());
+        let setup = configure(&skills, &ctx, features).await;
         assert!(setup.system.contains("<name>a</name>") && !setup.system.contains("Team"));
         assert_eq!(setup.features[0].instructions, None);
         let told = setup.features[1].instructions.as_deref().unwrap();
@@ -514,9 +613,7 @@ mod tests {
             "{told}"
         );
 
-        let ctx = setup.ctx;
-        ctx.set_features(setup.features);
-        let read = async || setup.tools[0].run(json!({"name": "t"}), &ctx).await;
+        let read = async || ReadSkill.run(json!({"name": "t"}), &ctx).await;
         let err = read().await.unwrap_err().to_string();
         assert!(err.contains("needs the work feature"), "{err}");
         let name = CommandName::new("skill:t");
@@ -532,7 +629,7 @@ mod tests {
     #[test]
     fn loads_skills() {
         let dir = tempfile::tempdir().unwrap();
-        let skills = fixture(dir.path());
+        let skills = fixture(dir.path()).0.latest();
         let names: Vec<_> = skills.skills.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["gh-stack", "hidden"]);
         let gh = skills.skill("gh-stack").unwrap();
@@ -546,19 +643,13 @@ mod tests {
     #[tokio::test]
     async fn adds_prompt_tool_and_commands() {
         let dir = tempfile::tempdir().unwrap();
-        let skills = fixture(dir.path());
-        let mut setup = SessionSetup {
-            ctx: ctx(dir.path()),
-            tools: vec![],
-            system: String::new(),
-            commands: vec![],
-            resumed: false,
-            profiles: vec![Profile::write()],
-            features: vec![general(vec![])],
-        };
+        let (skills, features) = fixture(dir.path());
+        let ctx = ctx(dir.path());
+        let mut setup = session(&ctx);
         skills.session_start(&mut setup).await;
-        assert!(setup.system.contains("<name>gh-stack</name>"));
-        assert!(!setup.system.contains("hidden"));
+        let system = configure(&skills, &ctx, features).await.system;
+        assert!(system.contains("<name>gh-stack</name>"));
+        assert!(!system.contains("hidden"));
         assert_eq!(setup.tools[0].spec().name.as_str(), "ReadSkill");
         let commands: Vec<_> = setup.commands.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(commands, ["skill:gh-stack", "skill:hidden"]);
@@ -567,18 +658,16 @@ mod tests {
     #[tokio::test]
     async fn reads_skill_files() {
         let dir = tempfile::tempdir().unwrap();
-        let skills = fixture(dir.path());
+        let (skills, features) = fixture(dir.path());
         write(&dir.path().join("secret.md"), "secret");
         std::os::unix::fs::symlink(
             dir.path().join("secret.md"),
             dir.path().join("a/group/gh-stack/link.md"),
         )
         .unwrap();
-        let tool = ReadSkill {
-            skills: skills.skills.clone(),
-        };
         let ctx = ctx(dir.path());
-        let run = async |input| tool.run(input, &ctx).await;
+        configure(&skills, &ctx, features).await;
+        let run = async |input| ReadSkill.run(input, &ctx).await;
 
         let out = run(json!({"name": "gh-stack"})).await.unwrap().output;
         assert!(out.starts_with("<skill name=\"gh-stack\" dir=\""), "{out}");
@@ -601,9 +690,11 @@ mod tests {
     #[tokio::test]
     async fn command_grants_and_sends_the_skill_once_per_context() {
         let (dir, cwd) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let skills = fixture(dir.path());
+        let (skills, features) = fixture(dir.path());
         let ctx = ctx(cwd.path());
-        let gh = skills.skill("gh-stack").unwrap();
+        configure(&skills, &ctx, features).await;
+        let latest = skills.latest();
+        let gh = latest.skill("gh-stack").unwrap();
         let file = gh.dir.join(SKILL_FILE);
         let read = async || {
             let file = file.clone();
@@ -619,7 +710,7 @@ mod tests {
         assert!(ctx.has_triggered());
         assert!(read().await);
 
-        let sent = skills.message(&ctx, gh, "split it").unwrap();
+        let sent = Skills::message(&ctx, gh, "split it").unwrap();
         assert!(sent.contains("<skill name=\"gh-stack\""), "{sent}");
         assert!(sent.ends_with("User request: split it"), "{sent}");
 
@@ -636,7 +727,7 @@ mod tests {
             thinking: Thinking::Off,
         };
         skills.before_request(&ctx, &mut request).await;
-        let sent = skills.message(&ctx, gh, "").unwrap();
+        let sent = Skills::message(&ctx, gh, "").unwrap();
         assert!(sent.contains("already in your context") && !sent.contains(MARKER));
 
         let other = CommandName::new("memory");

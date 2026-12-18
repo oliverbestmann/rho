@@ -60,7 +60,7 @@ pub(crate) async fn prepare(
     let id = SessionId::generate();
     let (workdir, temp) = workdir(&dir, choice.workdir.as_deref(), &id)?;
     if let Some(m) = &model {
-        let allow = agent.models.policy(&workdir).allow;
+        let allow = agent.settings().models.policy(&workdir).allow;
         (agent.registry.restricted(allow).resolve(m))
             .map_err(|e| Failure::forbidden(format!("{e:#}")))?;
     }
@@ -148,7 +148,7 @@ pub(crate) fn check_features(
         if !user.features.iter().any(|u| u == f.as_str()) {
             return Err(Failure::forbidden(format!("feature {f} is not allowed")));
         }
-        if !agent.features.iter().any(|a| a.id == *f && a.api) {
+        if !(agent.settings().features.iter()).any(|a| a.id == *f && a.api) {
             return Err(Failure::bad_request(format!("there is no feature {f}")));
         }
     }

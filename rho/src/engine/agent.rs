@@ -10,9 +10,10 @@ use anyhow::{Context as _, Result, bail};
 use futures::StreamExt;
 use serde_json::Value;
 
+use crate::config::Settings;
 use crate::engine::extension::{
-    Context, Decision, Diff, DynExtension, Frontend, Profile, ProfileId, PromptSetup, RunEnd,
-    SessionInfo, SessionSetup, Settle, SlashCommand, ToolCall, ToolOutput, TurnEnd,
+    ConfigSetup, Context, Decision, Diff, DynExtension, Frontend, Profile, ProfileId, PromptSetup,
+    RunEnd, SessionInfo, SessionSetup, Settle, SlashCommand, ToolCall, ToolOutput, TurnEnd,
 };
 use crate::engine::feature::{Feature, FeatureId};
 use crate::provider::{
@@ -124,8 +125,12 @@ pub struct Agent {
     /// `models` config defaults, and a session fails if its path forbids them.
     pub model_pinned: bool,
     pub compact_pinned: bool,
-    /// Allowed, default and compaction models by cwd, from the `models` config.
+    /// Allowed, default and compaction models by cwd, from the `models`
+    /// config. Like `sandbox` and `features`, only used without `live`.
     pub models: crate::engine::models::Config,
+    /// `config.d`, reloaded when it changes; sessions take `models`,
+    /// `sandbox` and `features` from it on their next turn (ADR 0091).
+    pub live: Option<Arc<crate::config::Live>>,
     /// Hooks, and the tools: also the built-in ones come from `rho::builtin()`.
     pub extensions: Vec<Arc<dyn DynExtension>>,
     /// Available to extensions through `Context::complete`.
@@ -158,6 +163,12 @@ pub struct Session {
     pub thinking: Thinking,
     /// Usage of all requests so far, see `AgentEvent::Usage`.
     pub usage: Usage,
+    /// The settings the session was configured with, see `Agent::reconfigure`.
+    settings: Arc<Settings>,
+    /// The tools and system prompt text of the `session_start` hooks, for
+    /// building the system prompt again.
+    start_tools: Vec<Arc<dyn DynTool>>,
+    start_system: String,
     /// Usage of the latest request, see `Session::usage_report`.
     pub last_usage: Usage,
     pub cost: f64,
@@ -193,6 +204,24 @@ pub struct Session {
     /// Stored with open tool calls that run again on the next run, see
     /// `resume_session`.
     resume: bool,
+}
+
+/// The rules of `current` beyond the starting policy `start`: those
+/// granted during the session.
+fn granted(
+    current: crate::engine::sandbox::Policy,
+    start: Option<crate::engine::sandbox::Policy>,
+) -> Vec<crate::engine::sandbox::Rule> {
+    let mut start = start.map(|p| p.rules).unwrap_or_default();
+    (current.rules.into_iter())
+        .filter(|rule| match start.iter().position(|r| r == rule) {
+            Some(i) => {
+                start.remove(i);
+                false
+            }
+            None => true,
+        })
+        .collect()
 }
 
 fn notify_dirs_changed(session: &Session) {
@@ -407,6 +436,7 @@ impl Agent {
             model_pinned: false,
             compact_pinned: false,
             models: Default::default(),
+            live: None,
             extensions: vec![],
             registry: Registry::default(),
             max_tokens: 32_000,
@@ -565,7 +595,8 @@ impl Agent {
         resumed: bool,
         init: impl FnOnce(&Context),
     ) -> Result<Session> {
-        let policy = self.models.policy(&roots[0]);
+        let settings = self.settings();
+        let policy = settings.models.policy(&roots[0]);
         let registry = self.registry.restricted(policy.allow);
         let model = match policy.default {
             Some(default) if !self.model_pinned => default,
@@ -582,7 +613,7 @@ impl Agent {
             registry.resolve(&model)?
         };
         let ctx = Context::new(id, roots[0].clone(), frontend, registry);
-        ctx.set_sandbox(self.sandbox.policy(&roots));
+        ctx.set_sandbox(settings.sandbox.policy(&roots));
         ctx.set_extensions(self.extensions.clone());
         if let Some(store) = &store {
             ctx.set_store(store.clone());
@@ -594,21 +625,15 @@ impl Agent {
             system: String::new(),
             commands: vec![],
             resumed,
-            profiles: vec![Profile::write(), Profile::read_only()],
-            features: self.features.clone(),
         };
         for ext in &self.extensions {
             ext.session_start(&mut setup).await;
         }
-        ctx.set_profiles(setup.profiles);
-        ctx.set_features(setup.features);
+        let config = self.configure(&ctx, &settings).await;
+        ctx.set_profiles(config.profiles);
+        ctx.set_features(config.features);
         // After the hooks, so the tools extensions added are listed too.
-        let system = crate::engine::prompt::build(
-            &self.system,
-            &setup.tools,
-            self.config_dir.as_deref(),
-            &roots,
-        ) + &setup.system;
+        let system = self.system_prompt(&setup.tools, &roots) + &setup.system + &config.system;
         let session = Session {
             ctx,
             provider,
@@ -617,6 +642,9 @@ impl Agent {
             model_key: policy.key,
             thinking: self.thinking,
             usage: Usage::default(),
+            settings,
+            start_tools: setup.tools.clone(),
+            start_system: setup.system,
             last_usage: Usage::default(),
             cost: 0.0,
             requests: 0,
@@ -651,23 +679,9 @@ impl Agent {
         let mut roots = vec![session.roots[0].clone()];
         roots.extend(dirs);
         if let Some(current) = session.ctx.sandbox() {
-            // Rules beyond the old starting policy were granted later.
-            let mut start = self
-                .sandbox
-                .policy(&session.roots)
-                .map(|p| p.rules)
-                .unwrap_or_default();
-            let granted = current.rules.into_iter().filter(|rule| {
-                match start.iter().position(|r| r == rule) {
-                    Some(i) => {
-                        start.remove(i);
-                        false
-                    }
-                    None => true,
-                }
-            });
-            let mut policy = self
-                .sandbox
+            let sandbox = &session.settings.sandbox;
+            let granted = granted(current, sandbox.policy(&session.roots));
+            let mut policy = sandbox
                 .policy(&roots)
                 .unwrap_or_else(|| crate::engine::sandbox::Policy::base(&roots));
             policy.rules.extend(granted);
@@ -680,6 +694,93 @@ impl Agent {
         session.roots = roots;
         notify_dirs_changed(session);
         true
+    }
+
+    /// The settings from the config, or from the agent's fields without one.
+    pub fn settings(&self) -> Arc<Settings> {
+        match &self.live {
+            Some(live) => live.get(),
+            None => Arc::new(Settings {
+                generation: 0,
+                config: None,
+                features: self.features.clone(),
+                sandbox: self.sandbox.clone(),
+                models: self.models.clone(),
+            }),
+        }
+    }
+
+    /// The system prompt up to the extensions' text.
+    fn system_prompt(&self, tools: &[Arc<dyn DynTool>], roots: &[PathBuf]) -> String {
+        crate::engine::prompt::build(&self.system, tools, self.config_dir.as_deref(), roots)
+    }
+
+    /// Runs the `configure` hooks with `settings`.
+    async fn configure(&self, ctx: &Context, settings: &Settings) -> ConfigSetup {
+        let mut setup = ConfigSetup {
+            ctx: ctx.clone(),
+            config: settings.config.clone(),
+            profiles: vec![Profile::write(), Profile::read_only()],
+            features: settings.features.clone(),
+            system: String::new(),
+        };
+        for ext in &self.extensions {
+            ext.configure(&mut setup).await;
+        }
+        setup
+    }
+
+    /// Applies a config that changed since the session was configured: the
+    /// sandbox (keeping what was granted), the models it allows, profiles,
+    /// features and the system prompt (ADR 0091).
+    async fn reconfigure(&self, session: &mut Session) {
+        let settings = self.settings();
+        if settings.generation == session.settings.generation {
+            return;
+        }
+        let ctx = session.ctx.clone();
+        let roots = &session.roots;
+        let sandbox = match (ctx.sandbox(), settings.sandbox.policy(roots)) {
+            (Some(current), Some(mut policy)) => {
+                let start = session.settings.sandbox.policy(roots);
+                policy.rules.extend(granted(current, start));
+                Some(policy)
+            }
+            (_, policy) => policy,
+        };
+        ctx.set_sandbox(sandbox);
+
+        let policy = settings.models.policy(&roots[0]);
+        ctx.set_registry(self.registry.restricted(policy.allow));
+        session.model_key = policy.key;
+        if !ctx.registry().allows(&session.model) {
+            let model = match policy.default {
+                Some(default) if !self.model_pinned => default,
+                _ => self.model.clone(),
+            };
+            let old = session.model.clone();
+            let text = match self.set_model(session, &model) {
+                Ok(()) => format!("The config no longer allows {old}; switched to {model}."),
+                Err(e) => format!("The config no longer allows {old}: {e:#}"),
+            };
+            ctx.notify(NoteType::Info, "Model changed", &text, false);
+        }
+
+        let config = self.configure(&ctx, &settings).await;
+        let current = ctx.profile().id;
+        ctx.set_profiles(config.profiles);
+        if ctx.restore_profile(&current).is_err() {
+            ctx.emit(AgentEvent::Profile(&ctx.profile().id));
+        }
+        ctx.set_features(config.features);
+        let system = self.system_prompt(&session.start_tools, &session.roots)
+            + &session.start_system
+            + &config.system;
+        if system != session.system {
+            session.system = system;
+            session.last_request = None;
+        }
+        session.settings = settings;
     }
 
     /// Switches the session to `spec`, for the next run. The new model
@@ -768,8 +869,10 @@ impl Agent {
         // Messages queued while idle go first, then the prompt.
         let mut content = ctx.drain_inbox();
         content.extend(prompt);
-        // Another session may have changed the project's features.
+        // Another session may have changed the project's features, or the
+        // user the config.
         crate::engine::feature::load_project_features(&ctx).await;
+        self.reconfigure(session).await;
         let mut setup = PromptSetup {
             content,
             system: session.system.clone(),
@@ -1245,5 +1348,68 @@ mod tests {
         assert!(close_open_calls(&mut h, "x").is_empty());
         assert_eq!(h, before);
         assert!(close_open_calls(&mut vec![], "x").is_empty());
+    }
+
+    /// Answers every request with "ok" and keeps the system prompts.
+    #[derive(Default)]
+    struct Answer(std::sync::Mutex<Vec<String>>);
+
+    impl Provider for Answer {
+        fn stream(
+            &self,
+            request: Request,
+            _: &dyn Fn(&mut Value),
+        ) -> futures::stream::BoxStream<'static, Result<Event>> {
+            self.0.lock().unwrap().push(request.system);
+            let events = [
+                Event::TextDelta("ok".into()),
+                Event::Done(StopReason::EndTurn),
+            ];
+            futures::stream::iter(events.map(Ok)).boxed()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_changed_config_applies_on_the_next_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_d = dir.path().join(crate::config::DIR);
+        std::fs::create_dir(&config_d).unwrap();
+        let file = config_d.join("10-a.json");
+        std::fs::write(&file, "{}").unwrap();
+        let provider = Arc::new(Answer::default());
+        let mut agent = Agent::new(provider.clone(), ModelSpec::new("test", "m"));
+        agent.extensions = vec![Arc::new(crate::engine::feature::FeatureCommands)];
+        agent.config_dir = Some(dir.path().into());
+        agent.live = Some(Arc::new(
+            crate::config::Live::load(dir.path().into()).unwrap(),
+        ));
+        let frontend = Arc::new(crate::engine::extension::NoFrontend);
+        let id = SessionId::new("s");
+        let mut session = agent
+            .start_session(id, dir.path(), vec![], frontend)
+            .await
+            .unwrap();
+        session
+            .ctx
+            .grant("/granted", crate::engine::sandbox::Access::Read);
+        agent
+            .run(&mut session, vec![Content::text("a")])
+            .await
+            .unwrap();
+
+        let config = r#"{"features": {"x": {"description": "X", "enabled": true}},
+            "sandbox": {"paths": {"/configured": "read"}}}"#;
+        std::fs::write(&file, config).unwrap();
+        agent
+            .run(&mut session, vec![Content::text("b")])
+            .await
+            .unwrap();
+        let systems = provider.0.lock().unwrap().clone();
+        assert!(!systems[0].contains("- x: X") && systems[1].contains("- x: X"));
+        assert!(session.ctx.active_features().contains(&FeatureId::new("x")));
+        let rules = session.ctx.sandbox().unwrap().rules;
+        for path in ["/granted", "/configured"] {
+            assert!(rules.iter().any(|r| r.path == Path::new(path)), "{path}");
+        }
     }
 }

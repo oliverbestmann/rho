@@ -21,7 +21,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{
-    CommandName, Context, Extension, SessionSetup, SlashCommand, ToolOutput,
+    CommandName, ConfigSetup, Context, Extension, SessionSetup, SlashCommand, ToolOutput,
 };
 use crate::engine::sandbox::{Access, Policy};
 use crate::engine::tools::{Tool, input_schema, parse};
@@ -432,19 +432,23 @@ impl Extension for FeatureCommands {
                 hint: Some("[--project] feature ...".into()),
             });
         }
-        if session.features.is_empty() {
+        // Also without features: the config can add some later.
+        session.tools.push(Arc::new(RequestFeature));
+    }
+
+    async fn configure(&self, setup: &mut ConfigSetup) {
+        if setup.features.is_empty() {
             return;
         }
-        // Only the definitions: they do not change, so the prompt cache
-        // holds. Which are on is told in the history.
-        let lines: Vec<_> = session.features.iter().map(Feature::listed).collect();
-        session.system += &format!(
+        // Only the definitions: they change only with the config, so the
+        // prompt cache holds. Which are on is told in the history.
+        let lines: Vec<_> = setup.features.iter().map(Feature::listed).collect();
+        setup.system += &format!(
             "\n\n<features>\nFeatures add sandbox access, tools, MCP servers and skills. The user \
              turns them on and off; you are told when that happens. If the task needs one that is \
              off, ask for it with {REQUEST_FEATURE}.\n{}\n</features>",
             lines.join("\n")
         );
-        session.tools.push(Arc::new(RequestFeature));
     }
 
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
@@ -763,31 +767,39 @@ mod tests {
 
     #[tokio::test]
     async fn features_are_listed_in_the_prompt_with_the_tool() {
+        let ctx = ctx(Arc::new(crate::engine::extension::NoFrontend));
         let mut setup = SessionSetup {
-            ctx: ctx(Arc::new(crate::engine::extension::NoFrontend)),
+            ctx: ctx.clone(),
             tools: vec![],
             system: String::new(),
             commands: vec![],
             resumed: false,
-            profiles: vec![],
-            features: vec![],
         };
         FeatureCommands.session_start(&mut setup).await;
-        assert!(setup.system.is_empty() && setup.tools.is_empty());
+        assert!(setup.system.is_empty());
+        assert_eq!(setup.tools[0].spec().name, REQUEST_FEATURE);
         assert_eq!(setup.commands.len(), 4);
 
+        let mut config = ConfigSetup {
+            ctx,
+            config: None,
+            profiles: vec![],
+            features: vec![],
+            system: String::new(),
+        };
+        FeatureCommands.configure(&mut config).await;
+        assert!(config.system.is_empty());
         let mut f = feature("ssh", &["T", "U"]);
         f.mcps.insert("jira".into(), json!({}));
-        setup.features = vec![f];
-        FeatureCommands.session_start(&mut setup).await;
+        config.features = vec![f];
+        FeatureCommands.configure(&mut config).await;
         assert!(
-            setup
+            config
                 .system
                 .contains("- ssh: desc (read /r; tools T, U; MCP servers jira)\n</features>"),
             "{}",
-            setup.system
+            config.system
         );
-        assert_eq!(setup.tools[0].spec().name, REQUEST_FEATURE);
     }
 
     #[test]

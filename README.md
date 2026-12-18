@@ -142,7 +142,7 @@ layout is the same as pi's `~/.pi/agent/auth.json`.
 ## Configuration
 
 Configuration lives in `~/.config/rho/config.d` (`rho/src/config.rs`, ADR
-0066). Its `*.json` files are read at startup in file name order and each one
+0066). Its `*.json` files are read in file name order and each one
 is applied on top of the earlier ones as a JSON merge patch (RFC 7396):
 objects merge, other values (arrays too) replace, and `null` deletes a key.
 The result has one key per subsystem:
@@ -167,6 +167,42 @@ directly in `~/.config/rho`) stop rho too, with a hint where they go. State
 that rho writes itself (`auth.json`, `sessions.db`, `memory.db`,
 `project_context.json`, `acp-token`) stays in `~/.config/rho`.
 
+rho checks the files before each turn of a session and before a new
+session starts (ADR 0091). If one changed, the session takes `features`
+(with their MCP servers and skills), `sandbox`, `models`, `presets` and the
+prompt files from the next turn on. Sandbox access granted during the
+session stays. If the new `models` rules forbid the session's model, it
+switches to the default model and says so. The system prompt is built
+again, so a change that alters it costs one uncached request. A broken
+change is reported in the daemon's log and the last good config stays.
+`api`, `remotes`, `metrics`, `tts` and `images` are read only at startup.
+New `/skill:` commands show up in sessions started (or resumed) after the
+change.
+
+`rho config` shows and changes the files:
+
+```sh
+rho config show [PATH] [--origin]   # merged config; --origin: each value with its file
+rho config set features.ssh.enabled true
+rho config set features.ssh.paths.'"~/.ssh"' read   # quote keys with dots
+rho config remove features.ssh.paths.'"~/.ssh"'
+rho config edit [PATH]              # in $VISUAL or $EDITOR; changes are written back
+rho config check
+```
+
+A path is keys joined with dots. `set` takes JSON; text that is not JSON is
+a string. The value goes into the file that sets it now, else into the
+last file that has the longest part of the path, else into a new
+`50-<section>.json`. `remove` deletes the value from every file that has it.
+Before writing, rho checks the whole merged config (every section, and no
+unknown top-level keys) and refuses a change that is invalid, that a later
+file would hide, or that races with another write. A file that is a
+symlink (for example into a dotfiles repository) is replaced at its target.
+Files are written whole with two-space indents, so comments or custom
+formatting are lost. `show` masks values of keys that look like secrets
+(`key`, `token`, `secret`, `password`, `authorization`); `edit` shows them
+in full, in a temporary file only you can read.
+
 ### Metrics
 
 With `metrics` set, rho sends points to InfluxDB 2 (`rho/src/metrics.rs`,
@@ -189,11 +225,11 @@ tick.
 ## System prompt
 
 Built per session like pi's (`rho/src/prompt.rs`), after the extensions'
-`session_start`: preamble, `<tools>` (every tool, also the extensions'),
+`session_start` and `configure`, and again when the config changes: preamble, `<tools>` (every tool, also the extensions'),
 `<rules>` (each tool's `Tool::rules`, e.g. `Grep` over `rg` in `Bash`),
 then `<addendum>` from `config.d/*APPEND_SYSTEM.md`, `<project_context>`
 from the config dir's `AGENTS.md`/`CLAUDE.md` and `<cwd>`, then what
-extensions added to `SessionSetup::system`. Context files in the cwd and its
+extensions added to `SessionSetup::system`, then to `ConfigSetup::system`. Context files in the cwd and its
 parents are added last, by the `ProjectContext` extension, only if the user
 approves them; the answer is remembered per directory in
 `~/.config/rho/project_context.json`.
@@ -427,7 +463,7 @@ Paths are added on top of the session's sandbox (still read-only in a
 read-only profile) and removed when the feature is turned off; commands
 that are already running keep their access. The model is told with the next
 request, like a profile switch. Extensions add features through
-`SessionSetup::features` and switch them with `ctx.set_feature(&id, on)`;
+`ConfigSetup::features` and switch them with `ctx.set_feature(&id, on)`;
 register them before `FeatureCommands`, or their features are missing from
 the prompt and the tool.
 
@@ -479,7 +515,8 @@ async fn main() -> anyhow::Result<()> {
 
 | rho hook | pi event | use |
 |---|---|---|
-| `session_start(&mut SessionSetup)` | `session_start` + `registerTool` | add tools, add to the system prompt |
+| `session_start(&mut SessionSetup)` | `session_start` + `registerTool` | add tools and commands, add to the system prompt |
+| `configure(&mut ConfigSetup)` | - | profiles, features and system prompt text from the config; runs after `session_start` and again when the config changed, so no other effects |
 | `session_end(&Context)` | `session_shutdown` | cleanup (runs when the session is dropped) |
 | `before_prompt(&mut PromptSetup)` | `before_agent_start` | add context, per-run system prompt |
 | `before_request(&mut Request)` | `context` / `before_provider_request` | prune or edit the request |
@@ -630,14 +667,14 @@ pi's `exit` extension is not ported: rho has no interactive TUI.
 A profile decides what the model may do. rho itself has two: `write`
 (every tool, the full sandbox) and `read-only` (no `Write` or `Edit`, and
 the sandbox only reads). Only the user switches to `read-only`. An API
-session gets its preset's `api` profile instead. Extensions add more in `session_start`
-(`SessionSetup::profiles`):
+session gets its preset's `api` profile instead. Extensions add more in `configure`
+(`ConfigSetup::profiles`):
 
 Ids are newtypes (`SessionId`, `ToolName`, `ProfileId`, `ModelSpec`, ...); extensions declare
 their own with `rho::id_type!`.
 
 ```rust
-session.profiles.push(Profile {
+setup.profiles.push(Profile {
     id: ProfileId::from_static("explore"),
     name: "Explore".into(),
     description: "Read-only: look around, no changes".into(),

@@ -73,7 +73,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0063](0063-idle-sessions-unload-after-30-minutes.md) | Idle sessions unload after 30 minutes | Accepted |
 | [0064](0064-reconnects-replay-from-a-cursor.md) | Reconnects replay from a cursor | Accepted |
 | [0065](0065-sessions-join-others-through-aliases.md) | Sessions join others through aliases | Accepted |
-| [0066](0066-config-from-config-d-merged.md) | Config from config.d, merged | Accepted, amended by 0081 |
+| [0066](0066-config-from-config-d-merged.md) | Config from config.d, merged | Accepted, amended by 0081, 0091 |
 | [0067](0067-built-in-tools-are-extensions.md) | Built-in tools are extensions | Accepted |
 | [0068](0068-openai-compatible-api-on-the-daemon.md) | OpenAI-compatible API on the daemon | Accepted |
 | [0069](0069-images-shown-only-to-the-user.md) | Images shown only to the user | Accepted |
@@ -98,3 +98,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0088](0088-messages-between-sessions.md) | Messages between sessions | Accepted, amended (messages look like prompts) |
 | [0089](0089-api-sessions-for-other-applications.md) | API sessions for other applications | Accepted, amended (preset tag, hidden in the overview, quick switch, @ suggestions and switcher; features, 0090) |
 | [0090](0090-features-are-the-only-home-of-mcp-servers-and-skills.md) | Features are the only home of MCP servers and skills | Accepted |
+| [0091](0091-config-editable-from-the-cli-and-reloaded-per-turn.md) | Config editable from the CLI, reloaded on the next turn | Accepted |

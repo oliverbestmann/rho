@@ -22,7 +22,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::engine::extension::{Context, NoFrontend, Profile};
+    use crate::engine::extension::{Context, NoFrontend};
     use crate::store::SessionId;
 
     #[tokio::test]
@@ -38,8 +38,6 @@ mod tests {
             system: "base".into(),
             commands: vec![],
             resumed: false,
-            profiles: vec![Profile::write()],
-            features: vec![],
         };
         Ponytail.session_start(&mut setup).await;
         assert!(setup.system.starts_with("base\n\n<ponytail>\n# Ponytail\n"));

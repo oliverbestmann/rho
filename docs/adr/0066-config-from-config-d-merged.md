@@ -1,6 +1,6 @@
 # 66. Config from `config.d`, merged
 
-- Status: Accepted, amended by 0081
+- Status: Accepted, amended by 0081, 0091
 - Date: 2026-10-28
 - Amends: ADR 0012, 0026, 0027, 0028, 0031, 0033, 0040
 
@@ -52,3 +52,11 @@ shared settings from dotfiles plus work-only features on one machine.
   still two keys; the later one in key order wins.
 - Features are listed in id order, not file order.
 - The JSON config is still read only at startup.
+
+## Amendment (2026-12-18): reloaded, and unknown keys refused on writes (ADR 0091)
+
+Sessions take `features`, `sandbox`, `models`, `presets` and the prompt
+files from a changed config on their next turn; only `api`, `remotes`,
+`metrics`, `tts` and `images` still need a restart. `rho config set`,
+`remove`, `edit` and `check` refuse unknown top-level keys, so a typo such
+as `"sandbx"` is caught there. rho still starts with one.

@@ -253,8 +253,6 @@ mod tests {
             system: String::new(),
             commands: vec![],
             resumed: false,
-            profiles: vec![],
-            features: vec![],
         };
         for ext in crate::builtin() {
             ext.session_start(&mut setup).await;

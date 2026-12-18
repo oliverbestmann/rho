@@ -76,6 +76,14 @@ pub trait Extension: Send + Sync {
         async {}
     }
 
+    /// Set what comes from the config: profiles, features and their part
+    /// of the system prompt. Runs after `session_start`, and again before a
+    /// run when the config changed (ADR 0091), so it must not have other
+    /// effects.
+    fn configure(&self, _setup: &mut ConfigSetup) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
     /// The session is being dropped: clean up (kill background work).
     fn session_end(&self, _ctx: &Context) {}
 
@@ -172,6 +180,7 @@ pub trait Extension: Send + Sync {
 /// Remove it once async fn in dyn traits is stable.
 pub trait DynExtension: Send + Sync {
     fn session_start<'a>(&'a self, session: &'a mut SessionSetup) -> BoxFuture<'a, ()>;
+    fn configure<'a>(&'a self, setup: &'a mut ConfigSetup) -> BoxFuture<'a, ()>;
     fn session_end(&self, ctx: &Context);
     fn before_prompt<'a>(
         &'a self,
@@ -212,6 +221,9 @@ pub trait DynExtension: Send + Sync {
 impl<T: Extension> DynExtension for T {
     fn session_start<'a>(&'a self, session: &'a mut SessionSetup) -> BoxFuture<'a, ()> {
         Box::pin(Extension::session_start(self, session))
+    }
+    fn configure<'a>(&'a self, setup: &'a mut ConfigSetup) -> BoxFuture<'a, ()> {
+        Box::pin(Extension::configure(self, setup))
     }
     fn session_end(&self, ctx: &Context) {
         Extension::session_end(self, ctx)
@@ -289,11 +301,21 @@ pub struct SessionSetup {
     /// The session continues a stored one (ACP `session/load` or
     /// `session/resume`); its history is in `ctx.store()`.
     pub resumed: bool,
-    /// Profiles the user can switch between; starts with `Profile::write`.
-    /// Extensions add their own (or hide their tools in `write`).
+}
+
+/// What `Extension::configure` sets.
+pub struct ConfigSetup {
+    pub ctx: Context,
+    /// The merged config; `None` for an agent without a config dir.
+    pub config: Option<Arc<Value>>,
+    /// Profiles the user can switch between; starts with `Profile::write`
+    /// and `Profile::read_only`.
     pub profiles: Vec<Profile>,
     /// Features the user can turn on and off; starts with the `features` config.
     pub features: Vec<Feature>,
+    /// Appended to the system prompt after the `session_start` text;
+    /// starts empty.
+    pub system: String,
 }
 
 /// MCP servers the ACP client sent with `session/new`, `session/load` or
@@ -470,7 +492,8 @@ struct Inner {
     session_id: SessionId,
     cwd: PathBuf,
     frontend: Arc<dyn Frontend>,
-    registry: Registry,
+    /// Changes with the `models` config, see `Agent::run`.
+    registry: Mutex<Registry>,
     /// Messages for the model: (text, trigger_turn).
     inbox: Mutex<Vec<(String, bool)>>,
     /// Set by `Context::stop`, read by the agent loop.
@@ -547,7 +570,7 @@ impl Context {
             sandbox: Mutex::new(Some(Policy::base(std::slice::from_ref(&cwd)))),
             cwd,
             frontend,
-            registry,
+            registry: Mutex::new(registry),
             inbox: Mutex::default(),
             stop: Mutex::default(),
             compact: Mutex::default(),
@@ -946,8 +969,13 @@ impl Context {
         }
     }
 
-    pub fn registry(&self) -> &Registry {
-        &self.0.registry
+    /// The providers and models the session may use.
+    pub fn registry(&self) -> Registry {
+        self.0.registry.lock().unwrap().clone()
+    }
+
+    pub(crate) fn set_registry(&self, registry: Registry) {
+        *self.0.registry.lock().unwrap() = registry;
     }
 
     pub fn emit(&self, event: AgentEvent<'_>) {
@@ -1092,7 +1120,7 @@ impl Context {
     /// One-off completion outside the conversation, e.g. to answer from
     /// search results. `SessionInfo::cheap_model` is a good model for it.
     pub async fn complete(&self, model: &ModelSpec, system: &str, prompt: &str) -> Result<String> {
-        let provider = self.0.registry.resolve(model)?;
+        let provider = self.registry().resolve(model)?;
         let mut stream = self.stream(
             &*provider,
             model,
