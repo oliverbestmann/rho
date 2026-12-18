@@ -1,18 +1,14 @@
-import { NgTemplateOutlet } from '@angular/common';
-import { Component, input, TemplateRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Acp } from '../acp';
 import { ChatMessage } from './message';
 import { FooterActions } from './footer-actions';
 
-/** Renders the footer buttons, as the session view does. */
-@Component({
-  imports: [NgTemplateOutlet],
-  template: '<ng-container [ngTemplateOutlet]="actions()" />',
-})
-class Outlet {
-  readonly actions = input<TemplateRef<unknown>>();
+/** The buttons that take the composer's place, rendered as the session view does. */
+function footerButtons() {
+  const view = TestBed.inject(FooterActions).shown()!.createEmbeddedView(undefined);
+  view.detectChanges();
+  return view.rootNodes.filter((n): n is HTMLButtonElement => n instanceof HTMLButtonElement);
 }
 
 async function render(text: string) {
@@ -24,9 +20,6 @@ async function render(text: string) {
   const el = fixture.nativeElement as HTMLElement;
   return { el, stable: () => fixture.whenStable() };
 }
-
-const button = (el: HTMLElement, text: string) =>
-  [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!;
 
 describe('ChatMessage comments', () => {
   beforeEach(() => localStorage.clear());
@@ -54,15 +47,13 @@ describe('ChatMessage comments', () => {
     expect(el.querySelector('app-plan-comments')).toBeNull();
 
     // Cancel and Send take the composer's place.
-    const footer = TestBed.inject(FooterActions);
-    const outlet = TestBed.createComponent(Outlet);
-    outlet.componentRef.setInput('actions', footer.shown());
-    await outlet.whenStable();
-    button(outlet.nativeElement as HTMLElement, 'Send 1 comment').click();
+    footerButtons()
+      .find((b) => b.textContent?.includes('Send 1 comment'))!
+      .click();
     expect(send).toHaveBeenCalledWith('s', 'Comments on your response:\n\n> - item\n\nwhy?');
     await again.stable();
     expect(again.el.querySelector('app-plan-comments')).toBeNull();
-    expect(footer.shown()).toBeUndefined();
+    expect(TestBed.inject(FooterActions).shown()).toBeUndefined();
     expect(localStorage.length).toBe(0);
   });
 });

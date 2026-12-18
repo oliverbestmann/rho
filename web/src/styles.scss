@@ -163,6 +163,12 @@ app-plan-comments .block {
   }
 }
 
+// A plan's title reads as a small heading over the answer-like plan (ADR 0093).
+app-ask-card app-plan-comments :is(h1, h2) {
+  font-size: 18px;
+  font-weight: 650;
+}
+
 .comment-text {
   cursor: pointer;
   white-space: pre-wrap;

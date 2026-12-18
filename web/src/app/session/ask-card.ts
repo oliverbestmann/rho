@@ -1,4 +1,15 @@
-import { Component, computed, inject, input, resource, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  resource,
+  signal,
+  TemplateRef,
+  untracked,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { TextFieldModule } from '@angular/cdk/text-field';
@@ -6,6 +17,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatRadioModule } from '@angular/material/radio';
 import { Acp, Ask } from '../acp';
@@ -13,6 +25,7 @@ import { MarkdownPipe } from '../markdown';
 import { drafts, written } from '../review/drafts';
 import { diffLink, Diffs, totals } from '../review/diffs';
 import { PlanComments, planBlocks, planMessage } from './plan-comments';
+import { FooterActions } from './footer-actions';
 import { blockText, rhoTool } from './session-state';
 import { toolBody } from './tool-body';
 
@@ -40,69 +53,92 @@ interface Field {
     MatCardModule,
     MatCheckboxModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatRadioModule,
   ],
   template: `
     @let a = ask();
-    <mat-card appearance="outlined">
-      @if (a.kind === 'permission') {
-        <mat-card-header>
-          @if (review()) {
-            <div class="heading">
-              <mat-card-subtitle>Review requested</mat-card-subtitle>
-              <mat-card-title>{{ call()?.title }}</mat-card-title>
-            </div>
-          } @else {
-            <mat-card-title>{{ a.request.toolCall.title }}</mat-card-title>
-          }
-        </mat-card-header>
-        @let callId = a.request.toolCall.toolCallId;
-        @if (plan(); as plan) {
-          <mat-card-content class="markdown">
-            <app-plan-comments [plan]="plan" [(comments)]="planComments" />
-          </mat-card-content>
-        } @else if (review()) {
-          <mat-card-content class="review">
-            @if (diff.value(); as files) {
-              @let t = totals(files);
-              <div class="summary">
-                {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} ·
-                <span class="adds">+{{ t.adds }}</span>
-                <span class="dels">−{{ t.dels }}</span>
-              </div>
-              @for (f of files.slice(0, 5); track $index) {
-                <div class="file">
-                  <span class="path">{{ f.path }}</span>
-                  <span class="adds">+{{ f.adds }}</span>
-                  <span class="dels">−{{ f.dels }}</span>
-                </div>
-              }
-              @if (files.length > 5) {
-                <div class="more">and {{ files.length - 5 }} more</div>
-              }
-            } @else if (diff.error()) {
-              <div class="more">Diff not available</div>
+    @if (plan(); as plan) {
+      <!-- A plan reads like an answer; its buttons take the composer's place (ADR 0093). -->
+      <div class="plan-head">
+        <span class="avatar"><mat-icon>checklist</mat-icon></span>
+        <span><b>Plan</b> · waiting for your approval</span>
+      </div>
+      <div class="markdown">
+        <app-plan-comments [plan]="plan" [(comments)]="planComments" />
+      </div>
+      <ng-template #planActions>
+        @let n = planCount();
+        @if (a.kind === 'permission') {
+          @for (o of a.request.options; track o.optionId) {
+            @if (!o.kind.startsWith('allow')) {
+              <button
+                matButton="outlined"
+                (click)="
+                  n
+                    ? sendPlanComments()
+                    : a.answer({ outcome: { outcome: 'selected', optionId: o.optionId } })
+                "
+              >
+                Request changes{{ n ? ' (' + n + ')' : '' }}
+              </button>
             }
-          </mat-card-content>
-        } @else if (details(); as details) {
-          <mat-card-content class="markdown" [innerHTML]="details | markdown" />
-        }
-        <mat-card-actions align="end">
-          @let commented = plan() ? planCount() : 0;
-          @if (review()) {
-            <a class="open" matButton="filled" [routerLink]="['review', callId]"> Open review </a>
           }
           @for (o of a.request.options; track o.optionId) {
-            @if (commented && o.kind.startsWith('reject')) {
-              <button matButton="outlined" (click)="sendPlanComments()">
-                Request changes ({{ commented }})
-              </button>
-            } @else if (commented && o.kind.startsWith('allow')) {
+            @if (o.kind.startsWith('allow')) {
               <button matButton="filled" (click)="approvePlan(o.optionId)">
-                {{ o.name }} with comments
+                <mat-icon>check</mat-icon>{{ o.name }}
               </button>
+            }
+          }
+        }
+      </ng-template>
+    } @else {
+      <mat-card appearance="outlined">
+        @if (a.kind === 'permission') {
+          <mat-card-header>
+            @if (review()) {
+              <div class="heading">
+                <mat-card-subtitle>Review requested</mat-card-subtitle>
+                <mat-card-title>{{ call()?.title }}</mat-card-title>
+              </div>
             } @else {
+              <mat-card-title>{{ a.request.toolCall.title }}</mat-card-title>
+            }
+          </mat-card-header>
+          @let callId = a.request.toolCall.toolCallId;
+          @if (review()) {
+            <mat-card-content class="review">
+              @if (diff.value(); as files) {
+                @let t = totals(files);
+                <div class="summary">
+                  {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} ·
+                  <span class="adds">+{{ t.adds }}</span>
+                  <span class="dels">−{{ t.dels }}</span>
+                </div>
+                @for (f of files.slice(0, 5); track $index) {
+                  <div class="file">
+                    <span class="path">{{ f.path }}</span>
+                    <span class="adds">+{{ f.adds }}</span>
+                    <span class="dels">−{{ f.dels }}</span>
+                  </div>
+                }
+                @if (files.length > 5) {
+                  <div class="more">and {{ files.length - 5 }} more</div>
+                }
+              } @else if (diff.error()) {
+                <div class="more">Diff not available</div>
+              }
+            </mat-card-content>
+          } @else if (details(); as details) {
+            <mat-card-content class="markdown" [innerHTML]="details | markdown" />
+          }
+          <mat-card-actions align="end">
+            @if (review()) {
+              <a class="open" matButton="filled" [routerLink]="['review', callId]"> Open review </a>
+            }
+            @for (o of a.request.options; track o.optionId) {
               <button
                 [matButton]="o.kind.startsWith('allow') && !review() ? 'filled' : 'outlined'"
                 (click)="a.answer({ outcome: { outcome: 'selected', optionId: o.optionId } })"
@@ -110,87 +146,112 @@ interface Field {
                 {{ o.name }}
               </button>
             }
-          }
-        </mat-card-actions>
-      } @else {
-        <mat-card-content class="markdown" [innerHTML]="a.request.message | markdown" />
-        <mat-card-content class="fields">
-          @for (f of fields(); track f.key) {
-            @if (f.type === 'boolean') {
-              <mat-checkbox [checked]="!!values()[f.key]" (change)="set(f.key, $event.checked)">
-                {{ f.title }}
-              </mat-checkbox>
-            } @else if (f.type === 'choice' || f.type === 'multi') {
-              <div class="choice">
-                <div class="question">
+          </mat-card-actions>
+        } @else {
+          <mat-card-content class="markdown" [innerHTML]="a.request.message | markdown" />
+          <mat-card-content class="fields">
+            @for (f of fields(); track f.key) {
+              @if (f.type === 'boolean') {
+                <mat-checkbox [checked]="!!values()[f.key]" (change)="set(f.key, $event.checked)">
                   {{ f.title }}
-                  @if (f.required) {
-                    *
+                </mat-checkbox>
+              } @else if (f.type === 'choice' || f.type === 'multi') {
+                <div class="choice">
+                  <div class="question">
+                    {{ f.title }}
+                    @if (f.required) {
+                      *
+                    }
+                  </div>
+                  @if (f.description) {
+                    <div class="hint">{{ f.description }}</div>
                   }
-                </div>
-                @if (f.description) {
-                  <div class="hint">{{ f.description }}</div>
-                }
-                @if (f.type === 'choice') {
-                  <mat-radio-group [value]="values()[f.key]" (change)="set(f.key, $event.value)">
+                  @if (f.type === 'choice') {
+                    <mat-radio-group [value]="values()[f.key]" (change)="set(f.key, $event.value)">
+                      @for (o of f.options; track o.value) {
+                        <mat-radio-button [value]="o.value">
+                          <div>{{ o.title }}</div>
+                          @if (o.description) {
+                            <div class="hint">{{ o.description }}</div>
+                          }
+                        </mat-radio-button>
+                      }
+                    </mat-radio-group>
+                  } @else {
                     @for (o of f.options; track o.value) {
-                      <mat-radio-button [value]="o.value">
+                      <mat-checkbox
+                        [checked]="picked(f.key, o.value)"
+                        (change)="toggle(f.key, o.value, $event.checked)"
+                      >
                         <div>{{ o.title }}</div>
                         @if (o.description) {
                           <div class="hint">{{ o.description }}</div>
                         }
-                      </mat-radio-button>
+                      </mat-checkbox>
                     }
-                  </mat-radio-group>
-                } @else {
-                  @for (o of f.options; track o.value) {
-                    <mat-checkbox
-                      [checked]="picked(f.key, o.value)"
-                      (change)="toggle(f.key, o.value, $event.checked)"
-                    >
-                      <div>{{ o.title }}</div>
-                      @if (o.description) {
-                        <div class="hint">{{ o.description }}</div>
-                      }
-                    </mat-checkbox>
                   }
-                }
-              </div>
-            } @else {
-              <mat-form-field subscriptSizing="dynamic">
-                <mat-label>{{ f.title }}</mat-label>
-                @if (f.type === 'number') {
-                  <input
-                    matInput
-                    type="number"
-                    [required]="f.required"
-                    [value]="values()[f.key] ?? ''"
-                    (input)="set(f.key, $any($event.target).value)"
-                  />
-                } @else {
-                  <textarea
-                    matInput
-                    cdkTextareaAutosize
-                    [required]="f.required"
-                    [value]="values()[f.key] ?? ''"
-                    (input)="set(f.key, $any($event.target).value)"
-                  ></textarea>
-                }
-                @if (f.description) {
-                  <mat-hint>{{ f.description }}</mat-hint>
-                }
-              </mat-form-field>
+                </div>
+              } @else {
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>{{ f.title }}</mat-label>
+                  @if (f.type === 'number') {
+                    <input
+                      matInput
+                      type="number"
+                      [required]="f.required"
+                      [value]="values()[f.key] ?? ''"
+                      (input)="set(f.key, $any($event.target).value)"
+                    />
+                  } @else {
+                    <textarea
+                      matInput
+                      cdkTextareaAutosize
+                      [required]="f.required"
+                      [value]="values()[f.key] ?? ''"
+                      (input)="set(f.key, $any($event.target).value)"
+                    ></textarea>
+                  }
+                  @if (f.description) {
+                    <mat-hint>{{ f.description }}</mat-hint>
+                  }
+                </mat-form-field>
+              }
             }
-          }
-        </mat-card-content>
-        <mat-card-actions align="end">
-          <button matButton="outlined" (click)="a.answer({ action: 'decline' })">Decline</button>
-          <button matButton="filled" [disabled]="!valid()" (click)="submit()">Submit</button>
-        </mat-card-actions>
-      }
-    </mat-card>
+          </mat-card-content>
+          <mat-card-actions align="end">
+            <button matButton="outlined" (click)="a.answer({ action: 'decline' })">Decline</button>
+            <button matButton="filled" [disabled]="!valid()" (click)="submit()">Submit</button>
+          </mat-card-actions>
+        }
+      </mat-card>
+    }
   `,
   styles: `
+    .plan-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font: var(--mat-sys-body-small);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .plan-head b {
+      color: var(--mat-sys-on-surface);
+      font-weight: 600;
+    }
+    .avatar {
+      display: grid;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+    }
+    .avatar mat-icon {
+      font-size: 17px;
+      width: 17px;
+      height: 17px;
+    }
     mat-card {
       border-color: var(--mat-sys-tertiary);
     }
@@ -275,6 +336,17 @@ export class AskCard {
     () => `rho.plan-comments.${this.ask().sessionId}.${this.askedId()}`,
   );
   protected readonly planCount = computed(() => written(this.planComments()).length);
+  private readonly planActions = viewChild('planActions', { read: TemplateRef });
+  private readonly footer = inject(FooterActions);
+
+  constructor() {
+    effect((cleanup) => {
+      const actions = this.planActions();
+      if (!actions) return;
+      untracked(() => this.footer.claim(actions));
+      cleanup(() => this.footer.release(actions));
+    });
+  }
   private readonly askedId = computed(() => {
     const a = this.ask();
     return a.kind === 'permission' ? a.request.toolCall.toolCallId : '';
@@ -305,6 +377,7 @@ export class AskCard {
   protected async approvePlan(optionId: string) {
     const a = this.ask();
     if (a.kind !== 'permission') return;
+    if (!this.planCount()) return a.answer({ outcome: { outcome: 'selected', optionId } });
     const text = planMessage(
       planBlocks(this.plan()),
       this.planComments(),

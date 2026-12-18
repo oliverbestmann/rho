@@ -6,6 +6,7 @@ import { parseDiff } from '../review/diff';
 import { Diffs } from '../review/diffs';
 import { Acp } from '../acp';
 import { AskCard } from './ask-card';
+import { FooterActions } from './footer-actions';
 
 async function render(ask: Ask, call?: acp.ToolCall) {
   const fixture = TestBed.createComponent(AskCard);
@@ -16,6 +17,13 @@ async function render(ask: Ask, call?: acp.ToolCall) {
 }
 
 const buttons = (el: HTMLElement) => [...el.querySelectorAll('button')];
+
+/** The buttons that take the composer's place, rendered as the session view does. */
+function footerButtons() {
+  const view = TestBed.inject(FooterActions).shown()!.createEmbeddedView(undefined);
+  view.detectChanges();
+  return view.rootNodes.filter((n): n is HTMLButtonElement => n instanceof HTMLButtonElement);
+}
 
 describe('AskCard', () => {
   it('answers a permission request with the chosen option', async () => {
@@ -108,7 +116,7 @@ describe('AskCard', () => {
     await stable();
     expect(el.querySelector('textarea')).toBeNull();
     expect(el.querySelector('.comment-text')?.textContent).toBe('why?');
-    const request = buttons(el).find((b) => b.textContent?.includes('Request changes (1)'))!;
+    const request = footerButtons().find((b) => b.textContent?.includes('Request changes (1)'))!;
     request.click();
     expect(answer).toHaveBeenCalledWith({ outcome: { outcome: 'selected', optionId: 'reject' } });
   });
@@ -146,8 +154,8 @@ describe('AskCard', () => {
     area.value = 'carefully';
     area.dispatchEvent(new Event('input'));
     await stable();
-    buttons(el)
-      .find((b) => b.textContent?.includes('Approve with comments'))!
+    footerButtons()
+      .find((b) => b.textContent?.includes('Approve'))!
       .click();
     await stable();
     expect(steer).toHaveBeenCalledWith(

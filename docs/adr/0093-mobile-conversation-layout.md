@@ -58,6 +58,11 @@ The design was worked out as static mockups, kept in
   there are no Delete or Done buttons. Clearing the field deletes a
   comment. Drafts stay when the mode closes, as before. Diagrams show drawn
   in comment mode and plans.
+- **Plans read like answers.** A plan for approval has no card: a small
+  header ("Plan · waiting for your approval") stands above it, and its
+  headings are 18 px. In the footer, Request changes rejects the plan, with
+  the comments if there are any; Approve sends the comments along, as
+  before.
 - **Questions in the feed.** All questions stay open at once, in the
   conversation, without a card: options are tiles, the own answer is a
   dashed row that opens a field.
