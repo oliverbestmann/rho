@@ -36,7 +36,10 @@ The design was worked out as static mockups, kept in
 - **Composer.** Attach image is the left button. While a turn runs, stop
   shows; once there is text, a queue button joins it and attach hides, so
   the field keeps its width. rho queues text only, so images still wait
-  until the turn ends. Queued messages sit in a list above the field.
+  until the turn ends. Queued messages sit in a list above the field; each
+  keeps its three actions (steer into the turn, stop and send now, remove).
+  The footer has the page's surface colour with a line on top, and the field
+  the container colour.
 - **Actions take the composer's place.** In comment mode, during a plan
   approval and while questions wait, their buttons (Cancel and Send,
   Request changes and Approve, Decline and Submit) replace the composer, so

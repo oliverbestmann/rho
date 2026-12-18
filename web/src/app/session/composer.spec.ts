@@ -67,6 +67,24 @@ describe('Composer', () => {
     expect(queue.disabled).toBe(true);
   });
 
+  it('shows stop while a turn runs, and queue instead of attach once there is text', async () => {
+    const fixture = TestBed.createComponent(Composer);
+    fixture.componentRef.setInput('draft', '');
+    fixture.componentRef.setInput('ready', true);
+    fixture.componentRef.setInput('running', true);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const labels = () =>
+      [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Attach image', 'Stop']);
+    fixture.componentRef.setInput('draft', 'more');
+    await fixture.whenStable();
+    expect(labels()).toEqual(['Stop', 'Queue']);
+    fixture.componentRef.setInput('running', false);
+    await fixture.whenStable();
+    expect(labels()).toEqual(['Attach image', 'Send']);
+  });
+
   it('suggests sessions for @ and inserts the id', async () => {
     const fixture = TestBed.createComponent(Composer);
     const sessions = [

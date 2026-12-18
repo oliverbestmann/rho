@@ -7,10 +7,10 @@ import { MatIconModule } from '@angular/material/icon';
   selector: 'app-queued-list',
   imports: [MatButtonModule, MatIconModule],
   template: `
+    <div class="head"><mat-icon>schedule</mat-icon>Queued · sent when the turn ends</div>
     <ul aria-label="Queued messages">
       @for (text of items(); track $index) {
         <li>
-          <mat-icon class="icon">schedule</mat-icon>
           <span class="text">{{ text }}</span>
           <button
             matIconButton
@@ -34,6 +34,25 @@ import { MatIconModule } from '@angular/material/icon';
     </ul>
   `,
   styles: `
+    :host {
+      display: block;
+      padding: 4px 4px 0 12px;
+      border-radius: 18px;
+      background: var(--mat-sys-surface-container);
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-top: 4px;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-medium);
+    }
+    .head mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
     ul {
       margin: 0;
       padding: 0;
@@ -42,16 +61,7 @@ import { MatIconModule } from '@angular/material/icon';
     li {
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding-left: 12px;
-      color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-body-medium);
-    }
-    .icon {
-      flex: none;
-      font-size: 20px;
-      width: 20px;
-      height: 20px;
     }
     .text {
       flex: 1;

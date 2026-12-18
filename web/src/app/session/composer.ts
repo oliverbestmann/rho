@@ -10,7 +10,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatMenuModule } from '@angular/material/menu';
 
 /** An image to send, as in an ACP image block. */
 export interface Image {
@@ -41,7 +40,6 @@ export function readImage(file: File): Promise<Image> {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatMenuModule,
   ],
   template: `
     @if (images().length) {
@@ -56,21 +54,11 @@ export function readImage(file: File): Promise<Image> {
         }
       </ul>
     }
-    <button matIconButton class="narrow" aria-label="More actions" [matMenuTriggerFor]="more">
-      <mat-icon>more_vert</mat-icon>
-    </button>
-    <mat-menu #more>
-      <button mat-menu-item (click)="file.click()">
-        <mat-icon>image</mat-icon>
-        <span>Attach image</span>
+    @if (!(running() && hasText())) {
+      <button matIconButton aria-label="Attach image" (click)="file.click()">
+        <mat-icon>add_photo_alternate</mat-icon>
       </button>
-      @if (running()) {
-        <button mat-menu-item (click)="cancel.emit()">
-          <mat-icon>stop</mat-icon>
-          <span>Stop</span>
-        </button>
-      }
-    </mat-menu>
+    }
     <mat-form-field subscriptSizing="dynamic" class="field">
       <textarea
         matInput
@@ -110,28 +98,38 @@ export function readImage(file: File): Promise<Image> {
       hidden
       (change)="attach($any($event.target).files); file.value = ''"
     />
-    <button matIconButton class="wide" aria-label="Attach image" (click)="file.click()">
-      <mat-icon>image</mat-icon>
-    </button>
     @if (running()) {
-      <button matIconButton class="wide" aria-label="Stop" (click)="cancel.emit()">
+      <button matIconButton class="stop" aria-label="Stop" (click)="cancel.emit()">
         <mat-icon>stop</mat-icon>
       </button>
+      @if (hasText()) {
+        <button
+          matIconButton
+          class="fill"
+          aria-label="Queue"
+          [disabled]="!canSend()"
+          (click)="send.emit()"
+        >
+          <mat-icon>schedule_send</mat-icon>
+        </button>
+      }
+    } @else {
+      <button
+        matIconButton
+        aria-label="Send"
+        [class.fill]="canSend()"
+        [disabled]="!canSend()"
+        (click)="send.emit()"
+      >
+        <mat-icon>send</mat-icon>
+      </button>
     }
-    <button
-      matIconButton
-      [attr.aria-label]="running() ? 'Queue' : 'Send'"
-      [disabled]="!canSend()"
-      (click)="send.emit()"
-    >
-      <mat-icon>{{ running() ? 'schedule_send' : 'send' }}</mat-icon>
-    </button>
   `,
   styles: `
     :host {
       display: flex;
       flex-wrap: wrap;
-      align-items: center;
+      align-items: flex-end;
       gap: 4px;
     }
     .images {
@@ -162,17 +160,19 @@ export function readImage(file: File): Promise<Image> {
     }
     .field {
       flex: 1;
+      --mat-form-field-filled-container-color: var(--mat-sys-surface-container);
     }
-    .narrow {
-      display: none;
+    /* Centred on a one-line field (57.6 px), and stays at the bottom as it grows. */
+    :host > button {
+      margin-bottom: 9px;
     }
-    @media (max-width: 599px) {
-      .narrow {
-        display: inline-flex;
-      }
-      .wide {
-        display: none;
-      }
+    .stop {
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+    .fill {
+      background: var(--mat-sys-primary);
+      color: var(--mat-sys-on-primary);
     }
     .slash-name {
       font: var(--mat-sys-body-small);
@@ -225,12 +225,12 @@ export class Composer {
       .slice(0, 8);
   });
 
+  protected readonly hasText = computed(() => !!this.draft().trim());
+
   /** rho queues text only, so images wait until the turn ended. */
   protected readonly canSend = computed(
     () =>
-      this.ready() &&
-      !this.locked() &&
-      (this.images().length ? !this.running() : !!this.draft().trim()),
+      this.ready() && !this.locked() && (this.images().length ? !this.running() : this.hasText()),
   );
 
   protected onPaste(e: ClipboardEvent) {
