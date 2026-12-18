@@ -156,6 +156,33 @@ describe('SessionState', () => {
     expect(s.entries()).toEqual([]);
   });
 
+  it('dates steps with the at before them and puts the turn usage on the answer', () => {
+    const s = new SessionState();
+    const at = (ms: number) =>
+      s.apply({ sessionUpdate: 'session_info_update', _meta: { rho: { at: ms } } });
+    at(1000);
+    s.apply({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'hm' } });
+    at(3000);
+    s.apply({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read', status: 'in_progress' });
+    at(3500);
+    s.apply({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' });
+    s.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } });
+    const turn = { requests: 2, prompt: 2030, output: 12, cost: 0.01 };
+    s.apply({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'notice-1',
+      title: 'Turn: 2 requests',
+      _meta: { rho: { turn } },
+    });
+
+    const [thought, call, answer] = s.entries();
+    expect(s.entries().length).toBe(3);
+    expect(thought.kind === 'thought' && thought.at).toBe(1000);
+    expect(call.kind === 'tool' && [call.at, call.end()]).toEqual([3000, 3500]);
+    // Not dated: no at came right before it.
+    expect(answer.kind === 'agent' && [answer.at, answer.turn?.()]).toEqual([undefined, turn]);
+  });
+
   it('renders an image block as a markdown data URL', () => {
     const md = blockText({ type: 'image', mimeType: 'image/png', data: 'AAAA' });
     expect(md.trim()).toBe('![image](data:image/png;base64,AAAA)');

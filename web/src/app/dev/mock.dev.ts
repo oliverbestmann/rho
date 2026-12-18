@@ -25,6 +25,8 @@ interface Session {
   steered: string[];
   /** Stops the running turn. */
   stop?: AbortController;
+  /** The time history steps are dated with; live steps take the real time. */
+  clock: number;
   /** A plan approval or question form waiting for an answer. */
   asked?: { method: string; params: Json; answer(result: Json | undefined): void };
 }
@@ -53,6 +55,7 @@ class World {
       running: false,
       queue: [],
       steered: [],
+      clock: Date.parse(info.updatedAt ?? '') - 3_600_000 || Date.now(),
     };
     this.sessions.set(info.sessionId, s);
     return s;
@@ -119,7 +122,11 @@ class World {
 
   /** Plays a script; without `live` at once and into the history only. */
   async play(s: Session, script: Script, live: boolean, abort?: AbortSignal, slow = 1) {
-    const wait = (ms: number) => (live ? sleep(ms * slow, abort) : Promise.resolve());
+    const wait = (ms: number) => {
+      if (live) return sleep(ms * slow, abort);
+      s.clock += ms;
+      return Promise.resolve();
+    };
     for (const step of script) {
       for (const text of s.steered.splice(0)) this.emit(s, userChunk(text));
       if (step.kind !== 'ask') await this.step(s, step, live, wait);
@@ -128,12 +135,25 @@ class World {
     }
   }
 
+  /** `_meta.rho.at`, which dates the next update like rho does for live steps. */
+  private dated(s: Session, live: boolean) {
+    const at = live ? Date.now() : s.clock;
+    this.emit(s, { sessionUpdate: 'session_info_update', _meta: { rho: { at } } });
+  }
+
   private async step(
     s: Session,
     step: Exclude<Step, { kind: 'ask' }>,
     live: boolean,
     wait: (ms: number) => Promise<void>,
   ) {
+    if (
+      step.kind === 'start' ||
+      step.kind === 'end' ||
+      step.kind === 'think' ||
+      step.kind === 'say'
+    )
+      this.dated(s, live);
     switch (step.kind) {
       case 'prompt':
         this.emit(s, userChunk(step.text));
@@ -155,10 +175,12 @@ class World {
           this.emit(s, { sessionUpdate, content: { type: 'text', text: piece } });
           await wait(step.kind === 'think' ? 90 : 35);
         }
+        if (!live) s.clock += step.text.length * 25;
         return;
       }
       case 'tool': {
         const { call, output, ms = 600 } = step;
+        this.dated(s, live);
         this.emit(s, { sessionUpdate: 'tool_call', ...call, status: 'in_progress' });
         for (const line of output ?? []) {
           await wait(ms / Math.max(1, output!.length));
@@ -169,6 +191,7 @@ class World {
           });
         }
         if (!output) await wait(ms);
+        this.dated(s, live);
         this.emit(s, {
           sessionUpdate: 'tool_call_update',
           toolCallId: call.toolCallId,
@@ -176,7 +199,22 @@ class World {
         });
         return;
       }
-      case 'usage':
+      case 'usage': {
+        // rho's `Turn: …` note, with what the turn used in `_meta.rho.turn`.
+        const turn = {
+          requests: 3,
+          prompt: step.used * 0.9,
+          output: step.used * 0.1,
+          cost: step.cost,
+        };
+        this.emit(s, {
+          sessionUpdate: 'tool_call',
+          toolCallId: `notice-${++this.seq}`,
+          title: `Turn: 3 requests · 12.0s · input ${turn.prompt} (90% cached, 0 written) · output ${turn.output} · $${step.cost}`,
+          kind: 'other',
+          status: 'completed',
+          _meta: { rho: { turn } },
+        });
         this.emit(s, {
           sessionUpdate: 'usage_update',
           used: step.used,
@@ -196,6 +234,7 @@ class World {
           },
         });
         return;
+      }
       case 'title':
         s.info = { ...s.info, title: step.title };
         this.emit(s, { sessionUpdate: 'session_info_update', title: step.title });

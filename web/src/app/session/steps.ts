@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal, WritableSignal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, WritableSignal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
@@ -15,10 +15,13 @@ import { hasBody, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
 
 /** A thinking block or a tool call: one step of a turn. */
 export type Step =
-  { kind: 'thought'; text: WritableSignal<string> } | Extract<Entry, { kind: 'tool' }>;
+  { kind: 'thought'; text: WritableSignal<string>; at?: number } | Extract<Entry, { kind: 'tool' }>;
 
-/** The entries of a session, with the steps between two messages as one group (ADR 0093). */
-export type Item = Entry | { kind: 'steps'; steps: Step[] };
+/**
+ * The entries of a session, with the steps between two messages as one group
+ * (ADR 0093); `end`: when the entry after the group started.
+ */
+export type Item = Entry | { kind: 'steps'; steps: Step[]; end?: number };
 
 /**
  * Groups the steps between messages. ShowImage and ShareFile stay single
@@ -27,11 +30,9 @@ export type Item = Entry | { kind: 'steps'; steps: Step[] };
 export function groupSteps(entries: Entry[]): Item[] {
   const items: Item[] = [];
   for (const entry of entries) {
-    if (entry.kind !== 'thought' && entry.kind !== 'tool') {
-      items.push(entry);
-      continue;
-    }
-    if (entry.kind === 'tool' && shownAlone(entry.call())) {
+    if (entry.kind !== 'thought' && (entry.kind !== 'tool' || shownAlone(entry.call()))) {
+      const last = items.at(-1);
+      if (last?.kind === 'steps' && 'at' in entry) last.end = entry.at;
       items.push(entry);
       continue;
     }
@@ -63,6 +64,15 @@ export function tailLines(output: string, n: number) {
       .slice(-n)
       .join('\n')
   );
+}
+
+/** A duration as the steps show it: "0.2 s", "21 s", "1 min 52 s". */
+export function duration(ms: number) {
+  const s = Math.max(0, ms) / 1000;
+  if (s < 1) return `${s.toFixed(1)} s`;
+  if (s < 60) return `${Math.round(s)} s`;
+  const whole = Math.round(s);
+  return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
 
 /** The Material icon of a step. */
@@ -112,6 +122,11 @@ function stepIcon(step: Step) {
         <b>{{ steps().length }} {{ steps().length === 1 ? 'step' : 'steps' }}</b>
         @if (!open()) {
           · {{ title(steps().at(-1)!) }}
+          @if (live() && took(steps().length - 1); as t) {
+            · {{ t }}
+          }
+        } @else if (total(); as t) {
+          · {{ t }}
         }
       </span>
       @if (live() && !open()) {
@@ -149,6 +164,9 @@ function stepIcon(step: Step) {
               <span class="name">{{ title(step) }}</span>
               @if (current) {
                 <span class="pulse" aria-label="Running"></span>
+              }
+              @if (took($index); as t) {
+                <span class="time">{{ t }}</span>
               }
             </button>
             @if (step.kind === 'tool' && isReview(step.call()) && !asked(step.call())) {
@@ -385,6 +403,17 @@ function stepIcon(step: Step) {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .time {
+      flex: none;
+      margin-left: auto;
+      padding-left: 8px;
+      font-size: 12px;
+      color: var(--mat-sys-outline);
+      font-variant-numeric: tabular-nums;
+    }
+    .pulse + .time {
+      margin-left: 0;
+    }
     .review {
       flex: none;
       margin-right: 4px;
@@ -410,6 +439,8 @@ export class Steps {
   readonly sessionId = input.required<string>();
   /** The running turn works on these steps: the last one shows its last lines. */
   readonly live = input(false);
+  /** When the entry after the steps started, see `Item`. */
+  readonly end = input<number>();
 
   protected readonly open = signal(false);
   /** The steps whose output shows. */
@@ -429,6 +460,44 @@ export class Steps {
     const output = tailLines(step.terminal() ?? '', 5);
     return output ? { kind: 'output' as const, text: output } : undefined;
   });
+
+  /** Ticks every second while live, for the running step's time. */
+  private readonly now = signal(Date.now());
+
+  /** How long the steps took, from the first one's start; undefined if rho did not date them. */
+  protected readonly total = computed(() => {
+    const steps = this.steps();
+    const start = steps[0]?.at;
+    const end = this.end() ?? this.until(steps.length - 1);
+    return start !== undefined && end !== undefined ? duration(end - start) : undefined;
+  });
+
+  constructor() {
+    effect((onCleanup) => {
+      if (!this.live()) return;
+      this.now.set(Date.now());
+      const timer = setInterval(() => this.now.set(Date.now()), 1000);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
+
+  /** How long step `i` took, or runs so far; undefined if unknown. */
+  protected took(i: number) {
+    const start = this.steps()[i]?.at;
+    const end = this.until(i);
+    return start !== undefined && end !== undefined ? duration(end - start) : undefined;
+  }
+
+  /** When step `i` ended: a call's end, a thought's next step; now if it still runs. */
+  private until(i: number) {
+    const steps = this.steps();
+    const step = steps[i];
+    const last = i === steps.length - 1;
+    const end = step.kind === 'tool' ? step.end() : last ? this.end() : steps[i + 1].at;
+    if (end !== undefined) return end;
+    const running = step.kind === 'thought' || this.running(step.call());
+    return this.live() && last && running ? this.now() : undefined;
+  }
 
   protected readonly icon = stepIcon;
   protected readonly logo = toolLogo;

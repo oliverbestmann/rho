@@ -201,16 +201,16 @@ fn insert(c: &Connection, r: &RequestRecord) -> Result<()> {
 
 /// A turn as its `Turn: ...` note reports it.
 #[derive(Debug, PartialEq)]
-struct Turn {
-    requests: u32,
-    usage: Usage,
-    cost: f64,
+pub(crate) struct Turn {
+    pub(crate) requests: u32,
+    pub(crate) usage: Usage,
+    pub(crate) cost: f64,
 }
 
 /// Parses "Turn: 2 requests · 3.4s · input 1,030 (98% cached, 12 written) ·
 /// output 12 · $0.0123" (`agent::usage::turn_report`). The cached share is
 /// rounded, so the cache read tokens are off by up to 0.5% of the input.
-fn parse_turn(title: &str) -> Option<Turn> {
+pub(crate) fn parse_turn(title: &str) -> Option<Turn> {
     let parts: Vec<&str> = title.strip_prefix("Turn: ")?.split(" · ").collect();
     let num = |s: &str| s.replace(',', "").parse::<u64>().ok();
     let field = |prefix: &str| parts.iter().find_map(|p| p.strip_prefix(prefix));

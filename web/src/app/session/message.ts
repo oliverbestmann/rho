@@ -24,6 +24,7 @@ import { linkSessions, MarkdownPipe, SESSION_LINK } from '../markdown';
 import { Settings } from '../settings';
 import { Speech } from './speech';
 import { FooterActions } from './footer-actions';
+import { TurnUsage } from './session-state';
 
 /** A chat bubble, right for the user and left for the agent; a note is plain text. */
 @Component({
@@ -114,6 +115,9 @@ import { FooterActions } from './footer-actions';
             <mat-icon>volume_up</mat-icon>
           </button>
         }
+        @if (turn(); as t) {
+          <span class="usage" [title]="usageDetail(t)">{{ usage(t) }}</span>
+        }
       </div>
     }
   `,
@@ -156,6 +160,13 @@ import { FooterActions } from './footer-actions';
     }
     .actions button:hover {
       background: color-mix(in srgb, currentColor 8%, transparent);
+    }
+    .usage {
+      margin-left: auto;
+      padding-right: 6px;
+      font-size: 12px;
+      color: var(--mat-sys-outline);
+      font-variant-numeric: tabular-nums;
     }
     .actions mat-icon {
       font-size: 18px;
@@ -210,6 +221,8 @@ export class ChatMessage {
   readonly text = input.required<string>();
   /** The session of an agent response, which comments are sent to. */
   readonly sessionId = input('');
+  /** What the turn used, on its answer. */
+  readonly turn = input<TurnUsage>();
   protected readonly done = signal(false);
   /** Kept per session and text: a finished response does not change, entries have no id. */
   private readonly key = computed(() =>
@@ -299,6 +312,17 @@ export class ChatMessage {
     void this.router.navigateByUrl(href);
   }
 
+  /** "12.4k tokens · $0.21". */
+  protected usage(t: TurnUsage) {
+    const cost = t.cost > 0 ? ` · $${t.cost < 0.01 ? '<0.01' : t.cost.toFixed(2)}` : '';
+    return `${tokens(t.prompt + t.output)} tokens${cost}`;
+  }
+
+  protected usageDetail(t: TurnUsage) {
+    const requests = `${t.requests} ${t.requests === 1 ? 'request' : 'requests'}`;
+    return `${requests}, input ${t.prompt.toLocaleString()} (cache included), output ${t.output.toLocaleString()}`;
+  }
+
   protected copied(ok: boolean) {
     if (!ok) return;
     this.done.set(true);
@@ -311,4 +335,11 @@ function hash(text: string) {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(16);
+}
+
+/** A token count like "950", "12.4k" or "1.7M". */
+export function tokens(n: number) {
+  if (n < 1000) return `${n}`;
+  if (n < 999_950) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
 }

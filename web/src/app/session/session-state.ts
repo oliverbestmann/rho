@@ -2,7 +2,14 @@ import { signal, WritableSignal } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 
 export type Entry =
-  | { kind: 'user' | 'agent' | 'thought'; text: WritableSignal<string> }
+  | {
+      kind: 'user' | 'agent' | 'thought';
+      text: WritableSignal<string>;
+      /** When it started, in ms since the epoch; rho dates live steps with `_meta.rho.at`. */
+      at?: number;
+      /** What the turn used, on its answer (the last agent text); from `_meta.rho.turn`. */
+      turn?: WritableSignal<TurnUsage | undefined>;
+    }
   /** A notice from rho shown as text, from `_meta.rho.note`; `cls` from `_meta.rho.class`, e.g. `hint`. */
   | { kind: 'note'; text: WritableSignal<string>; cls?: string }
   | {
@@ -10,6 +17,9 @@ export type Entry =
       call: WritableSignal<acp.ToolCall>;
       /** Terminal output, from rho's `_meta.terminal_output`; undefined if not a terminal. */
       terminal: WritableSignal<string | undefined>;
+      /** When it started and ended, in ms since the epoch, see `at` above. */
+      at?: number;
+      end: WritableSignal<number | undefined>;
     };
 
 /** The transcript of one session, built from its `session/update`s. */
@@ -34,6 +44,8 @@ export class SessionState {
   /** Filled from the browser's copy, which has older entries than shown, see `restore`. */
   readonly earlier = signal(false);
   private readonly tools = new Map<string, Extract<Entry, { kind: 'tool' }>>();
+  /** From the `_meta.rho.at` before the update that it dates. */
+  private at: number | undefined;
 
   /** A `session/update` from rho. */
   receive(n: acp.SessionNotification) {
@@ -62,9 +74,11 @@ export class SessionState {
   }
 
   apply(u: acp.SessionUpdate) {
+    const at = this.at;
+    this.at = undefined;
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
-        this.chunk('user', u.content);
+        this.chunk('user', u.content, at);
         break;
       case 'agent_message_chunk': {
         // A note comes whole, in one chunk: never merged with its neighbors.
@@ -73,15 +87,23 @@ export class SessionState {
         const cls = typeof rho?.['class'] === 'string' ? rho['class'] : undefined;
         if (rho?.['note'] === true)
           this.entries.update((e) => [...e, { kind: 'note', text: signal(text), cls }]);
-        else this.chunk('agent', u.content);
+        else this.chunk('agent', u.content, at);
         break;
       }
       case 'agent_thought_chunk':
-        this.chunk('thought', u.content);
+        this.chunk('thought', u.content, at);
         break;
       case 'tool_call': {
         const { sessionUpdate: _, ...call } = u;
+        // A turn's `Turn: …` note: shown under its answer.
+        const turn = rhoMeta(u._meta)?.['turn'] as TurnUsage | undefined;
+        const answer = turn && this.answer();
+        if (answer) {
+          answer.turn!.set(turn);
+          break;
+        }
         const tool = this.tool(call.toolCallId);
+        tool.at ??= at;
         tool.call.set(call);
         if (u._meta?.['terminal_info']) tool.terminal.set('');
         this.terminal(tool, u._meta);
@@ -94,10 +116,14 @@ export class SessionState {
         const set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v != null));
         const tool = this.tool(u.toolCallId);
         tool.call.update((c) => ({ ...c, ...set }));
+        if (at !== undefined && (u.status === 'completed' || u.status === 'failed'))
+          tool.end.set(at);
         this.terminal(tool, u._meta);
         break;
       }
       case 'session_info_update': {
+        const dated = rhoMeta(u._meta)?.['at'];
+        if (typeof dated === 'number') this.at = dated;
         if (u.title) this.title.set(u.title);
         const running = rhoRunning(u._meta);
         if (running !== undefined) this.running.set(running);
@@ -128,11 +154,25 @@ export class SessionState {
     this.entries.update((e) => [...e, { kind, text: signal(text) }]);
   }
 
-  private chunk(kind: 'user' | 'agent' | 'thought', content: acp.ContentBlock) {
+  private chunk(kind: 'user' | 'agent' | 'thought', content: acp.ContentBlock, at?: number) {
     const text = blockText(content);
     const last = this.entries().at(-1);
     if (last?.kind === kind) last.text.update((t) => t + text);
-    else this.entries.update((e) => [...e, { kind, text: signal(text) }]);
+    else {
+      const turn = kind === 'agent' ? signal<TurnUsage | undefined>(undefined) : undefined;
+      this.entries.update((e) => [...e, { kind, text: signal(text), at, turn }]);
+    }
+  }
+
+  /** The last agent text since the last prompt. */
+  private answer() {
+    const entries = this.entries();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      if (e.kind === 'user') return undefined;
+      if (e.kind === 'agent') return e;
+    }
+    return undefined;
   }
 
   /** The tool call with this id, if known. */
@@ -148,6 +188,7 @@ export class SessionState {
         kind: 'tool' as const,
         call: signal<acp.ToolCall>({ toolCallId: id, title: '' }),
         terminal: signal<string | undefined>(undefined),
+        end: signal<number | undefined>(undefined),
       };
       this.tools.set(id, t);
       this.entries.update((e) => [...e, t]);
@@ -167,6 +208,14 @@ export class SessionState {
 }
 
 type Meta = { [key: string]: unknown } | null | undefined;
+
+/** What a turn used, from `_meta.rho.turn` of its `Turn: …` note; `prompt` includes cached tokens. */
+export interface TurnUsage {
+  requests: number;
+  prompt: number;
+  output: number;
+  cost: number;
+}
 
 /** A prompt queued in rho; `id` removes it with `_rho/unqueue`. */
 export interface Queued {

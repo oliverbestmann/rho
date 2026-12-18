@@ -194,6 +194,30 @@ pub(super) fn usage_update(last: &LastUsage, size: u64) -> SessionUpdate {
     SessionUpdate::UsageUpdate(update)
 }
 
+/// `_meta.rho.turn` of a turn's `Turn: ...` note, so clients can show what
+/// the turn used under its answer (ADR 0093). `prompt` includes the cached
+/// tokens.
+fn turn_meta(turn: &crate::store::Turn) -> Meta {
+    meta(serde_json::json!({ "rho": { "turn": {
+        "requests": turn.requests,
+        "prompt": turn.usage.prompt(),
+        "output": turn.usage.output,
+        "cost": turn.cost,
+    } } }))
+}
+
+/// `_meta.rho.at`: the next update for this session (a tool call, its end,
+/// or the first chunk of a text or thinking block) happened at `at`, in ms
+/// since the Unix epoch. Clients show how long steps took (ADR 0093).
+pub(super) fn at_update(at: std::time::SystemTime) -> SessionUpdate {
+    let ms = at
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().meta(meta(serde_json::json!({ "rho": { "at": ms } }))),
+    )
+}
+
 pub(super) fn image_block(source: &ImageSource) -> ContentBlock {
     let ImageSource::Base64 { media_type, data } = source;
     ContentBlock::Image(ImageContent::new(data.to_string(), media_type.clone()))
@@ -363,9 +387,9 @@ pub(super) fn to_update(
             text,
             is_error,
             card,
-        } => SessionUpdate::ToolCall(
+        } => {
             // Clients update a known tool call id in place.
-            ToolCall::new(
+            let call = ToolCall::new(
                 card.map_or_else(|| format!("notice-{n}"), str::to_string),
                 title,
             )
@@ -375,8 +399,12 @@ pub(super) fn to_update(
                 vec![]
             } else {
                 vec![text.into()]
-            }),
-        ),
+            });
+            SessionUpdate::ToolCall(match crate::store::parse_turn(title) {
+                Some(turn) => call.meta(turn_meta(&turn)),
+                None => call,
+            })
+        }
         AgentEvent::Progress { id, title } => SessionUpdate::ToolCall(
             ToolCall::new(id.to_string(), title)
                 .kind(ToolKind::Other)
@@ -604,6 +632,27 @@ mod tests {
         assert_eq!(note(NoteType::Text)["_meta"]["rho"], json!({"note": true}));
         let message = note(NoteType::Message)["_meta"]["rho"].clone();
         assert_eq!(message, json!({"note": true, "class": "message"}));
+    }
+    #[test]
+    fn turn_notes_carry_the_turn_usage() {
+        let info = |title| {
+            update(
+                AgentEvent::Notice {
+                    kind: NoteType::Info,
+                    title,
+                    text: "",
+                    is_error: false,
+                    card: None,
+                },
+                None,
+            )
+        };
+        let title = "Turn: 2 requests · 3.4s · input 2,030 (50% cached, 1,000 written) · output 12 · $0.0123";
+        assert_eq!(
+            info(title)["_meta"]["rho"]["turn"],
+            json!({"requests": 2, "prompt": 2030, "output": 12, "cost": 0.0123})
+        );
+        assert!(info("Compacted").get("_meta").is_none());
     }
     #[test]
     fn tool_end_sends_the_diff() {

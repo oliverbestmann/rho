@@ -44,13 +44,23 @@
                   <app-message from="user" [text]="entry.text()" />
                 }
                 @case ('agent') {
-                  <app-message from="agent" [text]="entry.text()" [sessionId]="id()" />
+                  <app-message
+                    from="agent"
+                    [text]="entry.text()"
+                    [sessionId]="id()"
+                    [turn]="entry.turn?.()"
+                  />
                 }
                 @case ('note') {
                   <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />
                 }
                 @case ('steps') {
-                  <app-steps [steps]="entry.steps" [sessionId]="id()" [live]="entry === live()" />
+                  <app-steps
+                    [steps]="entry.steps"
+                    [sessionId]="id()"
+                    [live]="entry === live()"
+                    [end]="entry.end"
+                  />
                 }
                 @case ('tool') {
                   <!-- Only ShowImage and ShareFile, see groupSteps. -->

@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use agent_client_protocol::v1::schema::{
     Content, ContentBlock, ContentChunk, CreateElicitationRequest, ElicitationAction,
@@ -30,8 +31,8 @@ use crate::store::SavedTranscript;
 
 use super::queue::Queued;
 use super::update::{
-    LastUsage, Shown, api_run_update, busy_update, form_answers, form_schema, meta, queue_update,
-    reset_update, terminal_output, to_update, usage_update,
+    LastUsage, Shown, api_run_update, at_update, busy_update, form_answers, form_schema, meta,
+    queue_update, reset_update, terminal_output, to_update, usage_update,
 };
 use super::{ConnId, shell};
 
@@ -209,6 +210,17 @@ impl Transcript {
             len: self.entries.last().expect("pushed").len(),
             start: self.dropped,
         }
+    }
+
+    /// `entry` merges into the last entry when pushed.
+    fn continues(&self, entry: &Entry) -> bool {
+        let last = (self.entries.len() > self.epochs[1])
+            .then(|| self.entries.last())
+            .flatten();
+        matches!(
+            (last, entry),
+            (Some(Entry::Text(_)), Entry::Text(_)) | (Some(Entry::Thinking(_)), Entry::Thinking(_))
+        )
     }
 
     /// A compaction: the epoch before the current one is dropped.
@@ -695,6 +707,22 @@ impl AcpFrontend {
             _ => None,
         };
         let mut viewers = self.viewers.lock().unwrap();
+        // Live steps are dated, not the history of a session that opens.
+        let dated = matches!(to, To::All)
+            && match (&ev, &entry) {
+                (AgentEvent::ToolStart { .. } | AgentEvent::ToolEnd { .. }, _) => true,
+                (AgentEvent::Text(_) | AgentEvent::Thinking(_), Some(e)) => {
+                    !self.transcript.lock().unwrap().continues(e)
+                }
+                _ => false,
+            };
+        if dated {
+            let mark = at_update(SystemTime::now());
+            let pos = self.record(mark.clone());
+            for v in viewers.iter_mut() {
+                self.deliver(v, mark.clone(), to, Some(pos));
+            }
+        }
         let pos = entry
             .filter(|_| to.records())
             .map(|entry| self.transcript.lock().unwrap().push(entry));
@@ -1075,6 +1103,70 @@ mod tests {
         assert!(uri.starts_with(IMAGE_REF));
         assert_eq!(frontend.image(uri), Some(image));
         assert_eq!(frontend.image("rho-image:00"), None);
+    }
+
+    #[test]
+    fn live_blocks_and_tool_calls_are_dated() {
+        let frontend = AcpFrontend::new(Path::new("/w"));
+        let (id, name, input) = (
+            ToolCallId::new("t1"),
+            ToolName::new("Read"),
+            serde_json::json!({}),
+        );
+        frontend.send(AgentEvent::Thinking("a"), To::All);
+        frontend.send(AgentEvent::Thinking("b"), To::All);
+        frontend.send(
+            AgentEvent::ToolStart {
+                id: &id,
+                name: &name,
+                input: &input,
+                description: None,
+                kind: Default::default(),
+                titled: false,
+            },
+            To::All,
+        );
+        frontend.send(
+            AgentEvent::ToolEnd {
+                id: &id,
+                output: "ok",
+                is_error: false,
+                diff: None,
+                images: &[],
+                shown: &[],
+            },
+            To::All,
+        );
+        frontend.send(AgentEvent::Text("c"), To::All);
+        // The history of a session that opens has no times.
+        frontend.send(AgentEvent::Thinking("d"), To::Record);
+        let t = frontend.transcript.lock().unwrap();
+        let kinds: Vec<String> = (t.updates(false, None).unwrap())
+            .map(|(u, _)| {
+                let u = serde_json::to_value(&u).unwrap();
+                match u["_meta"]["rho"]["at"].as_u64() {
+                    Some(at) => {
+                        assert!(at > 1_700_000_000_000, "ms since the epoch");
+                        "at".into()
+                    }
+                    None => u["sessionUpdate"].as_str().unwrap().into(),
+                }
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "at",
+                "agent_thought_chunk",
+                "at",
+                "tool_call",
+                "at",
+                "tool_call_update",
+                "at",
+                "agent_message_chunk",
+                "agent_thought_chunk",
+            ]
+        );
     }
 
     #[test]

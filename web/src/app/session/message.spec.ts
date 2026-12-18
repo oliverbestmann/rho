@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Acp } from '../acp';
-import { ChatMessage } from './message';
+import { ChatMessage, tokens } from './message';
 import { FooterActions } from './footer-actions';
 
 /** The buttons that take the composer's place, rendered as the session view does. */
@@ -101,5 +101,11 @@ describe('ChatMessage mermaid', () => {
     await vi.waitFor(() =>
       expect(el.querySelector('app-plan-comments .selected .diagram')).not.toBeNull(),
     );
+  });
+});
+
+describe('tokens', () => {
+  it('counts in k and M', () => {
+    expect([950, 12_400, 999_960, 1_699_571].map(tokens)).toEqual(['950', '12.4k', '1M', '1.7M']);
   });
 });

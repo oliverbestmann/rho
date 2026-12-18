@@ -1,13 +1,14 @@
 import { signal } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { Entry } from './session-state';
-import { groupSteps, tailLines } from './steps';
+import { duration, groupSteps, tailLines } from './steps';
 
 const text = (kind: 'user' | 'agent' | 'thought'): Entry => ({ kind, text: signal('') });
 const tool = (name?: string): Entry => ({
   kind: 'tool',
   call: signal({ toolCallId: 'c', title: 't', _meta: { rho: { tool: name } } } as acp.ToolCall),
   terminal: signal(undefined),
+  end: signal(undefined),
 });
 
 describe('groupSteps', () => {
@@ -19,6 +20,11 @@ describe('groupSteps', () => {
       a,
       { kind: 'steps', steps: [c2] },
     ]);
+  });
+
+  it('ends a group when the next entry started', () => {
+    const [c1, a] = [tool(), { ...text('agent'), at: 5 }];
+    expect(groupSteps([c1, a])).toEqual([{ kind: 'steps', steps: [c1], end: 5 }, a]);
   });
 
   it('keeps ShowImage and ShareFile out of groups', () => {
@@ -35,5 +41,16 @@ describe('tailLines', () => {
   it('keeps the last lines without colour codes or overwritten progress', () => {
     const output = '\x1b[32mok\x1b[0m one\n\ntwo\n10%\r50%\r100%\nthree\r\n';
     expect(tailLines(output, 3)).toBe('two\n100%\nthree');
+  });
+});
+
+describe('duration', () => {
+  it('shows tenths below a second, then seconds, then minutes', () => {
+    expect([200, 4_200, 21_000, 112_000].map(duration)).toEqual([
+      '0.2 s',
+      '4 s',
+      '21 s',
+      '1 min 52 s',
+    ]);
   });
 });

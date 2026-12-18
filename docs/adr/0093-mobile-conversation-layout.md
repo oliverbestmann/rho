@@ -29,7 +29,9 @@ The design was worked out as static mockups, kept in
 - **Live thinking.** While a turn runs, its steps row shows the last five
   lines of the current thinking (or the running tool's last output lines)
   in a small panel that closes when the answer starts. A pulsing dot
-  replaces the "Working…" line then. The running step's seconds wait for rho to send step durations.
+  replaces the "Working…" line then. The closed row shows the running
+  step's title and its seconds so far ("Thinking · 9 s"), counted each
+  second in the browser.
 - **Settings in a sheet.** The summary under the title ("Opus 5.5 · high ·
   write") opens a bottom sheet with the models, thinking as a segmented
   button and the profiles as tiles. The panel under the title is gone.
@@ -87,6 +89,17 @@ The design was worked out as static mockups, kept in
   the diagram's block, in answers and plans. The button sends a `diagram`
   DOM event, because the diagrams are drawn outside Angular. Tables and code
   blocks do not open full screen.
+- **Times and usage from rho.** Before a live tool call, the end of a
+  call, and the first chunk of a text or thinking block, rho sends a
+  `session_info_update` with `_meta.rho.at` (ms since the Unix epoch) that
+  dates the next update. These marks go into the transcript, so a reload
+  keeps the times. A step lasts until its call ends or, for thinking, until
+  the next step or message starts; the opened group shows the total. History
+  rebuilt from the store has no times, and its steps show none. The turn's
+  `Turn: …` notice carries `_meta.rho.turn` (`requests`, `prompt` with the
+  cached tokens, `output`, `cost`); the client shows it under the turn's
+  answer ("12.4k tokens · $0.21") instead of as a step, or as a step when
+  the turn has no answer.
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be
@@ -95,7 +108,8 @@ The design was worked out as static mockups, kept in
 
 ## Consequences
 
-- rho sends step durations and per-turn usage, which the client did not
-  need before.
+- rho sends a time mark before each live step, so transcripts grow by one
+  small update per step. Clients that do not read `_meta.rho` get a
+  `session_info_update` without fields for each step.
 - The design is mobile-first; on a desktop the same layout is centred at
   900 px as before.
