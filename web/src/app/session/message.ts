@@ -19,7 +19,7 @@ import { Router } from '@angular/router';
 import { Acp } from '../acp';
 import { drafts, written } from '../review/drafts';
 import { PlanComments, planBlocks, planMessage } from './plan-comments';
-import { HighlightCode } from '../highlight';
+import { Diagram, HighlightCode } from '../highlight';
 import { linkSessions, MarkdownPipe, SESSION_LINK } from '../markdown';
 import { Settings } from '../settings';
 import { Speech } from './speech';
@@ -39,6 +39,7 @@ import { FooterActions } from './footer-actions';
   host: {
     '[class]': "from() + ' ' + cls()",
     '[class.commenting]': 'commenting()',
+    '(diagram)': 'commentable($any($event).detail)',
   },
   template: `
     @let html = linked() | markdown;
@@ -53,7 +54,7 @@ import { FooterActions } from './footer-actions';
     ></div>
     @if (commenting()) {
       <div class="markdown">
-        <app-plan-comments [plan]="text()" [(comments)]="comments" />
+        <app-plan-comments [plan]="text()" [(comments)]="comments" [(selected)]="selected" />
       </div>
     }
     <!-- In the composer's place while commenting, see FooterActions. -->
@@ -221,6 +222,8 @@ export class ChatMessage {
     this.key();
     return untracked(() => this.commented() > 0);
   });
+  /** The block whose comment is open in comment mode. */
+  protected readonly selected = signal<number | undefined>(undefined);
   private readonly acp = inject(Acp);
   private readonly router = inject(Router);
   /** The text with `@<session id>` mentions as links named by the session title. */
@@ -275,9 +278,22 @@ export class ChatMessage {
     await this.acp.send(this.sessionId(), text);
   }
 
-  /** Session links open in the app, not in a new tab. */
+  /** A diagram opened full screen offers a comment on its block. */
+  protected commentable(diagram: Diagram) {
+    if (this.from() !== 'agent') return;
+    const i = planBlocks(this.text()).findIndex((b) => b.raw.includes(diagram.source.trim()));
+    if (i < 0) return;
+    diagram.comment = () => {
+      this.commenting.set(true);
+      this.selected.set(i);
+    };
+  }
+
+  /** Session links open in the app, not in a new tab; a tap on a diagram shows it full screen. */
   protected follow(e: MouseEvent) {
-    const href = (e.target as Element).closest('a')?.getAttribute('href');
+    const target = e.target as Element;
+    if (!target.closest('button')) target.closest('.diagram')?.querySelector('button')?.click();
+    const href = target.closest('a')?.getAttribute('href');
     if (!href?.startsWith(SESSION_LINK)) return;
     e.preventDefault();
     void this.router.navigateByUrl(href);

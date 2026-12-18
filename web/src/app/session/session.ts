@@ -21,9 +21,11 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
+import { MatDialog } from '@angular/material/dialog';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask, Opened } from '../acp';
-import { loadHighlighter } from '../highlight';
+import { Diagram, loadHighlighter } from '../highlight';
+import { DiagramViewer } from './diagram-viewer';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
@@ -64,6 +66,7 @@ import { Working } from './working';
     '(window:resize)': 'checkKeyboard()',
     '(document:focusin)': 'checkKeyboard()',
     '(document:focusout)': 'checkKeyboard()',
+    '(diagram)': 'openDiagram($any($event).detail)',
   },
 })
 export class Session {
@@ -196,6 +199,20 @@ export class Session {
       const field = !!document.activeElement?.matches('textarea, input:not([type=checkbox])');
       const touch = matchMedia('(pointer: coarse)').matches;
       this.keyboard.set(field && touch && innerHeight < screen.height * 0.75);
+    });
+  }
+
+  private readonly dialog = inject(MatDialog);
+
+  protected openDiagram(diagram: Diagram) {
+    this.dialog.open(DiagramViewer, {
+      data: diagram,
+      width: '100vw',
+      height: '100%',
+      maxWidth: '100vw',
+      maxHeight: '100%',
+      panelClass: 'full-screen',
+      autoFocus: false,
     });
   }
 

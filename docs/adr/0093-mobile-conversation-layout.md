@@ -78,8 +78,15 @@ The design was worked out as static mockups, kept in
   when a text field has focus, the pointer is coarse (a touch screen) and
   the window is less than 75% of the screen's height, which works because
   the viewport resizes with the keyboard (`interactive-widget`).
-- **Full-screen diagrams.** A tap on a diagram opens it full screen with
-  pinch zoom.
+- **Full-screen diagrams.** A button on each drawn diagram, or a tap on a
+  diagram in an answer outside comment mode, opens it full screen in a
+  Material dialog. It starts fitted and zooms with two fingers, the mouse
+  wheel or buttons; a drag moves it. Rotate turns it a quarter, so a wide
+  flowchart gets the phone's height without turning the phone. The source
+  can be shown and copied. Comment closes the view and opens the comment on
+  the diagram's block, in answers and plans. The button sends a `diagram`
+  DOM event, because the diagrams are drawn outside Angular. Tables and code
+  blocks do not open full screen.
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be

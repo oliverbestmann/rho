@@ -80,7 +80,7 @@ describe('ChatMessage mermaid', () => {
     TestBed.configureTestingModule({
       providers: [{ provide: Acp, useValue: { title: () => undefined } }],
     });
-    const { el } = await render(
+    const { el, stable } = await render(
       '```mermaid\nflowchart LR\n  A --> B\n```\n\n```mermaid\nnot a diagram\n```',
     );
     await vi.waitFor(() => expect(el.querySelector('.diagram svg')).not.toBeNull(), {
@@ -89,5 +89,17 @@ describe('ChatMessage mermaid', () => {
     const pres = [...el.querySelectorAll('pre')];
     expect(pres.map((pre) => pre.hidden)).toEqual([true, false]);
     expect(el.querySelectorAll('.diagram').length).toBe(1);
+
+    // The expand button sends the diagram up, with a way to comment on its block.
+    const opened = vi.fn();
+    el.addEventListener('diagram', (e) => opened((e as CustomEvent).detail));
+    el.querySelector<HTMLElement>('.diagram .expand')!.click();
+    const diagram = opened.mock.calls[0][0];
+    expect(diagram.source).toBe('flowchart LR\n  A --> B\n');
+    diagram.comment();
+    await stable();
+    await vi.waitFor(() =>
+      expect(el.querySelector('app-plan-comments .selected .diagram')).not.toBeNull(),
+    );
   });
 });

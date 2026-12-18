@@ -1,4 +1,4 @@
-import { Component, computed, ElementRef, inject, input, model, signal } from '@angular/core';
+import { Component, computed, ElementRef, inject, input, model } from '@angular/core';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatIconModule } from '@angular/material/icon';
 import { lexer, Tokens } from 'marked';
@@ -151,7 +151,8 @@ export class PlanComments {
   readonly comments = model.required<Comments>();
 
   protected readonly blocks = computed(() => planBlocks(this.plan()));
-  protected readonly selected = signal<number | undefined>(undefined);
+  /** The block whose comment is open. */
+  readonly selected = model<number | undefined>(undefined);
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** A tap outside the plan closes the comment; one on a block is handled there. */

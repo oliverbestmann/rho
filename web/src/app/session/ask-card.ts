@@ -21,6 +21,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { Acp, Ask } from '../acp';
+import type { Diagram } from '../highlight';
 import { MarkdownPipe } from '../markdown';
 import { drafts, written } from '../review/drafts';
 import { diffLink, Diffs, totals } from '../review/diffs';
@@ -45,6 +46,7 @@ interface Field {
 /** A permission request or form from the agent. */
 @Component({
   selector: 'app-ask-card',
+  host: { '(diagram)': 'commentable($any($event).detail)' },
   imports: [
     Autofocus,
     MarkdownPipe,
@@ -67,7 +69,7 @@ interface Field {
         <span><b>Plan</b> · waiting for your approval</span>
       </div>
       <div class="markdown">
-        <app-plan-comments [plan]="plan" [(comments)]="planComments" />
+        <app-plan-comments [plan]="plan" [(comments)]="planComments" [(selected)]="planSelected" />
       </div>
       <ng-template #planActions>
         @let n = planCount();
@@ -524,6 +526,7 @@ export class AskCard {
     () => `rho.plan-comments.${this.ask().sessionId}.${this.askedId()}`,
   );
   protected readonly planCount = computed(() => written(this.planComments()).length);
+  protected readonly planSelected = signal<number | undefined>(undefined);
   private readonly planActions = viewChild('planActions', { read: TemplateRef });
   private readonly formActions = viewChild('formActions', { read: TemplateRef });
   private readonly footer = inject(FooterActions);
@@ -576,6 +579,12 @@ export class AskCard {
     // Sent first, so they are in the inbox when the approved call ends.
     await this.acp.steer(a.sessionId, text);
     a.answer({ outcome: { outcome: 'selected', optionId } });
+  }
+
+  /** A diagram of the plan opened full screen offers a comment on its block. */
+  protected commentable(diagram: Diagram) {
+    const i = planBlocks(this.plan()).findIndex((b) => b.raw.includes(diagram.source.trim()));
+    if (i >= 0) diagram.comment = () => this.planSelected.set(i);
   }
 
   protected sendPlanComments() {

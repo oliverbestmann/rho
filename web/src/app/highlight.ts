@@ -166,4 +166,25 @@ function show(code: HTMLElement, svg: string | undefined) {
   }
   diagram.innerHTML = svg; // mermaid's SVG under securityLevel strict
   pre.hidden = true;
+  const expand = diagram.appendChild(document.createElement('button'));
+  expand.type = 'button';
+  expand.className = 'expand';
+  expand.title = expand.ariaLabel = 'Full screen';
+  expand.innerHTML = '<span class="material-symbols-outlined">open_in_full</span>';
+  expand.onclick = (e) => {
+    // Not a tap on the block, which selects it in comment mode.
+    e.stopPropagation();
+    const detail: Diagram = { source: pre.textContent ?? '', svg };
+    expand.dispatchEvent(new CustomEvent('diagram', { bubbles: true, detail }));
+  };
+}
+
+/**
+ * A drawn diagram to show full screen, sent up the DOM as a `diagram` event by its
+ * expand button. Components on the way may add `comment`, to comment on its block.
+ */
+export interface Diagram {
+  source: string;
+  svg: string;
+  comment?: () => void;
 }

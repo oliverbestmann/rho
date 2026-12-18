@@ -61,6 +61,11 @@ html {
   outline-offset: -2px;
 }
 
+// A dialog that fills the screen, e.g. the diagram viewer.
+.full-screen {
+  --mat-dialog-container-shape: 0;
+}
+
 // Snack bars end above the session's composer, at the bottom elsewhere.
 .cdk-global-overlay-wrapper:has(.mat-mdc-snack-bar-container) {
   height: auto;
@@ -195,6 +200,7 @@ app-ask-card app-plan-comments :is(h1, h2) {
   // Diagrams of ```mermaid blocks (ADR 0092), shrunk to the bubble's width. The
   // background is mermaid's `background`, so edge labels match it.
   .diagram {
+    position: relative;
     margin: 1em 0;
     padding: 12px;
     border-radius: var(--mat-sys-corner-medium);
@@ -207,6 +213,25 @@ app-ask-card app-plan-comments :is(h1, h2) {
       max-width: 100%;
       height: auto;
       margin: 0 auto;
+    }
+    .expand {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: none;
+      border-radius: 50%;
+      background: var(--mat-sys-surface-container-highest);
+      color: var(--mat-sys-on-surface-variant);
+      cursor: pointer;
+
+      span {
+        font-size: 18px;
+      }
     }
   }
 
