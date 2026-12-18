@@ -22,7 +22,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectChange } from '@angular/material/select';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask, Opened } from '../acp';
-import type { Entry } from './session-state';
 import { loadHighlighter } from '../highlight';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
@@ -32,7 +31,7 @@ import { ChatMessage } from './message';
 import { OptionSelect, optionSummary } from './option-select';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
-import { ThoughtCard } from './thought-card';
+import { groupSteps, Steps } from './steps';
 import { ToolCard } from './tool-card';
 import { Working } from './working';
 
@@ -48,7 +47,7 @@ import { Working } from './working';
     OptionSelect,
     QueuedList,
     SessionSwitcher,
-    ThoughtCard,
+    Steps,
     ToolCard,
     Working,
     MatButtonModule,
@@ -118,34 +117,25 @@ export class Session {
   );
 
   /**
-   * The entries in chunks of `CHUNK`, keyed per session so the switcher does
-   * not reuse a rendered chunk. Only the chunks with the last `CHUNK` entries
-   * render at once, the older ones when scrolled to: `@defer` keeps them once shown.
+   * The entries, steps grouped, in chunks of `CHUNK` items, keyed per session
+   * so the switcher does not reuse a rendered chunk. Only the chunks with the
+   * last `CHUNK` items render at once, the older ones when scrolled to: `@defer`
+   * keeps them once shown.
    */
   protected readonly chunks = computed(() => {
-    const entries = this.shown()?.state.entries() ?? [];
+    const items = groupSteps(this.shown()?.state.entries() ?? []);
     const id = this.id();
     const chunks = [];
-    for (let start = 0; start < entries.length; start += CHUNK) {
+    for (let start = 0; start < items.length; start += CHUNK) {
       const end = start + CHUNK;
       chunks.push({
         key: `${id}:${start}`,
-        entries: entries.slice(start, end),
-        eager: end > entries.length - CHUNK,
+        items: items.slice(start, end),
+        eager: end > items.length - CHUNK,
       });
     }
     return chunks;
   });
-
-  /** The newest entries: thinking stays open until three newer ones follow it. */
-  protected readonly newest = computed(
-    () =>
-      new Set<Entry>(
-        this.shown()
-          ?.state.entries()
-          .slice(-3 - 1) ?? [],
-      ),
-  );
 
   /** Typed while a turn ran; sent after it, see `Acp.prompt`. */
   protected readonly queued = computed(
@@ -307,7 +297,7 @@ export function keepShown(opened: Opened | undefined, old: Opened | undefined) {
   return opened && !(opened.loading() && old && !old.loading()) ? opened : old;
 }
 
-/** Entries per chunk of the chat, see `Session.chunks`. */
+/** Items per chunk of the chat, see `Session.chunks`. */
 const CHUNK = 20;
 
 function draftKey(sessionId: string) {

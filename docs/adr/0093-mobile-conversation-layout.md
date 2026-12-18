@@ -19,7 +19,9 @@ The design was worked out as static mockups, kept in
 - **Steps are grouped.** The tool calls and thinking between two messages
   show as one 40 px row: stacked icons, "N steps" and the last step's title.
   Opened, the steps form one list with a timeline line and each step's
-  duration; a tap on a step shows its output in place.
+  duration; a tap on a step shows its output in place. ShowImage and
+  ShareFile stay single cards outside the group, open, since they are there
+  to be seen.
 - **Answers have no bubble.** Agent text runs the full width. Copy, comment
   and read aloud sit in a row under the answer, with the turn's tokens and
   cost on the right. Comment mode opens only from that button; double tap

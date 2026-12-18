@@ -49,7 +49,7 @@
         }
         @for (chunk of chunks(); track chunk.key) {
           @defer (on viewport; when chunk.eager) {
-            @for (entry of chunk.entries; track $index) {
+            @for (entry of chunk.items; track $index) {
               @switch (entry.kind) {
                 @case ('user') {
                   <app-message from="user" [text]="entry.text()" />
@@ -60,10 +60,11 @@
                 @case ('note') {
                   <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />
                 }
-                @case ('thought') {
-                  <app-thought-card [text]="entry.text()" [done]="!newest().has(entry)" />
+                @case ('steps') {
+                  <app-steps [steps]="entry.steps" [sessionId]="id()" />
                 }
                 @case ('tool') {
+                  <!-- Only ShowImage and ShareFile, see groupSteps. -->
                   <app-tool-card
                     [call]="entry.call()"
                     [terminal]="entry.terminal()"

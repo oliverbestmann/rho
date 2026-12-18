@@ -141,6 +141,16 @@ pre {
   margin-top: 8px;
 }
 
+// A step's output under its row, see app-steps.
+app-steps .output .markdown {
+  > :first-child {
+    margin-top: 0;
+  }
+  > :last-child {
+    margin-bottom: 0;
+  }
+}
+
 // Plan blocks come from innerHTML, out of reach of the component styles.
 app-plan-comments .block {
   > :first-child,
