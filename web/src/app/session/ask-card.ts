@@ -2,6 +2,7 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   input,
   resource,
@@ -19,7 +20,6 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatRadioModule } from '@angular/material/radio';
 import { Acp, Ask } from '../acp';
 import { MarkdownPipe } from '../markdown';
 import { drafts, written } from '../review/drafts';
@@ -28,6 +28,7 @@ import { PlanComments, planBlocks, planMessage } from './plan-comments';
 import { FooterActions } from './footer-actions';
 import { blockText, rhoTool } from './session-state';
 import { toolBody } from './tool-body';
+import { Autofocus } from '../autofocus';
 
 type Value = string | string[] | boolean;
 
@@ -45,6 +46,7 @@ interface Field {
 @Component({
   selector: 'app-ask-card',
   imports: [
+    Autofocus,
     MarkdownPipe,
     PlanComments,
     RouterLink,
@@ -55,13 +57,12 @@ interface Field {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatRadioModule,
   ],
   template: `
     @let a = ask();
     @if (plan(); as plan) {
       <!-- A plan reads like an answer; its buttons take the composer's place (ADR 0093). -->
-      <div class="plan-head">
+      <div class="head">
         <span class="avatar"><mat-icon>checklist</mat-icon></span>
         <span><b>Plan</b> · waiting for your approval</span>
       </div>
@@ -94,147 +95,209 @@ interface Field {
           }
         }
       </ng-template>
-    } @else {
+    } @else if (a.kind === 'permission') {
       <mat-card appearance="outlined">
-        @if (a.kind === 'permission') {
-          <mat-card-header>
-            @if (review()) {
-              <div class="heading">
-                <mat-card-subtitle>Review requested</mat-card-subtitle>
-                <mat-card-title>{{ call()?.title }}</mat-card-title>
-              </div>
-            } @else {
-              <mat-card-title>{{ a.request.toolCall.title }}</mat-card-title>
-            }
-          </mat-card-header>
-          @let callId = a.request.toolCall.toolCallId;
+        <mat-card-header>
           @if (review()) {
-            <mat-card-content class="review">
-              @if (diff.value(); as files) {
-                @let t = totals(files);
-                <div class="summary">
-                  {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} ·
-                  <span class="adds">+{{ t.adds }}</span>
-                  <span class="dels">−{{ t.dels }}</span>
-                </div>
-                @for (f of files.slice(0, 5); track $index) {
-                  <div class="file">
-                    <span class="path">{{ f.path }}</span>
-                    <span class="adds">+{{ f.adds }}</span>
-                    <span class="dels">−{{ f.dels }}</span>
-                  </div>
-                }
-                @if (files.length > 5) {
-                  <div class="more">and {{ files.length - 5 }} more</div>
-                }
-              } @else if (diff.error()) {
-                <div class="more">Diff not available</div>
-              }
-            </mat-card-content>
-          } @else if (details(); as details) {
-            <mat-card-content class="markdown" [innerHTML]="details | markdown" />
+            <div class="heading">
+              <mat-card-subtitle>Review requested</mat-card-subtitle>
+              <mat-card-title>{{ call()?.title }}</mat-card-title>
+            </div>
+          } @else {
+            <mat-card-title>{{ a.request.toolCall.title }}</mat-card-title>
           }
-          <mat-card-actions align="end">
-            @if (review()) {
-              <a class="open" matButton="filled" [routerLink]="['review', callId]"> Open review </a>
-            }
-            @for (o of a.request.options; track o.optionId) {
-              <button
-                [matButton]="o.kind.startsWith('allow') && !review() ? 'filled' : 'outlined'"
-                (click)="a.answer({ outcome: { outcome: 'selected', optionId: o.optionId } })"
-              >
-                {{ o.name }}
-              </button>
-            }
-          </mat-card-actions>
-        } @else {
-          <mat-card-content class="markdown" [innerHTML]="a.request.message | markdown" />
-          <mat-card-content class="fields">
-            @for (f of fields(); track f.key) {
-              @if (f.type === 'boolean') {
-                <mat-checkbox [checked]="!!values()[f.key]" (change)="set(f.key, $event.checked)">
-                  {{ f.title }}
-                </mat-checkbox>
-              } @else if (f.type === 'choice' || f.type === 'multi') {
-                <div class="choice">
-                  <div class="question">
-                    {{ f.title }}
-                    @if (f.required) {
-                      *
-                    }
-                  </div>
-                  @if (f.description) {
-                    <div class="hint">{{ f.description }}</div>
-                  }
-                  @if (f.type === 'choice') {
-                    <mat-radio-group [value]="values()[f.key]" (change)="set(f.key, $event.value)">
-                      @for (o of f.options; track o.value) {
-                        <mat-radio-button [value]="o.value">
-                          <div>{{ o.title }}</div>
-                          @if (o.description) {
-                            <div class="hint">{{ o.description }}</div>
-                          }
-                        </mat-radio-button>
-                      }
-                    </mat-radio-group>
-                  } @else {
-                    @for (o of f.options; track o.value) {
-                      <mat-checkbox
-                        [checked]="picked(f.key, o.value)"
-                        (change)="toggle(f.key, o.value, $event.checked)"
-                      >
-                        <div>{{ o.title }}</div>
-                        @if (o.description) {
-                          <div class="hint">{{ o.description }}</div>
-                        }
-                      </mat-checkbox>
-                    }
-                  }
+        </mat-card-header>
+        @let callId = a.request.toolCall.toolCallId;
+        @if (review()) {
+          <mat-card-content class="review">
+            @if (diff.value(); as files) {
+              @let t = totals(files);
+              <div class="summary">
+                {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} ·
+                <span class="adds">+{{ t.adds }}</span>
+                <span class="dels">−{{ t.dels }}</span>
+              </div>
+              @for (f of files.slice(0, 5); track $index) {
+                <div class="file">
+                  <span class="path">{{ f.path }}</span>
+                  <span class="adds">+{{ f.adds }}</span>
+                  <span class="dels">−{{ f.dels }}</span>
                 </div>
-              } @else {
-                <mat-form-field subscriptSizing="dynamic">
-                  <mat-label>{{ f.title }}</mat-label>
-                  @if (f.type === 'number') {
-                    <input
-                      matInput
-                      type="number"
-                      [required]="f.required"
-                      [value]="values()[f.key] ?? ''"
-                      (input)="set(f.key, $any($event.target).value)"
-                    />
-                  } @else {
-                    <textarea
-                      matInput
-                      cdkTextareaAutosize
-                      [required]="f.required"
-                      [value]="values()[f.key] ?? ''"
-                      (input)="set(f.key, $any($event.target).value)"
-                    ></textarea>
-                  }
-                  @if (f.description) {
-                    <mat-hint>{{ f.description }}</mat-hint>
-                  }
-                </mat-form-field>
               }
+              @if (files.length > 5) {
+                <div class="more">and {{ files.length - 5 }} more</div>
+              }
+            } @else if (diff.error()) {
+              <div class="more">Diff not available</div>
             }
           </mat-card-content>
-          <mat-card-actions align="end">
-            <button matButton="outlined" (click)="a.answer({ action: 'decline' })">Decline</button>
-            <button matButton="filled" [disabled]="!valid()" (click)="submit()">Submit</button>
-          </mat-card-actions>
+        } @else if (details(); as details) {
+          <mat-card-content class="markdown" [innerHTML]="details | markdown" />
         }
+        <mat-card-actions align="end">
+          @if (review()) {
+            <a class="open" matButton="filled" [routerLink]="['review', callId]"> Open review </a>
+          }
+          @for (o of a.request.options; track o.optionId) {
+            <button
+              [matButton]="o.kind.startsWith('allow') && !review() ? 'filled' : 'outlined'"
+              (click)="a.answer({ outcome: { outcome: 'selected', optionId: o.optionId } })"
+            >
+              {{ o.name }}
+            </button>
+          }
+        </mat-card-actions>
       </mat-card>
+    } @else {
+      <!-- Questions are part of the conversation; Decline and Submit take the composer's place. -->
+      @let f = form();
+      @let qs = f.questions;
+      <div class="head">
+        <span class="avatar"><mat-icon>help</mat-icon></span>
+        @if (qs.length) {
+          <span>
+            <b>{{ qs.length }} {{ qs.length === 1 ? 'question' : 'questions' }}</b>
+            · {{ answered() }} answered
+          </span>
+          @if (qs.length > 1) {
+            <span class="chips">
+              @for (q of qs; track q.field.key; let i = $index) {
+                <button
+                  type="button"
+                  class="chip"
+                  [class.done]="isAnswered(q)"
+                  [attr.aria-label]="'Go to question ' + (i + 1)"
+                  (click)="scrollTo(i)"
+                >
+                  @if (isAnswered(q)) {
+                    <mat-icon>check</mat-icon>
+                  }
+                  {{ i + 1 }}
+                </button>
+              }
+            </span>
+          }
+        } @else {
+          <b>{{ a.request.message }}</b>
+        }
+      </div>
+      @if (qs.length && f.message) {
+        <div class="markdown" [innerHTML]="f.message | markdown"></div>
+      }
+      @for (q of qs; track q.field.key; let i = $index) {
+        <section class="question" [attr.data-question]="i">
+          @if (q.label) {
+            <div class="label">{{ q.label }}</div>
+          }
+          <div class="title">{{ q.field.title }}{{ q.field.required ? ' *' : '' }}</div>
+          @if (q.more) {
+            <div class="hint more">{{ q.more }}</div>
+          }
+          @for (o of q.field.options; track o.value) {
+            @let on = picked(q.field.key, o.value);
+            @let t = recommended(o.title);
+            <button
+              type="button"
+              class="option"
+              [class.on]="on"
+              [attr.aria-pressed]="on"
+              (click)="pick(q.field, o.value)"
+            >
+              <span class="name"
+                >{{ t.name }}
+                @if (t.recommended) {
+                  <span class="rec">Recommended</span>
+                }
+              </span>
+              @if (o.description) {
+                <span class="hint">{{ o.description }}</span>
+              }
+              <span class="check">
+                @if (on) {
+                  <mat-icon>check</mat-icon>
+                }
+              </span>
+            </button>
+          }
+          @if (q.text; as t) {
+            @if (writing().includes(t.key)) {
+              <textarea
+                class="own-input"
+                cdkTextareaAutosize
+                appAutofocus
+                placeholder="Own answer or a note"
+                [attr.aria-label]="t.title"
+                [value]="values()[t.key] ?? ''"
+                (input)="set(t.key, $any($event.target).value)"
+              ></textarea>
+            } @else {
+              <button type="button" class="own" (click)="write(t.key)">
+                <mat-icon>edit_note</mat-icon>Own answer or a note…
+              </button>
+            }
+          }
+        </section>
+      }
+      @if (f.others.length) {
+        <div class="fields">
+          @for (o of f.others; track o.key) {
+            @if (o.type === 'boolean') {
+              <mat-checkbox [checked]="!!values()[o.key]" (change)="set(o.key, $event.checked)">
+                {{ o.title }}
+              </mat-checkbox>
+            } @else {
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ o.title }}</mat-label>
+                @if (o.type === 'number') {
+                  <input
+                    matInput
+                    type="number"
+                    [required]="o.required"
+                    [value]="values()[o.key] ?? ''"
+                    (input)="set(o.key, $any($event.target).value)"
+                  />
+                } @else {
+                  <textarea
+                    matInput
+                    cdkTextareaAutosize
+                    [required]="o.required"
+                    [value]="values()[o.key] ?? ''"
+                    (input)="set(o.key, $any($event.target).value)"
+                  ></textarea>
+                }
+                @if (o.description) {
+                  <mat-hint>{{ o.description }}</mat-hint>
+                }
+              </mat-form-field>
+            }
+          }
+        </div>
+      }
+      <ng-template #formActions>
+        <button matButton (click)="a.answer({ action: 'decline' })">Decline</button>
+        @let open = qs.length - answered();
+        <button matButton="filled" [disabled]="!valid() || open > 0" (click)="submit()">
+          <mat-icon>send</mat-icon>Submit{{
+            open ? ' (' + answered() + ' of ' + qs.length + ')' : ''
+          }}
+        </button>
+      </ng-template>
     }
   `,
   styles: `
-    .plan-head {
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .head {
       display: flex;
       align-items: center;
       gap: 10px;
       font: var(--mat-sys-body-small);
       color: var(--mat-sys-on-surface-variant);
     }
-    .plan-head b {
+    .head b {
       color: var(--mat-sys-on-surface);
       font-weight: 600;
     }
@@ -265,14 +328,139 @@ interface Field {
       gap: 16px;
       padding-top: 16px;
     }
-    .choice,
-    mat-radio-group {
+    .chips {
       display: flex;
-      flex-direction: column;
       gap: 4px;
+      margin-left: auto;
+    }
+    .chip {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      height: 24px;
+      padding: 0 8px;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-radius: var(--mat-sys-corner-full);
+      background: none;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-medium);
+      cursor: pointer;
+    }
+    .chip.done {
+      border-color: transparent;
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+    .chip mat-icon {
+      font-size: 14px;
+      width: 14px;
+      height: 14px;
     }
     .question {
-      font: var(--mat-sys-title-small);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scroll-margin-top: 8px;
+    }
+    .question + .question {
+      padding-top: 14px;
+      border-top: 1px solid var(--mat-sys-outline-variant);
+    }
+    .label {
+      margin-top: 4px;
+      color: var(--mat-sys-primary);
+      font: var(--mat-sys-label-medium);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .title {
+      margin-top: -4px;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .more {
+      white-space: pre-wrap;
+    }
+    /* Options are tiles: the whole tile is the tap target, the text gets the width. */
+    .option {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 12px 44px 12px 14px;
+      border: 2px solid transparent;
+      border-radius: 16px;
+      background: var(--mat-sys-surface-container);
+      color: var(--mat-sys-on-surface);
+      text-align: left;
+      font: inherit;
+      cursor: pointer;
+    }
+    .option.on {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+    .name {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.35;
+    }
+    .rec {
+      margin-left: 6px;
+      padding: 2px 8px;
+      border-radius: var(--mat-sys-corner-full);
+      background: var(--mat-sys-tertiary-container);
+      color: var(--mat-sys-on-tertiary-container);
+      font-size: 11px;
+      font-weight: 600;
+      vertical-align: 2px;
+    }
+    .check {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: grid;
+      place-items: center;
+      box-sizing: border-box;
+      width: 22px;
+      height: 22px;
+      border: 2px solid var(--mat-sys-outline);
+      border-radius: 50%;
+    }
+    .on .check {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-primary);
+      color: var(--mat-sys-on-primary);
+    }
+    .check mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
+    .own {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border: 1px dashed var(--mat-sys-outline);
+      border-radius: 16px;
+      background: none;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-body-medium);
+      cursor: pointer;
+    }
+    .own-input {
+      resize: none;
+      padding: 10px 14px;
+      border: 2px solid var(--mat-sys-primary);
+      border-radius: 16px;
+      outline: none;
+      background: var(--mat-sys-surface);
+      color: var(--mat-sys-on-surface);
+      font: var(--mat-sys-body-medium);
     }
     .hint {
       color: var(--mat-sys-on-surface-variant);
@@ -337,11 +525,12 @@ export class AskCard {
   );
   protected readonly planCount = computed(() => written(this.planComments()).length);
   private readonly planActions = viewChild('planActions', { read: TemplateRef });
+  private readonly formActions = viewChild('formActions', { read: TemplateRef });
   private readonly footer = inject(FooterActions);
 
   constructor() {
     effect((cleanup) => {
-      const actions = this.planActions();
+      const actions = this.planActions() ?? this.formActions();
       if (!actions) return;
       untracked(() => this.footer.claim(actions));
       cleanup(() => this.footer.release(actions));
@@ -434,13 +623,79 @@ export class AskCard {
 
   protected picked(key: string, value: string) {
     const v = this.values()[key];
-    return Array.isArray(v) && v.includes(value);
+    return Array.isArray(v) ? v.includes(value) : v === value;
   }
 
-  protected toggle(key: string, value: string, on: boolean) {
-    const v = this.values()[key];
-    const list = (Array.isArray(v) ? v : []).filter((x) => x !== value);
-    this.set(key, on ? [...list, value] : list);
+  /** Picks an option, or drops it when it was picked. */
+  protected pick(field: Field, value: string) {
+    const v = this.values()[field.key];
+    if (field.type === 'multi') {
+      const list = Array.isArray(v) ? v : [];
+      this.set(
+        field.key,
+        list.includes(value) ? list.filter((x) => x !== value) : [...list, value],
+      );
+    } else if (v === value) {
+      this.values.update(({ [field.key]: _, ...rest }) => rest);
+    } else this.set(field.key, value);
+  }
+
+  protected readonly recommended = recommended;
+
+  /** The own-answer fields opened for writing. */
+  protected readonly writing = signal<string[]>([]);
+
+  protected write(key: string) {
+    this.writing.update((w) => [...w, key]);
+  }
+
+  /**
+   * The choice fields as questions, each with the text field rho pairs with it
+   * (`q0` and `q0_text`), and the other fields. The first paragraph of a choice's
+   * description is rho's short header.
+   */
+  protected readonly form = computed(() => {
+    const a = this.ask();
+    const fields = this.fields();
+    const byKey = new Map(fields.map((f) => [f.key, f]));
+    const questions = fields
+      .filter((f) => f.type === 'choice' || f.type === 'multi')
+      .map((field) => {
+        const [label, ...more] = (field.description ?? '').split('\n\n');
+        const text = byKey.get(`${field.key}_text`);
+        return {
+          field,
+          label,
+          more: more.join('\n\n'),
+          text: text?.type === 'text' ? text : undefined,
+        };
+      });
+    const used = new Set(questions.flatMap((q) => [q.field, q.text]));
+    const message = a.kind === 'form' ? a.request.message : '';
+    return {
+      questions,
+      others: fields.filter((f) => !used.has(f)),
+      // rho's own message only counts the questions, as the header does.
+      message: /^(Question|\d+ questions) from the assistant$/.test(message) ? '' : message,
+    };
+  });
+
+  protected isAnswered(q: { field: Field; text?: Field }) {
+    const v = this.values()[q.field.key];
+    const text = this.values()[q.text?.key ?? ''];
+    return (Array.isArray(v) ? v.length > 0 : !!v) || (typeof text === 'string' && !!text.trim());
+  }
+
+  protected readonly answered = computed(
+    () => this.form().questions.filter((q) => this.isAnswered(q)).length,
+  );
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+
+  protected scrollTo(i: number) {
+    this.host
+      .querySelector(`[data-question="${i}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   protected submit() {
@@ -497,4 +752,10 @@ function toField(key: string, p: acp.ElicitationPropertySchema, required: boolea
     default:
       return field;
   }
+}
+
+/** An option title without rho's "(Recommended)" suffix, which shows as a label. */
+export function recommended(title: string) {
+  const name = title.replace(/\s*\(Recommended\)$/, '');
+  return { name, recommended: name !== title };
 }

@@ -18,6 +18,8 @@ async function render(ask: Ask, call?: acp.ToolCall) {
 
 const buttons = (el: HTMLElement) => [...el.querySelectorAll('button')];
 
+const submit = () => footerButtons().find((b) => b.textContent?.includes('Submit'))!;
+
 /** The buttons that take the composer's place, rendered as the session view does. */
 function footerButtons() {
   const view = TestBed.inject(FooterActions).shown()!.createEmbeddedView(undefined);
@@ -239,15 +241,14 @@ describe('AskCard', () => {
         },
       },
     });
-    const submit = buttons(el).find((b) => b.textContent?.includes('Submit'))!;
-    expect(submit.disabled).toBe(true);
+    expect(submit().disabled).toBe(true);
 
     const input = el.querySelector('textarea')!;
     input.value = 'rho';
     input.dispatchEvent(new Event('input'));
     await stable();
-    expect(submit.disabled).toBe(false);
-    submit.click();
+    expect(submit().disabled).toBe(false);
+    submit().click();
     expect(answer).toHaveBeenCalledWith({ action: 'accept', content: { name: 'rho' } });
   });
 
@@ -280,9 +281,61 @@ describe('AskCard', () => {
       input.dispatchEvent(new Event('input'));
     }
     await stable();
-    buttons(el)
-      .find((b) => b.textContent?.includes('Submit'))!
-      .click();
+    submit().click();
     expect(answer).toHaveBeenCalledWith({ action: 'accept', content: { n: 42 } });
+  });
+
+  it("shows rho's questions as tiles with an own answer row", async () => {
+    const answer = vi.fn();
+    const option = (title: string) => ({ const: title, title });
+    const { el, stable } = await render({
+      kind: 'form',
+      id: 4,
+      sessionId: 's',
+      answer,
+      request: {
+        mode: 'form',
+        sessionId: 's',
+        message: '2 questions from the assistant',
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            q0: {
+              type: 'string',
+              title: 'Which store?',
+              description: 'Store',
+              oneOf: [option('SQLite (Recommended)'), option('Postgres')],
+            },
+            q0_text: { type: 'string', title: 'Store: your own answer or a note' },
+            q1: { type: 'string', title: 'Which cache?', description: 'Cache', enum: ['Redis'] },
+            q1_text: { type: 'string', title: 'Cache: your own answer or a note' },
+          },
+        },
+      },
+    });
+    expect(el.textContent).not.toContain('from the assistant');
+    expect(el.querySelector('.label')?.textContent).toBe('Store');
+    const tiles = [...el.querySelectorAll<HTMLElement>('.option')];
+    expect(tiles.map((t) => t.querySelector('.name')?.textContent?.trim())).toEqual([
+      'SQLite Recommended',
+      'Postgres',
+      'Redis',
+    ]);
+    expect(submit().textContent).toContain('Submit (0 of 2)');
+
+    tiles[0].click();
+    el.querySelectorAll<HTMLElement>('.own')[1].click();
+    await stable();
+    const own = el.querySelector('textarea')!;
+    own.value = 'none';
+    own.dispatchEvent(new Event('input'));
+    await stable();
+    expect(el.querySelector('.head')?.textContent).toContain('2 answered');
+    expect(submit().disabled).toBe(false);
+    submit().click();
+    expect(answer).toHaveBeenCalledWith({
+      action: 'accept',
+      content: { q0: 'SQLite (Recommended)', q1_text: 'none' },
+    });
   });
 });

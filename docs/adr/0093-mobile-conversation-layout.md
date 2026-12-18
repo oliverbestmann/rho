@@ -65,7 +65,13 @@ The design was worked out as static mockups, kept in
   before.
 - **Questions in the feed.** All questions stay open at once, in the
   conversation, without a card: options are tiles, the own answer is a
-  dashed row that opens a field.
+  dashed row that opens a field. rho's choice field `q<i>` and its text
+  field `q<i>_text` form one question; the first paragraph of the choice's
+  description is its label, and a "(Recommended)" suffix becomes a small
+  label. Numbered chips in the header show which questions are answered and
+  scroll to them. Submit stays disabled, showing "k of n", until every
+  question has a pick or own text. Fields of other forms (text, number,
+  yes/no) keep the Material form fields below the questions.
 - **Keyboard.** While the keyboard is open, the title bar hides; a small
   pill with the title stays at the top.
 - **Full-screen diagrams.** A tap on a diagram opens it full screen with
