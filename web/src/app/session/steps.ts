@@ -416,9 +416,6 @@ function stepIcon(step: Step) {
       &.last::before {
         bottom: 50%;
       }
-      &.open {
-        background: var(--mat-sys-surface-container-high);
-      }
       &.live .name {
         font-weight: 600;
       }
@@ -478,14 +475,22 @@ function stepIcon(step: Step) {
       flex: none;
       margin-right: 4px;
     }
+    /* An opened output sits in the same dark panel as the running step's last lines. */
     .output {
       position: relative;
-      padding: 8px 12px 8px 44px;
+      padding: 2px 12px 8px 44px;
       min-width: 0;
+      > .markdown,
+      > app-terminal {
+        padding: 8px 12px;
+        border-radius: 12px;
+        background: var(--mat-sys-surface-container-lowest);
+      }
       .markdown {
         color: var(--mat-sys-on-surface);
         overflow-x: auto;
       }
+
       .thought {
         color: var(--mat-sys-on-surface-variant);
         font-style: italic;

@@ -26,7 +26,9 @@ The design was worked out as static mockups, kept in
   width; a CSS transition to `fit-content` started from the open
   summary's width and jumped. Taps show no blue tap highlight. The
   steps form one list with a timeline line and each step's
-  duration; a tap on a step shows its output in place. ShowImage and
+  duration; a tap on a step shows its output in place, in the same dark
+  panel as the live tail, with no band on the row and no second box around
+  code. ShowImage and
   ShareFile stay single cards outside the group, open, since they are there
   to be seen.
 - **Answers have no bubble.** Agent text runs the full width. Copy, comment

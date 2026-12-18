@@ -199,6 +199,12 @@ app-ask-card app-plan-comments :is(h1, h2) {
     tab-size: 2;
   }
 
+  // An opened step output's panel is the code block's box already.
+  app-steps .output > & pre {
+    padding: 0;
+    background: none;
+  }
+
   // Diagrams of ```mermaid blocks (ADR 0092), shrunk to the bubble's width. The
   // background is mermaid's `background`, so edge labels match it.
   .diagram {
