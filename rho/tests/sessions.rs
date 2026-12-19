@@ -934,10 +934,19 @@ async fn a_restart_during_tool_calls_keeps_the_response_and_the_finished_results
     // The process ends: nothing more is saved.
     std::mem::forget(session);
 
+    let log = Arc::new(common::Log::default());
     let mut resumed = agent
-        .resume_session(&SessionId::new("s"), &cwd, vec![], Arc::new(NoFrontend))
+        .resume_session(&SessionId::new("s"), &cwd, vec![], log.clone())
         .await
         .unwrap();
+    let stopped = |l: &String| l.contains("rho stopped during this turn");
+    assert!(
+        log.lines()
+            .iter()
+            .any(|l| stopped(l) && l.contains("open tool calls were ended")),
+        "{:?}",
+        log.lines()
+    );
     assert_eq!(resumed.history.len(), 3, "{:#?}", resumed.history);
     assert_eq!(resumed.history[1].content.len(), 3, "text and both calls");
     let results: Vec<_> = resumed.history[2]
@@ -959,11 +968,27 @@ async fn a_restart_during_tool_calls_keeps_the_response_and_the_finished_results
         .run(&mut resumed, vec![Content::text("next")])
         .await
         .unwrap();
-    let requests = provider.requests.lock().unwrap();
-    let last = requests[1].messages.last().unwrap();
+    let last = provider.requests.lock().unwrap()[1]
+        .messages
+        .last()
+        .unwrap()
+        .clone();
     assert_eq!(last.role, Role::User);
     assert_eq!(last.content[..2], results[..]);
     assert_eq!(last.content.last(), Some(&Content::text("next")));
+
+    // The notice was saved before the prompt; a finished turn leaves no flag.
+    drop(resumed);
+    let log = Arc::new(common::Log::default());
+    let again = agent
+        .resume_session(&SessionId::new("s"), &cwd, vec![], log.clone())
+        .await
+        .unwrap();
+    assert!(!log.lines().iter().any(stopped), "{:?}", log.lines());
+    assert!(again.history[2].content.iter().any(|c| matches!(
+        c,
+        Content::UserNote { title, .. } if title == "rho stopped during this turn"
+    )));
 }
 
 #[tokio::test]

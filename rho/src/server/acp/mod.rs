@@ -639,7 +639,7 @@ fn register(
 
 const LIST_PAGE: usize = 100;
 
-const INTERRUPTED: &str = "Interrupted by the user";
+pub(super) const INTERRUPTED: &str = "Interrupted by the user";
 
 /// `session/list`. Without a cwd filter, the database for rho's own cwd is
 /// listed.
@@ -771,6 +771,8 @@ pub(super) async fn run_unprompted(
 /// calls interrupted.
 async fn interrupted(session: &mut Session) {
     crate::engine::agent::close_open_calls(&mut session.history, crate::engine::agent::CANCELLED);
+    // The dropped run did not clear it; a load would report a crash.
+    session.ctx.remove_stored(crate::engine::agent::RUNNING);
     session.ctx.notify(NoteType::Info, INTERRUPTED, "", false);
     session.save().await;
 }

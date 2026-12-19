@@ -878,6 +878,10 @@ impl Context {
         self.0.stored.lock().unwrap().insert(key.into(), value);
     }
 
+    pub(crate) fn remove_stored(&self, key: &str) {
+        self.0.stored.lock().unwrap().remove(key);
+    }
+
     pub(crate) fn all_stored(&self) -> serde_json::Map<String, Value> {
         self.0.stored.lock().unwrap().clone()
     }

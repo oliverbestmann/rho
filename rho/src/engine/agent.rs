@@ -578,11 +578,23 @@ impl Agent {
             }
             _ => false,
         };
-        if !session.resume {
-            close_open_calls(&mut session.history, INTERRUPTED);
-        }
+        let ended = if session.resume {
+            vec![]
+        } else {
+            close_open_calls(&mut session.history, INTERRUPTED)
+        };
         // Setup notices are not saved: they would repeat on every resume.
         session.ctx.record_notes();
+        // The flag outlived its turn: rho stopped during it. Saved with the next save.
+        if session.ctx.stored::<bool>(RUNNING) == Some(true) {
+            session.ctx.remove_stored(RUNNING);
+            let text = match (session.resume, ended.is_empty()) {
+                (true, _) => "It goes on with the open tool call.",
+                (false, false) => "Its open tool calls were ended.",
+                (false, true) => "",
+            };
+            (session.ctx).notify(NoteType::Info, STOPPED_IN_TURN, text, false);
+        }
         Ok(session)
     }
 
@@ -824,7 +836,10 @@ impl Agent {
             session.requests,
             session.ctx.session_info(),
         );
+        // Saved with the prompt; a load that finds it knows rho stopped during the turn.
+        session.ctx.set_stored(RUNNING, true);
         let result = self.run_prompt(session, prompt).await;
+        session.ctx.remove_stored(RUNNING);
         if session.requests > requests {
             let report = turn_report(
                 session.requests - requests,
@@ -1213,7 +1228,7 @@ impl Drop for Pending<'_> {
 /// Consumes a pending `Context::stop` and tells the user why.
 fn stopped(ctx: &Context) -> Option<StopReason> {
     let reason = ctx.take_stop()?;
-    ctx.notify(NoteType::Info, "Run stopped", &reason, false);
+    ctx.notify(NoteType::Info, RUN_STOPPED, &reason, false);
     Some(StopReason::Stopped)
 }
 
@@ -1238,6 +1253,14 @@ fn open_calls(history: &[Message]) -> Vec<Content> {
         .cloned()
         .collect()
 }
+
+/// Stored while `Agent::run` runs, see `STOPPED_IN_TURN`.
+pub(crate) const RUNNING: &str = "rho.running";
+/// The notice on load when `RUNNING` was still set: rho stopped (a crash or a
+/// restart) during the turn.
+pub(crate) const STOPPED_IN_TURN: &str = "rho stopped during this turn";
+/// The notice when a `Context::stop` ended the run.
+pub(crate) const RUN_STOPPED: &str = "Run stopped";
 
 /// The result of a tool call whose run was cancelled before it finished.
 pub(crate) const CANCELLED: &str = "cancelled: the run was stopped before this call finished";
