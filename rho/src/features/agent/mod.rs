@@ -3,8 +3,9 @@
 
 pub(crate) mod store;
 
-use std::sync::Arc;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -13,12 +14,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::engine::agent::AgentEvent;
 use crate::engine::extension::{Context, Decision, Extension, SessionSetup, ToolCall, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::features::api::preset::{Active, EXPLORE, Preset, find};
 use crate::features::api::runs::Budget;
 use crate::features::api::submit;
-use crate::provider::{ToolName, ToolSpec};
+use crate::provider::{ToolCallId, ToolName, ToolSpec};
 use crate::store::SessionId;
 use store::AgentSession;
 
@@ -34,14 +36,71 @@ pub struct SubAgents;
 #[derive(Default)]
 struct Steps(AtomicU32);
 
+/// Where a sub agent's running run reports its progress: the parent's
+/// `Agent` call. In the child's `Context::state`.
+#[derive(Default)]
+struct Report(Mutex<Option<Reporter>>);
+
+struct Reporter {
+    parent: Context,
+    call: ToolCallId,
+    /// The latest steps, oldest first.
+    recent: VecDeque<Value>,
+}
+
+/// Steps the parent's card shows.
+const RECENT: usize = 3;
+
+impl Report {
+    /// Shows the child's progress on the parent's call: `_meta.rho.agent`.
+    fn send(child: &Context, step: Option<&ToolCall>) {
+        let state = child.state::<Report>();
+        let mut report = state.0.lock().unwrap();
+        let Some(r) = report.as_mut() else {
+            return;
+        };
+        if let Some(call) = step {
+            if r.recent.len() == RECENT {
+                r.recent.pop_front();
+            }
+            r.recent
+                .push_back(json!({"tool": call.name, "title": title(call)}));
+        }
+        let meta = json!({"rho": {"agent": {
+            "session": child.session_id(),
+            "steps": child.state::<Steps>().0.load(Ordering::Relaxed),
+            "recent": r.recent,
+            "cost": child.session_info().cost,
+        }}});
+        r.parent.emit(AgentEvent::ToolMeta {
+            id: &r.call,
+            meta: &meta,
+        });
+    }
+}
+
+/// A short title for a step: its description, else its main argument.
+fn title(call: &ToolCall) -> String {
+    let arg = ["description", "path", "pattern", "command", "query", "url"]
+        .iter()
+        .find_map(|k| call.input.get(k).and_then(Value::as_str))
+        .unwrap_or_default();
+    let line = arg.lines().next().unwrap_or_default();
+    match line.char_indices().nth(80) {
+        Some((i, _)) => format!("{}…", &line[..i]),
+        None => line.into(),
+    }
+}
+
 impl Extension for SubAgents {
     async fn session_start(&self, session: &mut SessionSetup) {
         session.tools.push(Arc::new(AgentTool));
     }
 
-    async fn tool_call(&self, ctx: &Context, _: &mut ToolCall) -> Decision {
+    async fn tool_call(&self, ctx: &Context, call: &mut ToolCall) -> Decision {
         if Active::of(ctx).is_some_and(|p| p.agent) {
             ctx.state::<Steps>().0.fetch_add(1, Ordering::Relaxed);
+            Report::send(ctx, Some(call));
         }
         Decision::Allow
     }
@@ -90,7 +149,7 @@ impl Tool for AgentTool {
             None => None,
         };
         let child = start(ctx, &input.description).await?;
-        run(&child, input.prompt, schema).await
+        run(ctx, &child, input.prompt, schema).await
     }
 }
 
@@ -140,10 +199,15 @@ async fn start(ctx: &Context, title: &str) -> Result<Context> {
     Ok(child)
 }
 
-/// Runs `prompt` as a turn of the sub agent `child` and formats the
-/// answer. The turn runs in its own task, so it ends cleanly when the
-/// parent's turn is cancelled.
-async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<ToolOutput> {
+/// Runs `prompt` as a turn of the sub agent `child` of `parent`'s running
+/// call and formats the answer. The turn runs in its own task, so it ends
+/// cleanly when the parent's turn is cancelled.
+async fn run(
+    parent: &Context,
+    child: &Context,
+    prompt: String,
+    schema: Option<Value>,
+) -> Result<ToolOutput> {
     let Some((agent, hub)) = crate::server::acp::daemon(child) else {
         bail!("sub agents work only in the daemon");
     };
@@ -151,12 +215,21 @@ async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<T
     Budget::begin(child, Some(MAX_COST));
     child.state::<Steps>().0.store(0, Ordering::Relaxed);
     let cost = child.session_info().cost;
+    if let Some(call) = parent.tool_call_id() {
+        *child.state::<Report>().0.lock().unwrap() = Some(Reporter {
+            parent: parent.clone(),
+            call,
+            recent: VecDeque::new(),
+        });
+        Report::send(child, None);
+    }
     let (abort, registration) = AbortHandle::new_pair();
     let _abort = AbortOnDrop(abort.clone());
     let ctx = child.clone();
     let mut task = tokio::spawn(async move {
         let sid = ctx.session_id().as_str();
         let text = hub.api_turn(&agent, sid, prompt, registration).await;
+        ctx.state::<Report>().0.lock().unwrap().take();
         (text, submit::end(&ctx), Budget::end(&ctx))
     });
     let (text, job, passed) = match tokio::time::timeout(TIMEOUT, &mut task).await {
@@ -254,6 +327,18 @@ mod tests {
         }
     }
 
+    /// Records the `ToolMeta` of each event.
+    #[derive(Default)]
+    struct Metas(Mutex<Vec<Value>>);
+
+    impl crate::engine::extension::Frontend for Metas {
+        fn event(&self, event: AgentEvent<'_>) {
+            if let AgentEvent::ToolMeta { meta, .. } = event {
+                self.0.lock().unwrap().push(meta.clone());
+            }
+        }
+    }
+
     #[tokio::test]
     async fn runs_a_locked_child() {
         let home = tempfile::tempdir().unwrap();
@@ -270,8 +355,11 @@ mod tests {
         agent.extensions = [vec![restore], crate::builtin(), own].concat();
         let agent = Arc::new(agent);
         let hub = Arc::new(Hub::default());
-        let open = |f| agent.start_session(SessionId::generate(), &dir, vec![], f);
+        let metas = Arc::new(Metas::default());
+        // Sees the parent's events instead of the hub's frontend.
+        let open = |_| agent.start_session(SessionId::generate(), &dir, vec![], metas.clone());
         let parent = hub.start_api_session(&agent, &dir, open).await.unwrap();
+        parent.set_tool_call(Some(ToolCallId::new("p1")));
         let store = parent.store().unwrap().clone();
         let call = |input: Value| AgentTool.run(input, &parent);
 
@@ -293,6 +381,10 @@ mod tests {
         let out = call(json!({"description": "J", "prompt": "@json@", "schema": schema}))
             .await
             .unwrap();
+        let last = metas.0.lock().unwrap().last().cloned().unwrap();
+        let progress = &last["rho"]["agent"];
+        assert_eq!(progress["steps"], 1, "{last}");
+        assert_eq!(progress["recent"][0]["tool"], "SubmitResult", "{last}");
         assert!(
             out.output.ends_with(" (1 step, 0.00 USD):\n{\"n\":1}"),
             "{}",
@@ -308,7 +400,7 @@ mod tests {
         for hidden in ["Write", "Edit", "Agent", "AskUserQuestion"] {
             assert!(!profile.shows(&ToolName::new(hidden)), "{hidden}");
         }
-        let turn = run(&child, "@hang@".into(), None);
+        let turn = run(&parent, &child, "@hang@".into(), None);
         assert!(
             tokio::time::timeout(Duration::from_millis(200), turn)
                 .await

@@ -75,6 +75,12 @@ pub enum AgentEvent<'a> {
         chunk: &'a str,
         stderr: bool,
     },
+    /// Extra data for a call's card in clients that know it, as the ACP
+    /// `_meta` of a tool call update; not kept for later viewers.
+    ToolMeta {
+        id: &'a ToolCallId,
+        meta: &'a Value,
+    },
     ToolEnd {
         id: &'a ToolCallId,
         output: &'a str,

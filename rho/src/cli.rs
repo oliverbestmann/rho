@@ -434,7 +434,10 @@ impl Frontend for Cli {
                 if text.is_empty() { "" } else { "\n" }
             ),
             AgentEvent::Progress { title, .. } => eprintln!("\n[{title}]"),
-            AgentEvent::ToolEnd { .. } | AgentEvent::Title(_) | AgentEvent::Model { .. } => {}
+            AgentEvent::ToolEnd { .. }
+            | AgentEvent::ToolMeta { .. }
+            | AgentEvent::Title(_)
+            | AgentEvent::Model { .. } => {}
         }
     }
 }

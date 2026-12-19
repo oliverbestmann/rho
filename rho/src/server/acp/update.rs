@@ -512,6 +512,9 @@ pub(super) fn to_update(
         }
         // Only for terminals; `AcpFrontend::send` caps and colours them first.
         AgentEvent::ToolStream { id, chunk, .. } => terminal_output(id, chunk),
+        AgentEvent::ToolMeta { id, meta: m } => SessionUpdate::ToolCallUpdate(
+            ToolCallUpdate::new(id.to_string(), ToolCallUpdateFields::new()).meta(meta(m.clone())),
+        ),
         AgentEvent::ToolEnd {
             id,
             output,

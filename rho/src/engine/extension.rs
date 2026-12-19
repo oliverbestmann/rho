@@ -663,6 +663,11 @@ impl Context {
         });
     }
 
+    /// The id of the running tool call, `None` between calls.
+    pub fn tool_call_id(&self) -> Option<ToolCallId> {
+        (self.0.tool_call.lock().unwrap().as_ref()).map(|(id, _)| id.clone())
+    }
+
     /// Set by the agent loop while a tool runs; tool calls run one at a time.
     /// Returns what the call that ends streamed, if anything.
     pub(crate) fn set_tool_call(&self, id: Option<ToolCallId>) -> Option<String> {
