@@ -1,7 +1,6 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, effect, inject, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Acp } from '../acp';
 import type { RunningTask } from './session-state';
@@ -9,54 +8,57 @@ import { duration } from './steps';
 
 /**
  * The running background tasks as a small tab on the composer's top line
- * (ADR 0093); a tap lists them with their last output line and a stop button.
+ * (ADR 0093). A tap opens a box under it with each task's last output line
+ * and a stop button.
  */
 @Component({
   selector: 'app-task-tab',
-  imports: [MatButtonModule, MatIconModule, MatMenuModule, MatProgressSpinnerModule],
+  imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule],
   template: `
     <button
       type="button"
       class="tab"
-      [matMenuTriggerFor]="menu"
-      yPosition="above"
-      (menuOpened)="opened()"
+      [class.open]="open()"
+      [attr.aria-expanded]="open()"
+      (click)="open.set(!open())"
     >
       <mat-spinner diameter="12" strokeWidth="2" aria-hidden="true" />
       {{ tasks().length }} background {{ tasks().length === 1 ? 'task' : 'tasks' }}
-    </button>
-    <mat-menu #menu yPosition="above" class="task-menu">
-      <div class="head">Background tasks</div>
-      @for (t of tasks(); track t.id) {
-        <div class="row">
-          <mat-spinner diameter="12" strokeWidth="2" aria-hidden="true" />
-          <div class="text">
-            <div class="title">{{ t.title }}</div>
-            @if (last()[t.id]; as line) {
-              <div class="last">{{ line }}</div>
-            }
-          </div>
-          <span class="time">{{ took(t) }}</span>
-          <button
-            matIconButton
-            [attr.aria-label]="'Stop ' + t.title"
-            (click)="$event.stopPropagation(); stop(t.id)"
-          >
-            <mat-icon>stop_circle</mat-icon>
-          </button>
-        </div>
+      @if (open()) {
+        <mat-icon aria-hidden="true">expand_more</mat-icon>
       }
-    </mat-menu>
+    </button>
+    @if (open()) {
+      <div class="box">
+        <div class="head"><mat-icon>terminal</mat-icon>Background tasks</div>
+        @for (t of tasks(); track t.id) {
+          <div class="row">
+            <mat-spinner diameter="12" strokeWidth="2" aria-hidden="true" />
+            <div class="text">
+              <div class="title">{{ t.title }}</div>
+              @if (last()[t.id]; as line) {
+                <div class="last">{{ line }}</div>
+              }
+            </div>
+            <span class="time">{{ took(t) }}</span>
+            <button matIconButton [attr.aria-label]="'Stop ' + t.title" (click)="stop(t.id)">
+              <mat-icon>stop_circle</mat-icon>
+            </button>
+          </div>
+        }
+      </div>
+    }
   `,
   styles: `
     :host {
+      display: contents;
+    }
+    .tab {
+      all: unset;
       position: absolute;
       top: -14px;
       left: 50%;
       translate: -50%;
-    }
-    .tab {
-      all: unset;
       display: flex;
       align-items: center;
       gap: 7px;
@@ -72,27 +74,53 @@ import { duration } from './steps';
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
     }
+    .tab.open {
+      padding-right: 6px;
+      border-color: var(--mat-sys-secondary-container);
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+    }
+    .tab mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+    }
     .tab:focus-visible {
       outline: 2px solid var(--mat-sys-primary);
     }
+    .box {
+      // Clears the tab, which sits half over the footer's top padding.
+      margin-top: 6px;
+      padding: 4px 0;
+      border-radius: 18px;
+      background: var(--mat-sys-surface-container);
+    }
     .head {
-      padding: 4px 16px 6px;
-      font: var(--mat-sys-body-small);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px 2px;
       color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-medium);
+    }
+    .head mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
     }
     .row {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 4px 4px 4px 16px;
+      padding: 2px 4px 2px 14px;
       font: var(--mat-sys-body-medium);
-    }
-    .title {
-      font-weight: 500;
     }
     .text {
       flex: 1;
       min-width: 0;
+    }
+    .title {
+      font-weight: 500;
     }
     .title,
     .last {
@@ -118,14 +146,25 @@ export class TaskTab {
   private readonly acp = inject(Acp);
   readonly sessionId = input.required<string>();
   readonly tasks = input.required<RunningTask[]>();
-  /** The last output line per task id, fetched when the menu opens. */
+  protected readonly open = signal(false);
+  /** The last output line per task id, fetched while the box is open. */
   protected readonly last = signal<Record<string, string | undefined>>({});
   private readonly now = signal(Date.now());
 
-  protected async opened() {
-    this.now.set(Date.now());
-    const tasks = await this.acp.tasks(this.sessionId());
-    this.last.set(Object.fromEntries(tasks.map((t) => [t.id, t.last])));
+  constructor() {
+    // rho does not push output lines, so the open box asks for them.
+    effect((cleanup) => {
+      if (!this.open()) return;
+      const id = this.sessionId();
+      const refresh = async () => {
+        this.now.set(Date.now());
+        const tasks = await this.acp.tasks(id);
+        this.last.set(Object.fromEntries(tasks.map((t) => [t.id, t.last])));
+      };
+      void refresh();
+      const timer = setInterval(() => void refresh(), 2000);
+      cleanup(() => clearInterval(timer));
+    });
   }
 
   protected took(t: RunningTask) {

@@ -150,16 +150,20 @@ The design was worked out as static mockups, kept in
   its first save gets no notice; its prompt was not saved either.
 - **Background tasks.** While `BackgroundTask` commands run, a small tab
   sits on the composer's top line ("2 background tasks" with a spinner).
-  It stays visible while typing. A tap opens a menu with each task's title
-  (the call's description, else the command), its last output line, its
-  running time and a stop button. rho sends the list as
+  It stays visible while typing. A tap opens a box between the tab and the
+  composer, like the queue box, with each task's title (the call's
+  description, else the command), its last output line, its running time
+  and a stop button; a second tap closes it. It pushes the feed up instead
+  of covering it. rho sends the list as
   `_meta.rho.tasks` on every change and on load, outside the transcript,
   like the queue: tasks end when rho stops, so saved transcripts keep no
-  stale list. The last output lines change too often to push, so the menu
-  asks `_rho/tasks` when it opens. `_rho/task/cancel` stops a task; the
+  stale list. The last output lines change too often to push, so the open
+  box asks `_rho/tasks` every 2 seconds. `_rho/task/cancel` stops a task; the
   model learns of it with its next step. The user chose the tab over a
   title bar icon with a count and a "2 tasks" note in the summary line
-  (mockup options A and B).
+  (mockup options A and B). A popup menu at the tab was not nice; the user
+  chose the box over a temporary card at the end of the feed (options E
+  and D).
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be

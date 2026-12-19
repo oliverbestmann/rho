@@ -333,9 +333,3 @@ app-ask-card app-plan-comments :is(h1, h2) {
     border-radius: var(--mat-sys-corner-medium);
   }
 }
-
-// The background tasks menu (task-tab.ts) is wider than a menu's 280 px maximum.
-.mat-mdc-menu-panel.task-menu {
-  width: min(310px, calc(100vw - 24px));
-  max-width: none;
-}
