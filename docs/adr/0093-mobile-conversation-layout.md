@@ -148,6 +148,18 @@ The design was worked out as static mockups, kept in
   While such a line is the last item and nothing runs, a Continue button
   under it sends "Continue." as a prompt. A turn that rho stopped before
   its first save gets no notice; its prompt was not saved either.
+- **Background tasks.** While `BackgroundTask` commands run, a small tab
+  sits on the composer's top line ("2 background tasks" with a spinner).
+  It stays visible while typing. A tap opens a menu with each task's title
+  (the call's description, else the command), its last output line, its
+  running time and a stop button. rho sends the list as
+  `_meta.rho.tasks` on every change and on load, outside the transcript,
+  like the queue: tasks end when rho stops, so saved transcripts keep no
+  stale list. The last output lines change too often to push, so the menu
+  asks `_rho/tasks` when it opens. `_rho/task/cancel` stops a task; the
+  model learns of it with its next step. The user chose the tab over a
+  title bar icon with a count and a "2 tasks" note in the summary line
+  (mockup options A and B).
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be
