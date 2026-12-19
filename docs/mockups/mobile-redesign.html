@@ -187,6 +187,7 @@ pre.code .c { color: var(--outline); }
 .event .icon { font-size: 16px; }
 .event b { font-weight: 500; color: var(--on-surface-variant); }
 .group .row .dot.warn { color: light-dark(#ba1a1a, #ffb4ab); }
+.event-act { flex: none; align-self: center; margin-top: -6px; }
 
 /* expanded steps */
 .group { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
@@ -576,6 +577,42 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
     <li><span class="num">29</span><span><b>Session events are a thin centred line</b>, not a step: an icon, a short label and the detail in 12 px, between two hairlines. "Session idle", "Model changed", "Working directory changed" and "Run stopped" look like this. A tap wraps the line to show the full text when it is longer than one line.</span></li>
     <li><span class="num">30</span><span><b>A notice during a turn stays in its step group</b>, so the group is not cut in two, but with its own icon instead of the wrench and its title as the name. A failure (an MCP server that did not start, a failed compaction) gets the error dot like a failed tool; its text is in the opened step.</span></li>
     <li><span class="num">31</span><span><b>Compaction and context warnings</b> are events too. Only a failed notice uses the error colour; a context warning is a grey line like the others.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- interrupted turns -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Interrupted turns</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:02</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Session events as thin lines</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Run the full cargo test suite.</div>
+      <div class="steps">
+        <span class="stack"><span><span class="icon">psychology</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>2 steps</b> · Run all tests</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="event rel"><span class="icon">stop_circle</span><b>Interrupted by the user</b>
+        <span class="badge" style="right:40px;top:-12px">32</span></div>
+      <div class="user">Only the sessions tests, please.</div>
+      <div class="steps">
+        <span class="stack"><span><span class="icon">psychology</span></span><span><span class="icon">search</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>5 steps</b> · Run sessions tests</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="event rel"><span class="icon">restart_alt</span><b>rho stopped during this turn</b> · call ended
+        <span class="badge" style="left:20px;top:-12px">33</span></div>
+      <div class="obtn event-act rel"><span class="icon">play_arrow</span>Continue
+        <span class="badge" style="right:-34px;top:9px">34</span></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">32</span><span><b>A stopped turn ends with a line</b> after its step group, not inside it, so it shows while the group is closed. The stop button gives "Interrupted by the user".</span></li>
+    <li><span class="num">33</span><span><b>When rho stopped during a turn</b> (a crash or a restart), the next load adds "rho stopped during this turn". The text says whether the open tool call runs again (rho then goes on by itself) or was ended.</span></li>
+    <li><span class="num">34</span><span><b>Continue</b> sits under the line while it is the last thing in the session and nothing runs. It sends "Continue." as a prompt, so the model goes on from where it stopped. A new prompt removes the button.</span></li>
   </ol></figcaption>
 </figure>
 
