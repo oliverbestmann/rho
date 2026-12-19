@@ -127,6 +127,18 @@ The design was worked out as static mockups, kept in
   `ctx.notify` callers only send a title and text; unknown titles get
   `info`. A notice right after a turn that ended without an answer joins
   that turn's group.
+- **Interrupted turns.** Notices that end a turn early also carry
+  `_meta.rho.ends`: "Interrupted by the user" (the stop button), "Run
+  stopped" (an extension stopped the run) and "rho stopped during this
+  turn". They always show as a line after the group, so they are visible
+  while the group is closed. rho knows it stopped during a turn from a
+  stored session value `rho.running`: `Agent::run` sets it before the turn
+  and clears it after, and the stop button's path clears it too. The turn's
+  first save writes it with the prompt. A load that still finds it adds the
+  notice; its text says whether the open tool call runs again or was ended.
+  While such a line is the last item and nothing runs, a Continue button
+  under it sends "Continue." as a prompt. A turn that rho stopped before
+  its first save gets no notice; its prompt was not saved either.
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be
