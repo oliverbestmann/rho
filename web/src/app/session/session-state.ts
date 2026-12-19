@@ -267,8 +267,19 @@ export interface ImageRef {
   height?: number;
 }
 
-/** The images of a tool call that rho sent as `rho-image:` uris, with `_meta.rho` sizes. */
+const refsOf = new WeakMap<acp.ToolCall, ImageRef[]>();
+
+/**
+ * The images of a tool call that rho sent as `rho-image:` uris, with `_meta.rho` sizes.
+ * The same array for the same call object, so templates calling this keep their inputs.
+ */
 export function imageRefs(call: acp.ToolCall): ImageRef[] {
+  let refs = refsOf.get(call);
+  if (!refs) refsOf.set(call, (refs = readImageRefs(call)));
+  return refs;
+}
+
+function readImageRefs(call: acp.ToolCall): ImageRef[] {
   return (call.content ?? []).flatMap((c) => {
     if (c.type !== 'content' || c.content.type !== 'image' || !isImageRef(c.content)) return [];
     const { width, height } = rhoMeta(c.content._meta) ?? {};

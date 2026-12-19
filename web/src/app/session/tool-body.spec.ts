@@ -66,6 +66,8 @@ describe('toolBody', () => {
     expect(toolBody(call)).toBe('');
     expect(hasBody(call)).toBe(true);
     expect(imageRefs(call)).toEqual([{ uri: 'rho-image:ab', width: 4, height: 3 }]);
+    // The same array each change detection, so image inputs stay unchanged.
+    expect(imageRefs(call)).toBe(imageRefs(call));
   });
 
   it('shows an edit as diff hunks with context', () => {

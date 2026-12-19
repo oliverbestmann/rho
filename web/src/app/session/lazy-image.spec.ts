@@ -27,25 +27,6 @@ describe('LazyImage', () => {
     expect(el.querySelector('img')!.src).toBe('data:image/png;base64,AA');
   });
 
-  it('keeps the shown image when it gets a new ref with the same uri', async () => {
-    const image = vi.fn(async () => ({ mimeType: 'image/png', data: 'AA' }));
-    TestBed.configureTestingModule({
-      providers: [{ provide: Acp, useValue: { agent: signal({}), image } }],
-    });
-    const fixture = TestBed.createComponent(LazyImage);
-    fixture.componentRef.setInput('sessionId', 's');
-    fixture.componentRef.setInput('image', { uri: 'rho-image:ab', width: 400, height: 200 });
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    fixture.componentRef.setInput('image', { uri: 'rho-image:ab', width: 400, height: 200 });
-    fixture.detectChanges();
-    const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('.placeholder')).toBeNull();
-    await fixture.whenStable();
-    expect(image).toHaveBeenCalledTimes(1);
-  });
-
   it('with zoom, sends a tap up as a diagram with the image', async () => {
     const image = vi.fn(async () => ({ mimeType: 'image/png', data: 'AA' }));
     TestBed.configureTestingModule({
