@@ -194,16 +194,21 @@ pub(super) fn usage_update(last: &LastUsage, size: u64) -> SessionUpdate {
     SessionUpdate::UsageUpdate(update)
 }
 
-/// `_meta.rho.turn` of a turn's `Turn: ...` note, so clients can show what
-/// the turn used under its answer (ADR 0093). `prompt` includes the cached
+/// `_meta.rho` of a notice's tool call: `notice` tells clients it is not a
+/// tool (ADR 0093). A turn's `Turn: ...` note also has `turn`, so clients can
+/// show what the turn used under its answer. `prompt` includes the cached
 /// tokens.
-fn turn_meta(turn: &crate::store::Turn) -> Meta {
-    meta(serde_json::json!({ "rho": { "turn": {
-        "requests": turn.requests,
-        "prompt": turn.usage.prompt(),
-        "output": turn.usage.output,
-        "cost": turn.cost,
-    } } }))
+fn notice_meta(title: &str) -> Meta {
+    let mut rho = serde_json::json!({ "notice": true });
+    if let Some(turn) = crate::store::parse_turn(title) {
+        rho["turn"] = serde_json::json!({
+            "requests": turn.requests,
+            "prompt": turn.usage.prompt(),
+            "output": turn.usage.output,
+            "cost": turn.cost,
+        });
+    }
+    meta(serde_json::json!({ "rho": rho }))
 }
 
 /// `_meta.rho.at`: the next update for this session (a tool call, its end,
@@ -400,15 +405,13 @@ pub(super) fn to_update(
             } else {
                 vec![text.into()]
             });
-            SessionUpdate::ToolCall(match crate::store::parse_turn(title) {
-                Some(turn) => call.meta(turn_meta(&turn)),
-                None => call,
-            })
+            SessionUpdate::ToolCall(call.meta(notice_meta(title)))
         }
         AgentEvent::Progress { id, title } => SessionUpdate::ToolCall(
             ToolCall::new(id.to_string(), title)
                 .kind(ToolKind::Other)
-                .status(ToolCallStatus::InProgress),
+                .status(ToolCallStatus::InProgress)
+                .meta(notice_meta(title)),
         ),
         AgentEvent::Title(t) => {
             SessionUpdate::SessionInfoUpdate(SessionInfoUpdate::new().title(t.to_string()))
@@ -652,7 +655,7 @@ mod tests {
             info(title)["_meta"]["rho"]["turn"],
             json!({"requests": 2, "prompt": 2030, "output": 12, "cost": 0.0123})
         );
-        assert!(info("Compacted").get("_meta").is_none());
+        assert_eq!(info("Compacted")["_meta"]["rho"], json!({"notice": true}));
     }
     #[test]
     fn tool_end_sends_the_diff() {
