@@ -463,6 +463,24 @@ pre.code .c { color: var(--outline); }
 .bgtab { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px;
   border-radius: 13px; border: 1px solid var(--outline-variant); background: var(--surface); font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; }
 .bgtab .spinner { width: 10px; height: 10px; border-width: 2px; margin: 0; }
+.bgtab.on { background: var(--secondary-container); border-color: var(--secondary-container); color: var(--on-secondary-container); }
+.bgtab .icon { font-size: 16px; margin: 0 -4px 0 -2px; }
+.bgcard { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; padding-bottom: 6px; }
+.bgcard .head { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 4px 0 14px; color: var(--on-surface-variant); }
+.bgcard .head b { color: var(--on-surface); font-weight: 600; }
+.bgcard .head .btn-icon { margin-left: auto; width: 36px; height: 36px; }
+.bgcard .head .icon { font-size: 18px; }
+.bgr { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 4px 0 18px; }
+.bgr .spinner { width: 12px; height: 12px; border-width: 2px; margin: 0; }
+.bgr .name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bgr .time { font-size: 12px; color: var(--outline); font-variant-numeric: tabular-nums; }
+.bgr .btn-icon { width: 36px; height: 36px; }
+.bgr .btn-icon .icon { font-size: 20px; }
+.bgcard .out { margin: 0 12px 6px 42px; padding: 8px 12px; border-radius: 12px; background: var(--surface-lowest);
+  font: 11.5px/1.45 Iosevka, monospace; color: var(--on-surface-variant); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.bgbox { flex: none; margin: 0 12px 8px; padding: 4px 0 4px; border-radius: 18px; background: var(--surface-container); font-size: 14px; line-height: 1.35; }
+.bgbox .qhead { padding: 4px 12px 2px; }
+.bgbox .bgrow { padding: 6px 4px 6px 14px; }
 </style>
 </head>
 <body>
@@ -796,6 +814,67 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
   </div></div>
   <figcaption><ol>
     <li><span class="num">41</span><span><b>A small tab on the composer's top line</b>, with a spinner and the count. It sits half on the line, so it covers only the bottom 13 px of the feed, and it stays visible while typing, because the composer stays. A tap opens the menu from 39 above the composer.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option D</span><h2>Background tasks: card in the feed</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>14:40</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Shown images as outlined figures</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>6 steps</b> · Start Angular dev server</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer"><p>The dev server runs on port 4300, and the full test suite runs in the background. I will report when it ends.</p></div>
+      <div class="bgcard rel">
+        <div class="head"><span class="icon">terminal</span><span><b>2 background tasks</b></span><span class="btn-icon"><span class="icon">close</span></span></div>
+        <div class="bgr"><span class="spinner"></span><span class="name">Start Angular dev server</span><span class="time">12 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+        <div class="out">  ➜  Local:   http://0.0.0.0:4300/
+  ➜  press h + enter to show help
+Page reload sent to client(s).</div>
+        <div class="bgr"><span class="spinner"></span><span class="name">Run the full cargo test suite</span><span class="time">3 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+        <div class="out">test sessions::load_replays ... ok
+test sessions::queue_steers ... ok
+test sessions::replay ... ok</div>
+        <span class="badge" style="right:44px;top:10px">42</span>
+      </div>
+    </div>
+    <div class="composer new rel"><span class="bgtab on"><span class="spinner"></span>2 background tasks<span class="icon">expand_more</span></span><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span><span class="badge" style="right:72px;top:-16px">43</span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">42</span><span><b>A tap on the tab adds a card as the last item of the feed</b> and scrolls to it. It looks like an opened step group: per task a spinner, the title, the running time and a stop button, with the last three output lines in the dark output panel. The lines refresh every few seconds while the card is open. The card is not part of the transcript: it goes away with its close button, a second tap on the tab, a sent prompt or the end of the last task.</span></li>
+    <li><span class="num">43</span><span><b>While the card is open, the tab is filled</b> and shows a down arrow, so it reads as "close".</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option E</span><h2>Background tasks: box above the composer</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>14:40</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Shown images as outlined figures</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>6 steps</b> · Start Angular dev server</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer"><p>The dev server runs on port 4300, and the full test suite runs in the background. I will report when it ends.</p></div>
+    </div>
+    <div class="bgbox rel">
+      <div class="qhead"><span class="icon">terminal</span>Background tasks</div>
+      <div class="bgrow"><span class="spinner"></span><div class="bb"><div class="bt">Start Angular dev server</div><div class="bl">Local: http://0.0.0.0:4300/</div></div><span class="bm">12 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+      <div class="bgrow"><span class="spinner"></span><div class="bb"><div class="bt">Run the full cargo test suite</div><div class="bl">test sessions::replay ... ok</div></div><span class="bm">3 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+      <span class="badge" style="right:10px;top:-10px">44</span>
+    </div>
+    <div class="composer new rel"><span class="bgtab on"><span class="spinner"></span>2 background tasks<span class="icon">expand_more</span></span><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">44</span><span><b>A tap on the tab opens a box above the composer</b>, styled like the queue box: per task the title, the last output line, the running time and a stop button. It pushes the feed up instead of covering it, and stays fixed while the feed scrolls. A second tap on the tab closes it.</span></li>
   </ol></figcaption>
 </figure>
 
