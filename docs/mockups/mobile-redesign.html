@@ -505,6 +505,28 @@ pre.code .c { color: var(--outline); }
 .thinkbox .tb { font-style: italic; height: calc(4 * 1.5em); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
   -webkit-mask-image: linear-gradient(transparent 0, #000 1.5em); mask-image: linear-gradient(transparent 0, #000 1.5em); }
 .thinkbox .tl { font-size: 11px; font-weight: 500; color: var(--outline); display: flex; align-items: center; gap: 6px; }
+
+/* sub agents */
+.group .row .dot.agent, .group .row.live-row .dot.agent { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.group .row.two .name2 .sub.plain { font-style: normal; }
+.kids { margin: -2px 12px 8px 44px; padding: 2px 0 2px; border-left: 2px solid var(--outline-variant); }
+.kid { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 2px 0 12px; font-size: 12.5px; color: var(--on-surface-variant); }
+.kid .icon { font-size: 14px; }
+.kid .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kid .tm { font-size: 11px; color: var(--outline); font-variant-numeric: tabular-nums; }
+.kid.now { color: var(--on-surface); font-weight: 500; }
+.kid.more { color: var(--outline); font-size: 12px; }
+.ares { margin: 0 12px 6px 44px; padding: 10px 14px; border-radius: 12px; background: var(--surface-lowest); font-size: 13.5px; line-height: 1.5; }
+.ares p { margin: 0 0 8px; }
+.ares p:last-child { margin: 0; }
+.ares code { font-family: Iosevka, monospace; font-size: 0.9em; background: var(--surface-container); padding: 1px 4px; border-radius: 4px; }
+.afoot { display: flex; align-items: center; gap: 8px; margin: 0 12px 10px 44px; font-size: 12px; color: var(--on-surface-variant); }
+.afoot .open { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--primary); font-weight: 500; }
+.afoot .open .icon { font-size: 16px; }
+.bgrow .ag { width: 14px; font-size: 16px; color: var(--on-tertiary-container); }
+.brief { align-self: flex-end; max-width: 88%; border: 1.5px solid var(--primary); border-radius: 20px 20px 6px 20px; padding: 6px 16px 10px; font-size: 14px; }
+.brief .from { font-size: 12px; color: var(--on-surface-variant); display: flex; align-items: center; gap: 4px; margin-bottom: 2px; }
+.brief .from .icon { font-size: 14px; }
 </style>
 </head>
 <body>
@@ -1038,6 +1060,112 @@ test sessions::replay ... ok</div>
   </div></div>
   <figcaption><ol>
     <li><span class="num">50</span><span><b>A four-line thinking box sits fixed above the composer</b> from the first thought until the answer starts, like the background tasks box. The steps stay one line each, so the feed only moves when a row is added. While a tool runs, the box keeps the last thought. It takes about 110 px for the whole turn, and the thought sits apart from its step.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- sub agents -->
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Sub agent running: one row</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>10:12</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">API runs stay running after…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">After a restart, some API runs still say running. Find out why.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">smart_toy</span></span><span><span class="icon">search</span></span><span><span class="icon">psychology</span></span></span><span><b>4 steps</b> · 46 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">3 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">search</span></span><span class="name">Find where API runs get a status</span><span class="time">0.2 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">2 s</span></div>
+        <div class="row live-row two"><span class="dot agent"><span class="icon">smart_toy</span></span><div class="name2"><div class="n">Find who finishes API runs</div><div class="sub plain">Grep finish_api_run · step 7</div></div><span class="pulse" style="margin-right:8px"></span><span class="time">31 s</span></div>
+        <div class="foot"></div>
+        <span class="badge" style="right:76px;top:auto;bottom:18px">51</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">51</span><span><b>The sub agent is one step with a robot icon.</b> Its title is the parent's description. The second line shows the agent's current step and how many it has taken. The row keeps its height, so the feed does not move while the agent works. A tap on the row opens the agent's steps so far, like a tool's output.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option B</span><h2>Sub agent running: its last steps</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>10:12</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">API runs stay running after…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">After a restart, some API runs still say running. Find out why.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">smart_toy</span></span><span><span class="icon">search</span></span><span><span class="icon">psychology</span></span></span><span><b>4 steps</b> · 46 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">3 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">search</span></span><span class="name">Find where API runs get a status</span><span class="time">0.2 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">2 s</span></div>
+        <div class="row live-row"><span class="dot agent"><span class="icon">smart_toy</span></span><span class="name">Find who finishes API runs</span><span class="pulse" style="margin-right:8px"></span><span class="time">31 s</span></div>
+        <div class="kids">
+          <div class="kid more"><span class="n">4 earlier steps</span></div>
+          <div class="kid"><span class="icon">description</span><span class="n">Read runs.rs</span><span class="tm">0.1 s</span></div>
+          <div class="kid"><span class="icon">description</span><span class="n">Read store.rs</span><span class="tm">0.1 s</span></div>
+          <div class="kid now"><span class="icon">search</span><span class="n">Grep finish_api_run</span><span class="pulse sm"></span></div>
+        </div>
+        <span class="badge" style="right:40px;top:auto;bottom:86px">52</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">52</span><span><b>Under the agent's row, its last three steps run in a small list</b>, the newest at the bottom, with a count of the earlier ones above. The list has four lines from the agent's first step on and does not grow, so the feed moves once when the agent starts. It shows more of the agent's work than A, for about 110 px more.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Sub agent done, more in the background</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>10:14</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">API runs stay running after…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">smart_toy</span></span><span><span class="icon">search</span></span><span><span class="icon">psychology</span></span></span><span><b>7 steps</b> · 1 min 40 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">search</span></span><span class="name">Find where API runs get a status</span><span class="time">0.2 s</span></div>
+        <div class="row open"><span class="dot agent"><span class="icon">smart_toy</span></span><span class="name">Find who finishes API runs</span><span class="time">1 min 2 s</span></div>
+        <div class="ares" style="margin-top:8px"><p><code>finish_api_run</code> is called in <code>Api::execute</code> after each run and in <code>cancel</code>. On start, <code>Store::open</code> marks running runs failed.</p><p>Not checked: a daemon killed while <code>finish_api_run</code> writes.</p></div>
+        <div class="afoot"><span>14 steps · 0.05 USD</span><span class="open">Open<span class="icon">open_in_new</span></span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">4 s</span></div>
+        <div class="row dim"><span class="dot agent"><span class="icon">smart_toy</span></span><span class="name">Started in the background: 2 agents</span><span class="time">0.1 s</span></div>
+        <div class="foot"></div>
+        <span class="badge" style="right:86px;top:70px">53</span>
+      </div>
+      <div class="answer"><p>Two agents check the web client and the restart path. I will continue when they report.</p></div>
+    </div>
+    <div class="bgbox rel">
+      <div class="qhead"><span class="icon">smart_toy</span>Background tasks</div>
+      <div class="bgrow"><span class="spinner"></span><div class="bb"><div class="bt">Check how the web shows run status</div><div class="bl" style="font-family:inherit">Read session-state.ts · step 5</div></div><span class="bm">40 s</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+      <div class="bgrow"><span class="spinner"></span><div class="bb"><div class="bt">Review the restart path</div><div class="bl" style="font-family:inherit">Grep mark_failed · step 3</div></div><span class="bm">40 s</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+      <span class="badge" style="right:10px;top:-10px">54</span>
+    </div>
+    <div class="composer new rel"><span class="bgtab on"><span class="spinner"></span>2 background tasks<span class="icon">expand_more</span></span><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">53</span><span><b>Opened, a finished agent shows its answer as formatted text</b>, the same text the parent model got. Under it are the agent's steps and cost, and a link to its session.</span></li>
+    <li><span class="num">54</span><span><b>Agents started in the background join the background tasks box</b> next to shell tasks. The line under the title is the agent's current step. The stop button cancels the agent, and the parent model learns of it like of a cancelled task.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>The agent's own session</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>10:15</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar tall rel"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="eyebrow"><span class="icon">smart_toy</span>Agent of API runs stay running after…<span class="icon">chevron_right</span></div><div class="t">Find who finishes API runs</div><div class="s sum"><span class="model">Haiku 4.5 · explore</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span><span class="badge" style="left:30px;top:2px">55</span></div>
+    <div class="list end">
+      <div class="brief rel"><div class="from"><span class="icon">smart_toy</span>From API runs stay running after…</div>In /home/oliver/private/rho, find every call of <code>finish_api_run</code> and what marks running runs failed after a restart. Give file:line and say what you did not check.<span class="badge" style="left:-12px;top:-10px">56</span></div>
+      <div class="steps"><span class="stack"><span><span class="icon">search</span></span><span><span class="icon">description</span></span></span><span class="last"><b>14 steps</b> · Grep Status::Running</span><span class="icon chev">expand_more</span></div>
+      <div class="answer"><p><code>finish_api_run</code> is called in <code>Api::execute</code> (runs.rs:356) after each run and in <code>cancel</code> (runs.rs:247). On start, <code>Store::open</code> (store.rs:88) marks running runs failed.</p><p>Not checked: a daemon killed while <code>finish_api_run</code> writes.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">55</span><span><b>The agent's session is a normal session.</b> A line above the title names the parent session; a tap goes back to it. The second line shows the agent's model and preset. The session list hides agent sessions unless the <code>agent</code> filter is on, like API sessions.</span></li>
+    <li><span class="num">56</span><span><b>The parent's brief is the first message</b>, outlined like a message from another session. While the agent runs, the composer says "Agent run in progress". Afterwards the user can ask follow-up questions in it; the parent does not see them.</span></li>
   </ol></figcaption>
 </figure>
 
