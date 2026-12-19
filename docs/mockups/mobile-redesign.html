@@ -490,6 +490,17 @@ pre.code .c { color: var(--outline); }
 .title .t.with-chip .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pchip { flex: none; height: 22px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 500;
   background: var(--secondary-container); color: var(--on-secondary-container); }
+.tail.auto { height: auto; max-height: calc(10 * 1.5em + 16px); -webkit-mask-image: none; mask-image: none; }
+.tail.held p { opacity: .55; }
+.tail .tl { font-style: normal; font-size: 11px; font-weight: 500; letter-spacing: .02em; color: var(--outline); margin-bottom: 2px; }
+.group .row.two { height: 52px; align-items: center; }
+.group .row.two .name2 { flex: 1; min-width: 0; line-height: 1.3; }
+.group .row.two .name2 .n { font-weight: 600; color: var(--on-surface); }
+.group .row.two .name2 .sub { font-size: 12.5px; font-style: italic; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thinkbox { flex: none; margin: 0 12px 8px; padding: 6px 12px 8px 14px; border-radius: 16px; background: var(--surface-container); font-size: 12.5px; line-height: 1.5; color: var(--on-surface-variant); }
+.thinkbox .tb { font-style: italic; height: calc(4 * 1.5em); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(transparent 0, #000 1.5em); mask-image: linear-gradient(transparent 0, #000 1.5em); }
+.thinkbox .tl { font-size: 11px; font-weight: 500; color: var(--outline); display: flex; align-items: center; gap: 6px; }
 </style>
 </head>
 <body>
@@ -947,6 +958,82 @@ test sessions::replay ... ok</div>
   </div></div>
   <figcaption><ol>
     <li><span class="num">47</span><span><b>The project as a chip in front of the title</b>, in the secondary container colour. It catches the eye first and takes no height, but the title loses the chip's width, about 50 px for <i>rho</i>. Without a project the chip shows the last part of the directory.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Live steps: the thought stays</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>16:34</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Background tasks tab on the…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Now the steps are jumping a lot up and down between thinking and tool calls.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>6 steps</b> · 28 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">5 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read app bar styles in the mockup</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read first mockup figure</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">6 s</span></div>
+        <div class="row live-row"><span class="dot"><span class="icon">terminal</span></span><span class="name">Find last note number</span><span class="pulse" style="margin-right:8px"></span><span class="time">1 s</span></div>
+        <div class="tail in-row auto held"><div class="tl">LAST THOUGHT</div><p style="margin:0">I'm building three figures, with the feed content taken from the background task options and the title set to match the user's screenshot. Next I'm writing the markup for option A, the project label <code>rho</code> with its folder icon.</p></div>
+        <span class="badge" style="right:4px;top:auto;bottom:146px">48</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">48</span><span><b>The panel stays under the last row for the whole turn.</b> While the model thinks it grows with the text, up to ten lines, as today. When a tool call starts, the panel keeps the last thought, dimmed and labelled "Last thought", and does not shrink. The next thought replaces it. So during a turn the feed only moves when a row is added; the panel goes away once, when the answer starts.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option B</span><h2>Live steps: one line in the row</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>16:34</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Background tasks tab on the…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Now the steps are jumping a lot up and down between thinking and tool calls.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>6 steps</b> · 28 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">5 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read app bar styles in the mockup</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read first mockup figure</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">6 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Find last note number</span></div>
+        <div class="row live-row two"><span class="dot"><span class="icon">psychology</span></span><div class="name2"><div class="n">Thinking</div><div class="sub">…the project label rho with its folder icon.</div></div><span class="pulse" style="margin-right:8px"></span><span class="time">9 s</span></div>
+        <div class="foot"></div>
+        <span class="badge" style="right:4px;top:auto;bottom:66px">49</span>
+      </div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">49</span><span><b>No panel: the running row is two lines tall.</b> Under "Thinking" runs the end of the current thought, one line, cut at the start. A running tool shows its last output line there instead, so the row keeps its height when it changes. The feed only moves when a row is added. A tap on the row shows the whole thought. Only about 50 characters of the thinking are visible at a time.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option C</span><h2>Live steps: thinking above the composer</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>16:34</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Background tasks tab on the…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="user">Now the steps are jumping a lot up and down between thinking and tool calls.</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">terminal</span></span><span><span class="icon">psychology</span></span></span><span><b>6 steps</b> · 28 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">5 s</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read app bar styles in the mockup</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">terminal</span></span><span class="name">Read first mockup figure</span></div>
+        <div class="row dim"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">6 s</span></div>
+        <div class="row live-row"><span class="dot"><span class="icon">terminal</span></span><span class="name">Find last note number</span><span class="pulse" style="margin-right:8px"></span><span class="time">1 s</span></div>
+        <div class="foot"></div>
+      </div>
+    </div>
+    <div class="thinkbox rel"><div class="tl"><span class="icon" style="font-size:14px">psychology</span>Thinking · 9 s</div><div class="tb"><p style="margin:0">I'm building three figures, with the feed content taken from the background task options and the title set to match the user's screenshot. Next I'm writing the markup for option A, the project label <code>rho</code> with its folder icon.</p></div><span class="badge" style="right:-6px;top:-10px">50</span></div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">50</span><span><b>A four-line thinking box sits fixed above the composer</b> from the first thought until the answer starts, like the background tasks box. The steps stay one line each, so the feed only moves when a row is added. While a tool runs, the box keeps the last thought. It takes about 110 px for the whole turn, and the thought sits apart from its step.</span></li>
   </ol></figcaption>
 </figure>
 
