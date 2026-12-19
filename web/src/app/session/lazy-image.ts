@@ -93,10 +93,12 @@ export class LazyImage {
     };
   });
 
+  /** Callers build new refs on every change detection; an equal uri must not fetch again. */
+  private readonly uri = computed(() => this.image().uri);
+
   /** Waits for a connection; fetches again after a reconnect if it failed. */
   protected readonly loaded = resource({
-    params: () =>
-      this.acp.agent() ? { sessionId: this.sessionId(), uri: this.image().uri } : undefined,
+    params: () => (this.acp.agent() ? { sessionId: this.sessionId(), uri: this.uri() } : undefined),
     loader: ({ params }) => this.acp.image(params.sessionId, params.uri),
   });
 
