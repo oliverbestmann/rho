@@ -197,9 +197,14 @@ pub(super) fn usage_update(last: &LastUsage, size: u64) -> SessionUpdate {
 /// `_meta.rho` of a notice's tool call: `notice` tells clients it is not a
 /// tool (ADR 0093). A turn's `Turn: ...` note also has `turn`, so clients can
 /// show what the turn used under its answer. `prompt` includes the cached
-/// tokens.
+/// tokens. `ends` marks the notices that end a turn early (a stop, a crash),
+/// which clients show after the turn's steps.
 fn notice_meta(title: &str) -> Meta {
     let mut rho = serde_json::json!({ "notice": true });
+    use crate::engine::agent::{RUN_STOPPED, STOPPED_IN_TURN};
+    if [super::INTERRUPTED, STOPPED_IN_TURN, RUN_STOPPED].contains(&title) {
+        rho["ends"] = true.into();
+    }
     if let Some(turn) = crate::store::parse_turn(title) {
         rho["turn"] = serde_json::json!({
             "requests": turn.requests,
@@ -656,7 +661,12 @@ mod tests {
             json!({"requests": 2, "prompt": 2030, "output": 12, "cost": 0.0123})
         );
         assert_eq!(info("Compacted")["_meta"]["rho"], json!({"notice": true}));
+        assert_eq!(
+            info("Interrupted by the user")["_meta"]["rho"],
+            json!({"notice": true, "ends": true})
+        );
     }
+
     #[test]
     fn tool_end_sends_the_diff() {
         let diff = FileDiff {
