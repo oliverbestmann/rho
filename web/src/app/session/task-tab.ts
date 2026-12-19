@@ -1,7 +1,6 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Acp } from '../acp';
 import type { RunningTask } from './session-state';
 import { duration } from './steps';
@@ -13,7 +12,7 @@ import { duration } from './steps';
  */
 @Component({
   selector: 'app-task-tab',
-  imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule],
+  imports: [MatButtonModule, MatIconModule],
   template: `
     <button
       type="button"
@@ -22,7 +21,6 @@ import { duration } from './steps';
       [attr.aria-expanded]="open()"
       (click)="open.set(!open())"
     >
-      <mat-spinner diameter="12" strokeWidth="2" aria-hidden="true" />
       {{ tasks().length }} background {{ tasks().length === 1 ? 'task' : 'tasks' }}
       @if (open()) {
         <mat-icon aria-hidden="true">expand_more</mat-icon>
@@ -33,7 +31,6 @@ import { duration } from './steps';
         <div class="head"><mat-icon>terminal</mat-icon>Background tasks</div>
         @for (t of tasks(); track t.id) {
           <div class="row">
-            <mat-spinner diameter="12" strokeWidth="2" aria-hidden="true" />
             <div class="text">
               <div class="title">{{ t.title }}</div>
               @if (last()[t.id]; as line) {
@@ -89,8 +86,6 @@ import { duration } from './steps';
       outline: 2px solid var(--mat-sys-primary);
     }
     .box {
-      // Clears the tab, which sits half over the footer's top padding.
-      margin-top: 6px;
       padding: 4px 0;
       border-radius: 18px;
       background: var(--mat-sys-surface-container);

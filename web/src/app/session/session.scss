@@ -202,6 +202,11 @@ footer {
   border-top: 1px solid var(--mat-sys-outline-variant);
   // Snack bars sit above it, see styles.scss.
   anchor-name: --composer;
+
+  // Room for the lower half of the background tasks tab (task-tab.ts), so nothing covers it.
+  &:has(app-task-tab) {
+    padding-top: 14px;
+  }
 }
 
 // Buttons in the composer's place (ADR 0093): the first on the left, the last on the right.

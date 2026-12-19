@@ -154,7 +154,7 @@ The design was worked out as static mockups, kept in
   under it sends "Continue." as a prompt. A turn that rho stopped before
   its first save gets no notice; its prompt was not saved either.
 - **Background tasks.** While `BackgroundTask` commands run, a small tab
-  sits on the composer's top line ("2 background tasks" with a spinner).
+  sits on the composer's top line ("2 background tasks", no spinner: the text is enough).
   It stays visible while typing. A tap opens a box between the tab and the
   composer, like the queue box, with each task's title (the call's
   description, else the command), its last output line, its running time
