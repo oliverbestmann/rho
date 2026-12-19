@@ -102,3 +102,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0092](0092-mermaid-diagrams-in-the-web-client.md) | Mermaid diagrams in the web client | Accepted |
 | [0093](0093-mobile-conversation-layout.md) | Mobile conversation layout | Accepted |
 | [0094](0094-remove-the-discard-tool.md) | Remove the `Discard` tool | Accepted |
+| [0095](0095-sub-agents.md) | Sub agents | Accepted |
