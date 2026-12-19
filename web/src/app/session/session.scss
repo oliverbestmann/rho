@@ -11,10 +11,10 @@
   min-height: 0;
 }
 
-// Reversed, so the browser keeps it at the end; see `Session.scroller`.
+// Kept at the end by `Session.scroller`; `main` sits at the bottom while it is short.
 .scroller {
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;

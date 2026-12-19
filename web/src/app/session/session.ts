@@ -279,12 +279,16 @@ export class Session {
     () => this.acp.prompting().has(this.id()) || !!this.opened()?.state.running(),
   );
 
-  /** Shows the jump button when false. */
+  /**
+   * The list follows new output while true: scrolling up clears it, reaching the
+   * end sets it again. Shows the jump button when false.
+   */
   protected readonly atBottom = signal(true);
   /**
-   * A `column-reverse` list: the browser keeps it pinned to the end (scrollTop 0)
-   * when output arrives or it shrinks, and holds the reading position when
-   * scrolled up. scrollTop counts negative from the end.
+   * The message list. While `atBottom`, a ResizeObserver keeps it at the end when
+   * output arrives or the list shrinks; scrolled up, the browser's scroll anchoring
+   * holds the reading position. Not `column-reverse`: it re-runs pre-paint for the
+   * whole list every frame.
    */
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
 
@@ -301,15 +305,31 @@ export class Session {
     // The switcher keeps this component: start the next session at its end.
     afterRenderEffect(() => {
       this.id();
-      untracked(() => (this.scroller().nativeElement.scrollTop = 0));
+      untracked(() => {
+        const el = this.scroller().nativeElement;
+        this.atBottom.set(true);
+        el.scrollTop = el.scrollHeight;
+      });
     });
     afterNextRender(() => {
       void loadHighlighter(); // in the background, not waited for
       const el = this.scroller().nativeElement;
-      const onScroll = () => this.atBottom.set(el.scrollTop > -80);
+      let last = el.scrollTop;
+      const onScroll = () => {
+        if (el.scrollHeight - el.clientHeight - el.scrollTop < 2) this.atBottom.set(true);
+        // Only the user scrolls up: following output and the jump button scroll down.
+        else if (el.scrollTop < last) this.atBottom.set(false);
+        last = el.scrollTop;
+      };
+      const follow = new ResizeObserver(() => {
+        if (this.atBottom()) el.scrollTop = el.scrollHeight;
+      });
+      follow.observe(el); // the keyboard or the composer resize the list
+      follow.observe(el.firstElementChild!); // `main`, which grows with output
       el.addEventListener('scroll', onScroll, { passive: true });
       destroyRef.onDestroy(() => {
         el.removeEventListener('scroll', onScroll);
+        follow.disconnect();
       });
     });
   }
@@ -320,12 +340,13 @@ export class Session {
 
   /** Jumps to the end, which then follows new output by itself. */
   protected scrollToEnd() {
+    this.atBottom.set(true);
     // Wait a few frames so a closing keyboard has resized the list first.
     const el = this.scroller().nativeElement;
     const wait = (frames: number) =>
       frames
         ? requestAnimationFrame(() => wait(frames - 1))
-        : el.scrollTo({ top: 0, behavior: 'smooth' });
+        : el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
     wait(3);
   }
 
