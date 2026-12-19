@@ -122,6 +122,9 @@
 </div>
 
 <footer>
+  @if (tasks().length) {
+    <app-task-tab [sessionId]="id()" [tasks]="tasks()" />
+  }
   @if (queued().length) {
     <app-queued-list
       [items]="queued()"

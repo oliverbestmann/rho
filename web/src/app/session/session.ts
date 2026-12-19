@@ -36,6 +36,7 @@ import { optionSummary, SelectOption } from './options';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
 import { SettingsSheet } from './settings-sheet';
+import { TaskTab } from './task-tab';
 import { imageRefs, rhoTool } from './session-state';
 import { LazyImage } from './lazy-image';
 import { groupSteps, Steps } from './steps';
@@ -56,6 +57,7 @@ import { Working } from './working';
     QueuedList,
     SessionSwitcher,
     Steps,
+    TaskTab,
     ToolCard,
     LazyImage,
     EventLine,
@@ -174,6 +176,9 @@ export class Session {
     void this.acp.prompt(this.id(), 'Continue.', []);
     this.scrollToEnd();
   }
+
+  /** Running background tasks, shown as a tab on the composer. */
+  protected readonly tasks = computed(() => this.opened()?.state.tasks() ?? []);
 
   /** Typed while a turn ran; sent after it, see `Acp.prompt`. */
   protected readonly queued = computed(

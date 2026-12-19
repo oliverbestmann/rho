@@ -13,7 +13,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import { Server, Settings } from './settings';
-import { blockText, rhoMeta, SessionState } from './session/session-state';
+import { blockText, rhoMeta, RunningTask, SessionState } from './session/session-state';
 import { cursorOf, HistoryDb } from './session/history-db';
 import type { Image } from './session/composer';
 import { listSessions } from './sessions/list';
@@ -313,6 +313,23 @@ export class Acp {
    */
   async steerQueued(sessionId: string, id: number) {
     await this.extRequest('_rho/unqueue', { sessionId, id, steer: true });
+  }
+
+  /** The session's background tasks with their last output line; none if that failed. */
+  async tasks(sessionId: string): Promise<RunningTask[]> {
+    try {
+      const r = (await this.agent()?.request('_rho/tasks', { sessionId })) as
+        { tasks: RunningTask[] } | undefined;
+      return r?.tasks ?? [];
+    } catch (e) {
+      this.report(e);
+      return [];
+    }
+  }
+
+  /** Stops a background task; the model gets no message for it. */
+  async cancelTask(sessionId: string, id: string) {
+    await this.extRequest('_rho/task/cancel', { sessionId, id });
   }
 
   /**

@@ -39,6 +39,8 @@ export class SessionState {
   readonly apiRun = signal(false);
   /** Prompts rho runs after the current turn, from any client; in `_meta.rho.queue`. */
   readonly queue = signal<Queued[]>([]);
+  /** Commands rho runs in the background for this session; in `_meta.rho.tasks`. */
+  readonly tasks = signal<RunningTask[]>([]);
   /** Where rho's last update was in its transcript, `_meta.rho.cursor`; sent back on a reload. */
   cursor: unknown;
   /** Filled from the browser's copy, which has older entries than shown, see `restore`. */
@@ -131,6 +133,8 @@ export class SessionState {
         if (typeof apiRun === 'boolean') this.apiRun.set(apiRun);
         const queue = rhoMeta(u._meta)?.['queue'];
         if (Array.isArray(queue)) this.queue.set(queue as Queued[]);
+        const tasks = rhoMeta(u._meta)?.['tasks'];
+        if (Array.isArray(tasks)) this.tasks.set(tasks as RunningTask[]);
         break;
       }
       case 'config_option_update':
@@ -221,6 +225,16 @@ export interface TurnUsage {
 export interface Queued {
   id: number;
   text: string;
+}
+
+/** A background task in rho; `id` stops it with `_rho/task/cancel`. */
+export interface RunningTask {
+  id: string;
+  title: string;
+  /** Milliseconds since the Unix epoch. */
+  started: number;
+  /** The last output line, only from `Acp.tasks`. */
+  last?: string;
 }
 
 /** `_meta.rho`, rho's own fields; undefined if not sent. */
