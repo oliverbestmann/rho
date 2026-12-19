@@ -20,6 +20,8 @@ A small ACP-native coding agent in Rust. Prototype.
 - Features: bundles of sandbox access, tools, MCP servers and skills, turned on with `/feature:on` or by rules in the config.
 - An HTTP API (`/rho/v1`) for other applications: start a session from a
   preset with a prompt and get the answer or validated JSON back.
+- Sub agents: the `Agent` tool runs a read-only task in a child session
+  and returns its answer, or works in the background.
 - Extensions with pi-style hooks, compiled into the binary. The `rho`
   binary brings a git commit/push gate, Go checks and docs, `Grep`, URL
   fetching, local memories, search over a project's past sessions, MCP
@@ -934,6 +936,34 @@ Nobody watches these sessions: permission requests are denied and
 questions declined while a run is active. Prompts can carry text that
 tries to instruct the model, so keep the preset's tools to what the task
 needs, and leave Bash out for untrusted text.
+
+### Sub agents
+
+In the daemon, the model can hand a read-only task to a sub agent with
+the `Agent` tool (ADR 0095): `{description, prompt, schema?,
+background}`. The child is a normal session in the parent's directories,
+titled with `description`, and `prompt` is its first prompt. It gets the
+parent's sandbox and active features, but features with MCP servers only
+if its preset lists them in `features`. Nobody can answer its questions or
+approve its actions.
+
+Children are locked to the preset `explore`, built into rho: Read,
+ReadImage, Bash, Grep and Glob with a read-only sandbox. A preset named
+`explore` in `presets` replaces it. Without `model` or `thinking` in the
+preset, the child uses the parent's. Children never get the `Agent`
+tool, and sessions of the API get it only if their preset lists it.
+
+The result starts with `Agent session <id> (<n> steps, <cost> USD):`,
+then the answer, or the JSON when the call has a `schema`. A run stops
+after 600 s or 1 USD. Cancelling the parent's turn cancels the child.
+With `background`, the tool returns at once and the child is listed with
+the session's background tasks, its steps as output lines. When it ends,
+the parent gets the answer as a message that starts a turn.
+
+Children have the tags `agent` and `parent:<id>`. The web client hides
+them until you select one of these tags, shows a running child's last
+three steps under the parent's Agent step, and links to the child
+session. You can continue a child session after its run.
 
 ### Remote rho as provider
 

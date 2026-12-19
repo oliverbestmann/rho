@@ -71,3 +71,17 @@ starts a child session for a read-only task and returns its answer.
   from rho's `_meta`.
 - The user can continue a child session after its run. The parent does
   not see what follows.
+
+## Amendment (2026-12-19): as built
+
+- `explore` lists Read, ReadImage, Bash, Grep and Glob. `ReadSkill`
+  comes with the skills of the child's features, as in API sessions.
+- A child keeps the parent's features with `"api": false`.
+- The progress in `_meta.rho.agent` also carries the child's cost. rho
+  sends it as a tool call update that only has `_meta`
+  (`AgentEvent::ToolMeta`) and does not store it in the transcript.
+- A background child adds each step as a line of its task, so the task
+  shows its last steps.
+- A background child's end shows a notice in the parent and sends the
+  answer as a message that starts a turn ("Background agent task N
+  ended."). A cancelled one sends nothing.

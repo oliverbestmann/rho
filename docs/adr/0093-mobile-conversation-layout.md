@@ -188,3 +188,15 @@ The design was worked out as static mockups, kept in
   `session_info_update` without fields for each step.
 - The design is mobile-first; on a desktop the same layout is centred at
   900 px as before.
+
+## Amendment (2026-12-19): sub agents
+
+ADR 0095 adds sub agents. A running `Agent` step shows the child's last
+three steps under its row, with an Open link to the child session
+(mockup note 52, option B). A finished one shows the answer as markdown,
+then its steps, cost and the Open link. The web reads the session id,
+steps and cost from the first line of the result, so the footer also
+works after a reload. Background agents are rows in the background tasks
+box that link to their session. The child session names its parent above
+the title ("Agent of ...") and shows the brief as a message from the
+parent.
