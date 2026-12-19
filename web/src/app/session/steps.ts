@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  afterRenderEffect,
   Component,
   computed,
   effect,
@@ -71,23 +72,6 @@ function shownAlone(call: acp.ToolCall) {
   return tool === 'ShowImage' || tool === 'ShareFile';
 }
 
-/**
- * The last `n` lines of terminal output, without colour codes; a carriage
- * return starts its line over, like a progress bar does.
- */
-export function tailLines(output: string, n: number) {
-  return (
-    output
-      // CSI sequences (colours, cursor moves) and OSC sequences (titles, links).
-      .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
-      .split('\n')
-      .map((line) => line.slice(line.lastIndexOf('\r', line.length - 2) + 1).trimEnd())
-      .filter((line) => line)
-      .slice(-n)
-      .join('\n')
-  );
-}
-
 /** A duration as the steps show it: "0.2 s", "21 s", "1 min 52 s". */
 export function duration(ms: number) {
   const s = Math.max(0, ms) / 1000;
@@ -118,18 +102,12 @@ function stepIcon(step: Step) {
     TerminalView,
   ],
   template: `
-    <!-- The running step's last lines: under the row, or under its step when opened. -->
+    <!-- The running thought's last lines: under the row, or under its step when opened. -->
     <ng-template #tailPanel let-inRow>
-      @if (tail(); as t) {
-        @if (t.kind === 'thought') {
-          <div class="tail" [class.in-row]="inRow">
-            <div class="markdown" [innerHTML]="t.text | markdown"></div>
-          </div>
-        } @else {
-          <div class="tail mono" [class.in-row]="inRow">
-            <div>{{ t.text }}</div>
-          </div>
-        }
+      @if (tail(); as text) {
+        <div class="tail" [class.in-row]="inRow">
+          <div class="markdown" [innerHTML]="text | markdown"></div>
+        </div>
       }
     </ng-template>
     <button class="head" type="button" [attr.aria-expanded]="open()" (click)="toggleOpen()">
@@ -377,12 +355,12 @@ function stepIcon(step: Step) {
         transition: none;
       }
     }
-    /* Ten lines, newest at the bottom; older lines fade out at the top. */
+    /* Grows to ten lines, newest at the bottom; then older lines fade out at the top. */
     .tail {
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
-      height: calc(10 * 1.5em + 16px);
+      max-height: calc(10 * 1.5em + 16px);
       margin: 0 12px 12px;
       padding: 8px 12px 8px 14px;
       box-sizing: border-box;
@@ -393,15 +371,11 @@ function stepIcon(step: Step) {
       font-size: 12.5px;
       line-height: 1.5;
       font-style: italic;
-      mask-image: linear-gradient(transparent 0, #000 2.2em);
+      &.full {
+        mask-image: linear-gradient(transparent 0, #000 2.2em);
+      }
       &.in-row {
         margin: 2px 12px 8px 44px;
-      }
-      &.mono {
-        font-family: Iosevka, monospace;
-        font-size: 12px;
-        font-style: normal;
-        white-space: pre;
       }
     }
     /* The timeline through the step icons, past opened output, ending at the last icon. */
@@ -532,13 +506,10 @@ export class Steps {
     return icons.reverse();
   });
 
-  /** The running step's thinking, or the last lines of its terminal output. */
+  /** The running step's thinking; tool output opens only on a tap. */
   protected readonly tail = computed(() => {
     const step = this.steps().at(-1);
-    if (!this.live() || !step) return undefined;
-    if (step.kind === 'thought') return { kind: 'thought' as const, text: step.text() };
-    const output = tailLines(step.terminal() ?? '', 10);
-    return output ? { kind: 'output' as const, text: output } : undefined;
+    return this.live() && step?.kind === 'thought' ? step.text() : undefined;
   });
 
   /** Ticks every second while live, for the running step's time. */
@@ -558,6 +529,15 @@ export class Steps {
       this.now.set(Date.now());
       const timer = setInterval(() => this.now.set(Date.now()), 1000);
       onCleanup(() => clearInterval(timer));
+    });
+    // The top fades only once the text is cut off there.
+    afterRenderEffect(() => {
+      this.tail();
+      this.open(); // moves the panel
+      const box = this.host.querySelector('.tail') as HTMLElement | null;
+      const text = box?.firstElementChild as HTMLElement | null;
+      // 16px: the panel's vertical padding.
+      if (box && text) box.classList.toggle('full', text.offsetHeight > box.clientHeight - 16);
     });
   }
 

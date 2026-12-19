@@ -45,9 +45,10 @@ The design was worked out as static mockups, kept in
   paragraph (no blank line) get no buttons, only the usage if they end a
   turn. Comment mode opens only from that button; double tap and double
   click were dropped.
-- **Live thinking.** While a turn runs, its steps row shows the last ten
-  lines of the current thinking (or the running tool's last output lines)
-  in a small panel that closes when the answer starts. A pulsing dot
+- **Live thinking.** While a turn runs and the model thinks, its steps row
+  shows the current thinking in a small panel that grows with the text up
+  to ten lines; after that the older lines fade out at the top. A running
+  tool opens no panel; a tap on the step shows its output. The panel closes when the answer starts. A pulsing dot
   replaces the "Working…" line then. The closed row shows the running
   step's title and its seconds so far ("Thinking · 9 s"), counted each
   second in the browser.
