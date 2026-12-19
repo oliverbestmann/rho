@@ -110,10 +110,21 @@ The design was worked out as static mockups, kept in
   keeps the times. A step lasts until its call ends or, for thinking, until
   the next step or message starts; the opened group shows the total. History
   rebuilt from the store has no times, and its steps show none. The turn's
-  `Turn: …` notice carries `_meta.rho.turn` (`requests`, `prompt` with the
+  `Turn: …` notice carries `_meta.rho.turn` next to `notice: true` (`requests`, `prompt` with the
   cached tokens, `output`, `cost`); the client shows it under the turn's
   answer ("12.4k tokens · $0.21") instead of as a step, or as a step when
   the turn has no answer.
+- **Session events.** rho marks its Info notices and progress cards ("Session
+  idle", "Compacted", "Context over 50%", an MCP server that did not start)
+  with `_meta.rho.notice: true`. Between messages the client shows a notice
+  as a thin centred line between two hairlines: an icon, the title and its
+  text on one line, the whole text after a tap. A failed notice uses the
+  error colour. A notice that arrives after a step joins that step group, so
+  the group is not cut in two, and shows its own icon instead of the
+  wrench. The client picks the icon from the title, because rho's
+  `ctx.notify` callers only send a title and text; unknown titles get
+  `info`. A notice right after a turn that ended without an answer joins
+  that turn's group.
 - **Body text stays at 16 px.** 14 px may become an option later.
 - **Mock backend.** The `development` build swaps in an in-memory ACP agent
   (`web/src/app/dev/`) that `?mock` connects to, so the views can be

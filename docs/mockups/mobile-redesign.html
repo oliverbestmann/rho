@@ -186,10 +186,7 @@ pre.code .c { color: var(--outline); }
 .event::before, .event::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
 .event .icon { font-size: 16px; }
 .event b { font-weight: 500; color: var(--on-surface-variant); }
-.event.warn, .event.warn b { color: light-dark(#ba1a1a, #ffb4ab); }
-.event-detail { margin: -10px 24px 0; font-size: 12px; color: var(--on-surface-variant); text-align: center; }
 .group .row .dot.warn { color: light-dark(#ba1a1a, #ffb4ab); }
-.group .row .sub { margin-left: auto; font-size: 12px; color: var(--outline); }
 
 /* expanded steps */
 .group { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
@@ -561,7 +558,7 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
       <div class="event"><span class="icon">swap_horiz</span><b>Model</b> · Opus 5.5 → Sonnet 5</div>
       <div class="group rel">
         <div class="head"><span class="stack"><span><span class="icon">extension</span></span><span><span class="icon">psychology</span></span><span><span class="icon">search</span></span></span><span><b>3 steps</b> · 4 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
-        <div class="row"><span class="dot warn"><span class="icon">error</span></span><span class="name">blender did not start</span><span class="sub">MCP</span></div>
+        <div class="row"><span class="dot warn"><span class="icon">error</span></span><span class="name">MCP</span><span class="time">0 s</span></div>
         <div class="row"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">2 s</span></div>
         <div class="row"><span class="dot"><span class="icon">search</span></span><span class="name">Find Session idle note</span><span class="time">0.1 s</span></div>
         <div class="foot"></div>
@@ -569,16 +566,16 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
       </div>
       <div class="event rel"><span class="icon">compress</span><b>Compacted</b> · 182k → 9k tokens
         <span class="badge" style="right:40px;top:-12px">31</span></div>
-      <div class="event warn"><span class="icon">warning</span><b>Context over 50%</b> · 104k of 200k</div>
+      <div class="event"><span class="icon">data_usage</span><b>Context over 50%: 104k of 200k tokens.</b></div>
       <div class="answer"><p>Info notices from rho now show as thin lines between messages.</p></div>
     </div>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
     <div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">29</span><span><b>Session events are a thin centred line</b>, not a step: an icon, a short label and the detail in 12 px, between two hairlines. "Session idle", "Model changed", "Working directory changed" and "Run stopped" look like this. A tap shows the full text under the line when it is longer than one line.</span></li>
-    <li><span class="num">30</span><span><b>A notice during a turn stays in its step group</b>, so the group is not cut in two, but with its own icon instead of the wrench: an error dot for failures (an MCP server that did not start, a failed compaction) and the source on the right instead of a time.</span></li>
-    <li><span class="num">31</span><span><b>Compaction and context warnings</b> are events too. A warning uses the error colour, so it stands out from the grey lines.</span></li>
+    <li><span class="num">29</span><span><b>Session events are a thin centred line</b>, not a step: an icon, a short label and the detail in 12 px, between two hairlines. "Session idle", "Model changed", "Working directory changed" and "Run stopped" look like this. A tap wraps the line to show the full text when it is longer than one line.</span></li>
+    <li><span class="num">30</span><span><b>A notice during a turn stays in its step group</b>, so the group is not cut in two, but with its own icon instead of the wrench and its title as the name. A failure (an MCP server that did not start, a failed compaction) gets the error dot like a failed tool; its text is in the opened step.</span></li>
+    <li><span class="num">31</span><span><b>Compaction and context warnings</b> are events too. Only a failed notice uses the error colour; a context warning is a grey line like the others.</span></li>
   </ol></figcaption>
 </figure>
 
