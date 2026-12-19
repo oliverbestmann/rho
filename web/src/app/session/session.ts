@@ -32,7 +32,7 @@ import { Composer, Image } from './composer';
 import { FooterActions } from './footer-actions';
 import { ContextUsage } from './context-usage';
 import { ChatMessage } from './message';
-import { optionSummary, SelectOption } from './options';
+import { modelName, SelectOption } from './options';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
 import { SettingsSheet } from './settings-sheet';
@@ -199,7 +199,6 @@ export class Session {
       : undefined;
   }
 
-  protected readonly dir = dir;
   private readonly sheet = inject(MatBottomSheet);
   /** Buttons in the composer's place, e.g. in comment mode. */
   protected readonly footerActions = inject(FooterActions).shown;
@@ -257,8 +256,15 @@ export class Session {
   protected readonly options = computed(() =>
     (this.shown()?.state.options() ?? []).filter((o): o is SelectOption => o.type === 'select'),
   );
-  /** Shown under the title, after the directory. */
-  protected readonly summary = computed(() => optionSummary(this.options()));
+  /** Shown under the title, after the project. */
+  protected readonly model = computed(() => modelName(this.options()));
+  private readonly project = computed(() =>
+    this.tags()
+      .find((t) => t.startsWith('project:'))
+      ?.slice(8),
+  );
+  /** The project, else the last part of the directory (ADR 0093). */
+  protected readonly where = computed(() => this.project() || dir(this.cwd()));
 
   protected readonly usage = computed(() => {
     const u = this.shown()?.state.usage();
@@ -358,16 +364,11 @@ export class Session {
 
   /** Title, directory and settings in a bottom sheet. */
   protected openSettings() {
-    const project = computed(() =>
-      this.tags()
-        .find((t) => t.startsWith('project:'))
-        ?.slice(8),
-    );
     this.sheet.open(SettingsSheet, {
       data: {
         title: this.title,
         cwd: this.cwd,
-        project,
+        project: this.project,
         options: this.options,
         set: (option: SelectOption, value: string) => void this.setOption(option, value),
       },

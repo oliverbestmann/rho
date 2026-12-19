@@ -20,14 +20,9 @@ export function splitModel(name: string) {
   return m ? { name: m[1], provider: m[2] } : { name, provider: '' };
 }
 
-/** Model, thinking and profile, like `Opus 5.5 · high · write`; '' without a model. */
-export function optionSummary(options: acp.SessionConfigOption[]) {
-  const name = (category: string) => {
-    const o = options.find((o) => o.type === 'select' && o.category === category);
-    return o ? currentName(o as SelectOption) : '';
-  };
-  // Short enough to fit under the title on a phone.
-  const model = splitModel(name('model')).name.replace(/^Claude /, '');
-  if (!model) return '';
-  return [model, name('thought_level'), name('mode').toLowerCase()].filter(Boolean).join(' · ');
+/** The short model name for the title bar, like `Opus 5.5`; '' without a model. */
+export function modelName(options: acp.SessionConfigOption[]) {
+  const o = options.find((o) => o.type === 'select' && o.category === 'model');
+  // Short enough to share the line under the title with the project.
+  return o ? splitModel(currentName(o as SelectOption)).name.replace(/^Claude /, '') : '';
 }

@@ -52,8 +52,13 @@ The design was worked out as static mockups, kept in
   replaces the "Working…" line then. The closed row shows the running
   step's title and its seconds so far ("Thinking · 9 s"), counted each
   second in the browser.
-- **Settings in a sheet.** The summary under the title ("Opus 5.5 · high ·
-  write") opens a bottom sheet with the models, thinking as a segmented
+- **Settings in a sheet.** The line under the title shows the project
+  with a folder icon (else the last part of the directory), then the model
+  ("rho · Opus 5.5"). The project gives way first, so the model always
+  shows whole; thinking level and profile only show in the sheet. The user
+  wanted the project visible and chose this over a line of its own above
+  the title (76 px title bar) and over the project in place of the model.
+  The line opens a bottom sheet with the models, thinking as a segmented
   button and the profiles as tiles. The panel under the title is gone.
   The short model list holds the current model and the last ones picked in
   this browser (kept in localStorage); "All N models" opens the full list

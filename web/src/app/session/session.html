@@ -4,7 +4,22 @@
   </a>
   <button class="title" aria-haspopup="dialog" (click)="openSettings()">
     <span class="name">{{ title() }}</span>
-    <span class="summary">{{ summary() || dir(cwd()) }}<mat-icon>arrow_drop_down</mat-icon></span>
+    <span class="summary">
+      @if (where()) {
+        <span class="where"
+          ><mat-icon>folder</mat-icon><span>{{ where() }}</span></span
+        >
+      }
+      @if (model()) {
+        <span class="model">
+          @if (where()) {
+            &nbsp;·&nbsp;
+          }
+          {{ model() }}</span
+        >
+      }
+      <mat-icon>arrow_drop_down</mat-icon>
+    </span>
   </button>
   @if (usage(); as usage) {
     <app-context-usage [usage]="usage" [sessionId]="id()" />
