@@ -146,12 +146,17 @@ export class TaskTab {
   private readonly acp = inject(Acp);
   readonly sessionId = input.required<string>();
   readonly tasks = input.required<RunningTask[]>();
+  /** The on-screen keyboard is open; it closes the box, which would leave the feed little room. */
+  readonly keyboard = input(false);
   protected readonly open = signal(false);
   /** The last output line per task id, fetched while the box is open. */
   protected readonly last = signal<Record<string, string | undefined>>({});
   private readonly now = signal(Date.now());
 
   constructor() {
+    effect(() => {
+      if (this.keyboard()) this.open.set(false);
+    });
     // rho does not push output lines, so the open box asks for them.
     effect((cleanup) => {
       if (!this.open()) return;

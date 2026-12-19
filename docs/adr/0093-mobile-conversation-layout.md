@@ -154,7 +154,8 @@ The design was worked out as static mockups, kept in
   composer, like the queue box, with each task's title (the call's
   description, else the command), its last output line, its running time
   and a stop button; a second tap closes it. It pushes the feed up instead
-  of covering it. rho sends the list as
+  of covering it. The keyboard opening closes it, because with the queue
+  box the feed would keep about 200 px; a tap opens it again. rho sends the list as
   `_meta.rho.tasks` on every change and on load, outside the transcript,
   like the queue: tasks end when rho stops, so saved transcripts keep no
   stale list. The last output lines change too often to push, so the open
