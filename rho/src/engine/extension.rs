@@ -474,6 +474,22 @@ pub trait Frontend: Send + Sync {
 
     /// The history was compacted; what follows is a new epoch.
     fn compacted(&self) {}
+
+    /// The session's background tasks now; sent again on every change.
+    fn tasks(&self, _tasks: &[RunningTask]) {}
+}
+
+/// A command that runs in the background (`BackgroundTask`), for the user.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RunningTask {
+    pub id: String,
+    /// The call's description, else the command.
+    pub title: String,
+    /// Milliseconds since the Unix epoch.
+    pub started: u64,
+    /// The last output line; only when asked for, it changes too often to send.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
 }
 
 /// A frontend that shows nothing and approves nothing.
@@ -988,6 +1004,11 @@ impl Context {
 
     pub(crate) fn compacted(&self) {
         self.0.frontend.compacted();
+    }
+
+    /// Tells the frontend the session's background tasks, see `Frontend::tasks`.
+    pub fn show_tasks(&self, tasks: &[RunningTask]) {
+        self.0.frontend.tasks(tasks);
     }
 
     /// Show something to the user without sending it to the model. It is

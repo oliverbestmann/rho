@@ -23,7 +23,8 @@ use tokio::sync::broadcast;
 
 use crate::engine::agent::AgentEvent;
 use crate::engine::extension::{
-    BoxFuture, Context, Form, FormReply, Frontend, NoteType, STREAM_CAP, STREAM_CUT, red,
+    BoxFuture, Context, Form, FormReply, Frontend, NoteType, RunningTask, STREAM_CAP, STREAM_CUT,
+    red,
 };
 use crate::engine::tools::DynTool;
 use crate::provider::{ToolCallId, ToolName};
@@ -32,7 +33,7 @@ use crate::store::SavedTranscript;
 use super::queue::Queued;
 use super::update::{
     LastUsage, Shown, api_run_update, at_update, busy_update, form_answers, form_schema, meta,
-    queue_update, reset_update, terminal_output, to_update, usage_update,
+    queue_update, reset_update, tasks_update, terminal_output, to_update, usage_update,
 };
 use super::{ConnId, shell};
 
@@ -301,6 +302,8 @@ pub(super) struct AcpFrontend {
     api_run: AtomicBool,
     /// The queue as last sent, see `Hub::enqueue`.
     queue: Mutex<Vec<Queued>>,
+    /// The background tasks as last sent, see `Frontend::tasks`.
+    tasks: Mutex<Vec<RunningTask>>,
     /// The session's tools by name, for replays (also while a turn holds
     /// the session). Set by `register`.
     pub(super) tools: OnceLock<HashMap<ToolName, Arc<dyn DynTool>>>,
@@ -321,6 +324,7 @@ impl AcpFrontend {
             busy: AtomicBool::new(false),
             api_run: AtomicBool::new(false),
             queue: Mutex::default(),
+            tasks: Mutex::default(),
             tools: OnceLock::new(),
         })
     }
@@ -584,6 +588,8 @@ impl AcpFrontend {
             self.deliver(v, api_run, To::Only(conn), None);
             let queue = queue_update(&self.queue.lock().unwrap());
             self.deliver(v, queue, To::Only(conn), None);
+            let tasks = tasks_update(&self.tasks.lock().unwrap());
+            self.deliver(v, tasks, To::Only(conn), None);
         }
         // Nobody waiting is fine.
         let _ = self.ready.send(v.clone());
@@ -930,6 +936,14 @@ impl Frontend for AcpFrontend {
     fn compacted(&self) {
         self.new_epoch();
     }
+
+    /// As `_meta.rho.tasks`, outside the transcript: rho's tasks end with it.
+    fn tasks(&self, tasks: &[RunningTask]) {
+        let update = tasks_update(tasks);
+        *self.tasks.lock().unwrap() = tasks.to_vec();
+        self.send_update(update, To::All);
+    }
+
     fn confirm<'a>(
         &'a self,
         tool_call_id: Option<&'a ToolCallId>,

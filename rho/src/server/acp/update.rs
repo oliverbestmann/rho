@@ -142,6 +142,13 @@ pub(super) fn queue_update(queue: &[super::queue::Queued]) -> SessionUpdate {
     )
 }
 
+/// `_meta.rho.tasks`: the running background tasks, see `Frontend::tasks`.
+pub(super) fn tasks_update(tasks: &[crate::engine::extension::RunningTask]) -> SessionUpdate {
+    SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().meta(meta(serde_json::json!({ "rho": { "tasks": tasks } }))),
+    )
+}
+
 /// Before a replay of everything to a client that asked for what came after
 /// its cursor: it drops what it shows.
 pub(super) fn reset_update() -> SessionUpdate {

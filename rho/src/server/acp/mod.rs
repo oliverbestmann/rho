@@ -38,6 +38,7 @@ mod message;
 mod queue;
 mod shell;
 mod stats;
+mod tasks;
 mod update;
 
 use config::{PROFILE_OPTION, config_options, set_config};
@@ -131,6 +132,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
     let (load_state, resume_state, list_state) = (state.clone(), state.clone(), state.clone());
     let (queue_state, unqueue_state, image_state) = (state.clone(), state.clone(), state.clone());
     let (stats_state, usage_state) = (state.clone(), state.clone());
+    let (tasks_state, stop_task_state) = (state.clone(), state.clone());
     let close_state = state;
 
     agent_client_protocol::Agent
@@ -498,6 +500,39 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         responder.respond_with_error(Error::invalid_params().data("unknown image"))
                     }
                 }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: tasks::TasksRequest,
+                        responder: Responder<tasks::TasksResponse>,
+                        _cx| {
+                let Some((_, ctx, _)) = tasks_state.hub.session(&req.session_id, tasks_state.conn)
+                else {
+                    return responder
+                        .respond_with_error(Error::invalid_params().data("unknown session"));
+                };
+                let tasks = crate::features::background_task::running(&ctx, true);
+                responder.respond(tasks::TasksResponse { tasks })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: tasks::CancelRequest,
+                        responder: Responder<tasks::CancelResponse>,
+                        _cx| {
+                let Some((_, ctx, _)) =
+                    (stop_task_state.hub).session(&req.session_id, stop_task_state.conn)
+                else {
+                    return responder
+                        .respond_with_error(Error::invalid_params().data("unknown session"));
+                };
+                let id = crate::features::background_task::TaskId::new(req.id);
+                // The model gets no end message for it, so it learns with its next step.
+                if crate::features::background_task::cancel(&ctx, &id) {
+                    ctx.send(format!("The user stopped background task {id}."), false);
+                }
+                responder.respond(tasks::CancelResponse {})
             },
             agent_client_protocol::on_receive_request!(),
         )

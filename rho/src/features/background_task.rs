@@ -1,15 +1,18 @@
 //! Long shell commands in the background (pi's background-task). The model
 //! gets a message with the exit status and the last output lines when a
 //! task ends, which starts a new run if the session is idle. Tasks run in
-//! the session's sandbox and are killed when the session ends.
+//! the session's sandbox and are killed when the session ends. The frontend
+//! gets the running tasks on every change (`Context::show_tasks`).
 
 use std::collections::{HashMap, VecDeque};
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use crate::engine::extension::{Context, Extension, NoteType, SessionSetup, ToolOutput};
+use crate::engine::extension::{
+    Context, Extension, NoteType, RunningTask, SessionSetup, ToolOutput,
+};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
 use anyhow::{Context as _, Result, bail};
@@ -38,7 +41,10 @@ struct Tasks {
 
 struct Task {
     command: String,
+    title: String,
     started: Instant,
+    /// Milliseconds since the Unix epoch, for the frontend.
+    started_at: u64,
     pid: i32,
     tail: Arc<Mutex<VecDeque<String>>>,
 }
@@ -47,6 +53,39 @@ struct Task {
 fn kill(task: &Task) {
     // SAFETY: plain syscall; the group was created by `process_group(0)`.
     unsafe { libc::kill(-task.pid, libc::SIGKILL) };
+}
+
+/// The session's running tasks in start order, with their last output line
+/// if `last`.
+pub fn running(ctx: &Context, last: bool) -> Vec<RunningTask> {
+    let tasks = ctx.state::<Tasks>();
+    let running = tasks.running.lock().unwrap();
+    let mut list: Vec<_> = (running.iter())
+        .map(|(id, t)| RunningTask {
+            id: id.to_string(),
+            title: t.title.clone(),
+            started: t.started_at,
+            last: last
+                .then(|| t.tail.lock().unwrap().back().cloned())
+                .flatten(),
+        })
+        .collect();
+    list.sort_by_key(|t| t.id.parse::<u32>().unwrap_or_default());
+    list
+}
+
+fn publish(ctx: &Context) {
+    ctx.show_tasks(&running(ctx, false));
+}
+
+/// Kills task `id` without a message to the model; false if it is not running.
+pub fn cancel(ctx: &Context, id: &TaskId) -> bool {
+    let Some(task) = ctx.state::<Tasks>().running.lock().unwrap().remove(id) else {
+        return false;
+    };
+    kill(&task);
+    publish(ctx);
+    true
 }
 
 impl Extension for BackgroundTasks {
@@ -75,7 +114,6 @@ struct StartInput {
     /// what the command does, at most 10 words; shown to the user as its title
     // Required for the model; calls without it (older sessions) still run.
     #[schemars(required, with = "String")]
-    #[expect(dead_code, reason = "only for the schema, read by the frontend")]
     description: Option<String>,
 }
 
@@ -122,13 +160,19 @@ impl Tool for Start {
         let tasks = ctx.state::<Tasks>();
         let id = TaskId::new((tasks.next_id.fetch_add(1, Ordering::Relaxed) + 1).to_string());
         let tail = Arc::new(Mutex::new(VecDeque::new()));
+        let started_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
         let task = Task {
             command: i.command.clone(),
+            title: i.description.unwrap_or_else(|| i.command.clone()),
             started: Instant::now(),
+            started_at,
             pid,
             tail: tail.clone(),
         };
         tasks.running.lock().unwrap().insert(id.clone(), task);
+        publish(ctx);
 
         let ctx = ctx.clone();
         let started = format!("Started background task {id}");
@@ -154,6 +198,7 @@ impl Tool for Start {
             if tasks.running.lock().unwrap().remove(&id).is_none() {
                 return;
             }
+            publish(&ctx);
             let lines = Vec::from(std::mem::take(&mut *tail.lock().unwrap())).join("\n");
             let lines = if lines.is_empty() {
                 "(no output)".into()
@@ -269,10 +314,9 @@ impl Tool for Cancel {
 
     async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
         let i: CancelInput = parse(input)?;
-        let Some(task) = ctx.state::<Tasks>().running.lock().unwrap().remove(&i.id) else {
+        if !cancel(ctx, &i.id) {
             bail!("no running background task {}", i.id);
-        };
-        kill(&task);
+        }
         Ok(format!("Cancelled background task {}", i.id).into())
     }
 }
@@ -285,11 +329,16 @@ mod tests {
     use crate::store::SessionId;
     use serde_json::json;
 
-    /// Records notices.
+    /// Records notices, and the titles of each task list.
     #[derive(Default)]
-    struct Notices(Mutex<Vec<(String, String, bool)>>);
+    struct Notices(Mutex<Vec<(String, String, bool)>>, Mutex<Vec<Vec<String>>>);
 
     impl Frontend for Notices {
+        fn tasks(&self, tasks: &[RunningTask]) {
+            let titles = tasks.iter().map(|t| t.title.clone()).collect();
+            self.1.lock().unwrap().push(titles);
+        }
+
         fn event(&self, event: AgentEvent<'_>) {
             if let AgentEvent::Notice {
                 title,
@@ -357,6 +406,8 @@ mod tests {
         );
         assert!(ctx.has_triggered());
         assert!(ctx.state::<Tasks>().running.lock().unwrap().is_empty());
+        // Without a description, the command titles the task.
+        assert_eq!(*notices.1.lock().unwrap(), [vec![cmd], vec![]]);
         wait_for(|| !ctx.kept_alive()).await;
     }
 
@@ -388,10 +439,18 @@ mod tests {
     async fn lists_and_cancels_silently() {
         let (_dir, notices, ctx) = setup();
         Start
-            .run(json!({"command": "echo up; sleep 30", "timeout": 60}), &ctx)
+            .run(
+                json!({"command": "echo up; sleep 30", "timeout": 60, "description": "Wait"}),
+                &ctx,
+            )
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
+        let shown = running(&ctx, true);
+        assert_eq!(
+            (shown[0].title.as_str(), shown[0].last.as_deref()),
+            ("Wait", Some("up"))
+        );
         let list = List.run(json!({}), &ctx).await.unwrap();
         assert!(
             list.output.starts_with("1  ") && list.output.contains("last: up"),
@@ -406,5 +465,6 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(notices.0.lock().unwrap().is_empty());
         assert!(!ctx.has_triggered());
+        assert_eq!(*notices.1.lock().unwrap(), [vec!["Wait"], vec![]]);
     }
 }
