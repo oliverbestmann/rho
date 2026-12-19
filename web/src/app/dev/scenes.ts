@@ -538,6 +538,12 @@ export function scenes(): Scene[] {
       ],
     },
     {
+      // Many chunks, to try scrolling up through deferred chunks while a turn streams.
+      info: info('long', 'A long session', '/home/oliver/private/rho', 0.15, ['project:rho']),
+      history: Array.from({ length: 8 }, (_, i) => (i % 2 ? themeTurn() : mermaidTurn())),
+      live: { prompt: 'Fix the colours of sequence diagram notes.', script: longTurn() },
+    },
+    {
       info: info('running', 'Diagram notes in dark mode', '/home/oliver/private/rho', 0.2, [
         'project:rho',
       ]),
