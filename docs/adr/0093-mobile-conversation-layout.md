@@ -108,7 +108,9 @@ The design was worked out as static mockups, kept in
   `session_info_update` with `_meta.rho.at` (ms since the Unix epoch) that
   dates the next update. These marks go into the transcript, so a reload
   keeps the times. A step lasts until its call ends or, for thinking, until
-  the next step or message starts; the opened group shows the total. History
+  the next step or message starts; the opened group shows the total. A
+  finished step that took under 2 s shows no time, so the slow ones stand
+  out among many quick reads and searches. History
   rebuilt from the store has no times, and its steps show none. The turn's
   `Turn: …` notice carries `_meta.rho.turn` next to `notice: true` (`requests`, `prompt` with the
   cached tokens, `output`, `cost`); the client shows it under the turn's

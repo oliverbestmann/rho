@@ -585,14 +585,15 @@ export class Steps {
     );
   }
 
-  /** How long step `i` took, or runs so far; undefined if unknown. */
+  /** How long step `i` took, or runs so far; undefined if unknown or a finished step took under 2 s. */
   protected took(i: number) {
     const start = this.steps()[i]?.at;
     const end = this.until(i);
     if (start === undefined || end === undefined) return undefined;
     // Still running: the clock ticks each second and may be behind the start.
     if (end === this.now()) return `${Math.max(0, Math.floor((end - start) / 1000))} s`;
-    return duration(end - start);
+    // Quick steps stay unlabelled, so the slow ones stand out.
+    return end - start < 2000 ? undefined : duration(end - start);
   }
 
   /** When step `i` ended: a call's end, a thought's next step; now if it still runs. */
