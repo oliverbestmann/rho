@@ -29,8 +29,16 @@ The design was worked out as static mockups, kept in
   duration; a tap on a step shows its output in place, in the same dark
   panel as the live tail, with no band on the row and no second box around
   code. ShowImage and
-  ShareFile stay single cards outside the group, open, since they are there
-  to be seen.
+  ShareFile stay outside the group, since they are there to be seen.
+  ShareFile stays an open card. A finished ShowImage call has no card:
+  each image hugs its width with a thin outline and rounded corners, and
+  the call's title stands under it as a small grey caption with an image
+  icon (mockup option B; option A had no caption, option C put the title
+  on the image). A tap opens the image in the full-screen diagram viewer,
+  titled with the caption and without the source buttons. The image sends
+  the same `diagram` event as a diagram, with an SVG around the image that
+  it builds with DOM calls, so the viewer's `innerHTML` gets only escaped
+  attributes. A running or failed call keeps the card.
 - **Answers have no bubble.** Agent text runs the full width. Copy, comment
   and read aloud sit in a row under the answer, with the turn's tokens and
   cost on the right. Responses under 400 characters or of a single
