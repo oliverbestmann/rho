@@ -131,8 +131,13 @@ main {
   width: 100%;
   max-width: 900px;
   box-sizing: border-box;
-  margin: 0 auto;
+  margin: auto auto 0;
   padding: 16px;
+
+  // A new or animating entry does not lay out the others. Not `paint`: it would clip focus rings.
+  > * {
+    contain: layout;
+  }
 }
 
 .error {
