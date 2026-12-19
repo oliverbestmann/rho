@@ -442,6 +442,27 @@ pre.code .c { color: var(--outline); }
 .send.qsend { background: var(--primary); color: var(--on-primary); opacity: 1; flex: none; }
 .cm .cblock::before { display: none; }
 .cm .cblock { padding-left: 10px; }
+/* background tasks */
+.bgt { position: relative; }
+.bgt .icon { color: var(--primary); }
+.bgt .cnt { position: absolute; top: 5px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+  display: grid; place-items: center; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 700; line-height: 1; }
+.bgmenu { position: absolute; z-index: 3; top: 92px; right: 10px; width: 310px; padding: 6px 0; border-radius: 16px; font-size: 14px; line-height: 1.35;
+  background: var(--surface-container); box-shadow: 0 10px 28px -10px rgba(0, 0, 0, .45); }
+.bgmenu .bh { padding: 6px 16px 4px; font-size: 12px; color: var(--on-surface-variant); }
+.bgrow { display: flex; align-items: center; gap: 12px; padding: 8px 4px 8px 16px; }
+.bgrow .spinner { width: 12px; height: 12px; border-width: 2px; margin: 0; }
+.bgrow .bb { flex: 1; min-width: 0; }
+.bgrow .bt { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bgrow .bl { font: 11.5px/1.4 Iosevka, monospace; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bgrow .bm { font-size: 12px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+.bgrow .btn-icon { width: 36px; height: 36px; }
+.bgrow .btn-icon .icon { font-size: 20px; }
+.sum .bgs { display: inline-flex; align-items: center; gap: 6px; color: var(--tertiary); }
+.pulse.sm { width: 6px; height: 6px; background: var(--tertiary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tertiary) 25%, transparent); }
+.bgtab { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px;
+  border-radius: 13px; border: 1px solid var(--outline-variant); background: var(--surface); font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; }
+.bgtab .spinner { width: 10px; height: 10px; border-width: 2px; margin: 0; }
 </style>
 </head>
 <body>
@@ -708,6 +729,76 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
   </ol></figcaption>
 </figure>
 
+<!-- background tasks, options -->
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Background tasks: title bar icon</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>14:40</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Shown images as outlined…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon bgt rel"><span class="icon">terminal</span><span class="cnt">2</span><span class="badge" style="right:-6px;top:-18px">38</span></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>6 steps</b> · Start Angular dev server</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer"><p>The dev server runs on port 4300, and the full test suite runs in the background. I will report when it ends.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+    <div class="bgmenu">
+      <div class="bh">Background tasks</div>
+      <div class="bgrow"><span class="spinner"></span><div class="bb"><div class="bt">Start Angular dev server</div><div class="bl">Local: http://0.0.0.0:4300/</div></div><span class="bm">12 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span></div>
+      <div class="bgrow rel"><span class="spinner"></span><div class="bb"><div class="bt">Run the full cargo test suite</div><div class="bl">test sessions::replay ... ok</div></div><span class="bm">3 min</span><span class="btn-icon"><span class="icon">stop_circle</span></span><span class="badge" style="left:-12px;top:6px">39</span></div>
+    </div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">38</span><span><b>A terminal icon with a count</b> sits left of the session switcher while tasks run, and goes away when the last one ends. It takes no height and stays on screen while you scroll. While a turn runs, the spinner sits next to it. With the keyboard open the title bar hides, so the icon hides too.</span></li>
+    <li><span class="num">39</span><span><b>A tap opens a small menu</b>: per task its title, last output line, running time and a stop button. The same menu serves options B and C.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option B</span><h2>Background tasks: summary line</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>14:40</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="t">Shown images as outlined figures</div><div class="s sum">Opus 5.5 · high · write&nbsp;·&nbsp;<span class="bgs"><span class="pulse sm"></span>2 tasks</span><span class="icon">arrow_drop_down</span></div><span class="badge" style="right:-6px;top:22px">40</span></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>6 steps</b> · Start Angular dev server</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer"><p>The dev server runs on port 4300, and the full test suite runs in the background. I will report when it ends.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">40</span><span><b>"2 tasks" with a pulsing dot</b> joins the model, thinking and profile summary, in the tertiary colour so it stands apart. It takes no extra space, but a long model name pushes it into the ellipsis, and it hides with the title bar while typing. A tap on it opens the menu from 39; a tap on the rest still opens the settings sheet.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option C</span><h2>Background tasks: composer tab</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>14:40</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Shown images as outlined figures</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>6 steps</b> · Start Angular dev server</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="answer"><p>The dev server runs on port 4300, and the full test suite runs in the background. I will report when it ends.</p></div>
+    </div>
+    <div class="composer new rel"><span class="bgtab"><span class="spinner"></span>2 background tasks</span><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span><span class="badge" style="right:84px;top:-16px">41</span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">41</span><span><b>A small tab on the composer's top line</b>, with a spinner and the count. It sits half on the line, so it covers only the bottom 13 px of the feed, and it stays visible while typing, because the composer stays. A tap opens the menu from 39 above the composer.</span></li>
+  </ol></figcaption>
+</figure>
+
 <!-- running: thinking, steps closed -->
 <figure>
   <div class="label"><span class="tag new">Proposed</span><h2>Turn running: live thinking</h2></div>
@@ -729,7 +820,7 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">9</span><span><b>The current thinking block shows its last ten lines</b> under the steps row, in 12.5 px italic on a lighter panel. Older lines fade out at the top as new ones arrive. When the model moves on to a tool, the panel shows that tool's last output lines instead, in monospace. When the answer starts, the panel closes and only the 40 px row stays.</span></li>
+    <li><span class="num">9</span><span><b>The current thinking block shows under the steps row</b>, in 12.5 px italic on a lighter panel that grows with the text up to ten lines. After that, older lines fade out at the top as new ones arrive. A running tool opens no panel. When the answer starts, the panel closes and only the 40 px row stays.</span></li>
     <li>While a turn runs, send becomes a stop button.</li>
   </ol></figcaption>
 </figure>
