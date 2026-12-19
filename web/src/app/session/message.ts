@@ -226,8 +226,11 @@ export class ChatMessage {
   /** What the turn used, on its answer. */
   readonly turn = input<TurnUsage>();
   protected readonly done = signal(false);
-  /** About four lines on a phone; shorter ones like "Now the tests." get no copy, comment or read aloud. */
-  protected readonly long = computed(() => this.text().length >= 200);
+  /** 400+ characters in more than one paragraph; shorter answers get no copy, comment or read aloud. */
+  protected readonly long = computed(() => {
+    const text = this.text().trim();
+    return text.length >= 400 && /\n\s*\n/.test(text);
+  });
   /** Kept per session and text: a finished response does not change, entries have no id. */
   private readonly key = computed(() =>
     this.from() === 'agent' ? `rho.response-comments.${this.sessionId()}.${hash(this.text())}` : '',

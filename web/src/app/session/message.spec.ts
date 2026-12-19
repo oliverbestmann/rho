@@ -29,9 +29,10 @@ describe('ChatMessage comments', () => {
     TestBed.configureTestingModule({
       providers: [{ provide: Acp, useValue: { send, title: () => undefined } }],
     });
-    // Short responses have no comment button.
+    // Short responses and single paragraphs have no comment button.
     expect((await render('First\n\n- item')).el.querySelector('.edit')).toBeNull();
-    const long = `${'First '.repeat(40)}\n\n- item`;
+    expect((await render('First '.repeat(80))).el.querySelector('.edit')).toBeNull();
+    const long = `${'First '.repeat(70)}\n\n- item`;
     const { el, stable } = await render(long);
     el.querySelector<HTMLButtonElement>('.edit')!.click();
     await stable();
