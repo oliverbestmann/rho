@@ -366,12 +366,12 @@ function stepIcon(step: Step) {
         transition: none;
       }
     }
-    /* Five lines, newest at the bottom; older lines fade out at the top. */
+    /* Ten lines, newest at the bottom; older lines fade out at the top. */
     .tail {
       display: flex;
       flex-direction: column;
       justify-content: flex-end;
-      height: calc(5 * 1.5em + 16px);
+      height: calc(10 * 1.5em + 16px);
       margin: 0 12px 12px;
       padding: 8px 12px 8px 14px;
       box-sizing: border-box;
@@ -526,7 +526,7 @@ export class Steps {
     const step = this.steps().at(-1);
     if (!this.live() || !step) return undefined;
     if (step.kind === 'thought') return { kind: 'thought' as const, text: step.text() };
-    const output = tailLines(step.terminal() ?? '', 5);
+    const output = tailLines(step.terminal() ?? '', 10);
     return output ? { kind: 'output' as const, text: output } : undefined;
   });
 
