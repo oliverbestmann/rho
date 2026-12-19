@@ -188,6 +188,16 @@ pre.code .c { color: var(--outline); }
 .event b { font-weight: 500; color: var(--on-surface-variant); }
 .group .row .dot.warn { color: light-dark(#ba1a1a, #ffb4ab); }
 .event-act { flex: none; align-self: center; margin-top: -6px; }
+.shot { flex: none; position: relative; align-self: flex-start; border: 1px solid var(--outline-variant); border-radius: 16px; overflow: hidden; line-height: 0; }
+.shot svg { display: block; height: 380px; width: auto; }
+.shot.wide { align-self: stretch; }
+.shot.wide svg { height: auto; width: 100%; }
+.shot-cap { flex: none; display: flex; align-items: center; gap: 6px; margin-top: -10px; font-size: 12px; color: var(--outline); }
+.shot-cap .icon { font-size: 16px; }
+.shot .shot-title { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 28px 8px 8px 12px; line-height: normal;
+  background: linear-gradient(transparent, rgba(0,0,0,.6)); color: #fff; font-size: 13px; }
+.shot .shot-title span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot .shot-title .icon { font-size: 18px; }
 
 /* expanded steps */
 .group { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
@@ -439,6 +449,16 @@ pre.code .c { color: var(--outline); }
 <p class="lead">Mockups at 412&times;860 px, with the app's own colours and fonts. The first phone is today's layout; the others show the proposals. Purple numbers refer to the notes under each phone.</p>
 
 <div class="grid">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="shot" viewBox="0 0 412 600">
+  <rect width="412" height="600" fill="#fef8fc"/>
+  <rect x="20" y="22" width="14" height="14" rx="3" fill="#49454e"/><rect x="60" y="18" width="200" height="16" rx="4" fill="#1d1b1e"/><rect x="60" y="40" width="110" height="9" rx="4" fill="#7d00fa"/>
+  <rect x="186" y="150" width="210" height="48" rx="16" fill="#ecdcff"/><rect x="204" y="168" width="170" height="10" rx="5" fill="#7d00fa" opacity=".6"/>
+  <rect x="16" y="214" width="380" height="110" rx="18" fill="#f2ecf1"/><rect x="34" y="232" width="120" height="10" rx="5" fill="#1d1b1e"/><rect x="62" y="264" width="160" height="9" rx="4" fill="#49454e"/><rect x="62" y="294" width="120" height="9" rx="4" fill="#49454e"/>
+  <rect x="16" y="346" width="150" height="1" fill="#cbc4cf"/><rect x="246" y="346" width="150" height="1" fill="#cbc4cf"/><rect x="178" y="342" width="56" height="9" rx="4" fill="#7a757f"/>
+  <rect x="150" y="372" width="246" height="48" rx="16" fill="#ecdcff"/><rect x="168" y="390" width="200" height="10" rx="5" fill="#7d00fa" opacity=".6"/>
+  <rect x="16" y="436" width="380" height="80" rx="18" fill="#f2ecf1"/><rect x="34" y="454" width="90" height="10" rx="5" fill="#1d1b1e"/><rect x="62" y="486" width="140" height="9" rx="4" fill="#49454e"/>
+  <rect x="146" y="540" width="120" height="36" rx="18" fill="none" stroke="#7a757f"/><rect x="176" y="554" width="60" height="9" rx="4" fill="#7d00fa"/>
+</symbol></svg>
 
 <!-- 1: today -->
 <figure>
@@ -613,6 +633,78 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
     <li><span class="num">32</span><span><b>A stopped turn ends with a line</b> after its step group, not inside it, so it shows while the group is closed. The stop button gives "Interrupted by the user".</span></li>
     <li><span class="num">33</span><span><b>When rho stopped during a turn</b> (a crash or a restart), the next load adds "rho stopped during this turn". The text says whether the open tool call runs again (rho then goes on by itself) or was ended.</span></li>
     <li><span class="num">34</span><span><b>Continue</b> sits under the line while it is the last thing in the session and nothing runs. It sends "Continue." as a prompt, so the model goes on from where it stopped. A new prompt removes the button.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- shown images, options -->
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Shown image: outline only</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:54</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Session events as thin lines</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>9 steps</b> · Commit ADR</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="shot rel"><svg viewBox="0 0 412 600"><use href="#shot"/></svg>
+        <span class="badge" style="right:-34px;top:12px">35</span></div>
+      <div class="answer"><p>The stopped session ends with a line and a Continue button.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">35</span><span><b>Only the image</b>, with a 1 px outline and rounded corners, no panel, padding, title or tool output. A portrait screenshot keeps its shape at up to 380 px high; a wide image takes the full width. A tap opens it full screen with zoom, like a diagram. The call's title is the image's alt text.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option B</span><h2>Shown image: caption under</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:54</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Session events as thin lines</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>9 steps</b> · Commit ADR</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="shot"><svg viewBox="0 0 412 600"><use href="#shot"/></svg></div>
+      <div class="shot-cap rel"><span class="icon">image</span>Show the stopped session in the mock
+        <span class="badge" style="right:0;top:-4px">36</span></div>
+      <div class="answer"><p>The stopped session ends with a line and a Continue button.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">36</span><span><b>Like A, with the title as a caption</b> in 12 px grey under the image, so a session with several images says what each one is. A tap on the image opens it full screen.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option C</span><h2>Shown image: title on the image</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:54</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Session events as thin lines</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="steps">
+        <span class="stack"><span><span class="icon">edit</span></span><span><span class="icon">terminal</span></span></span>
+        <span class="last"><b>9 steps</b> · Commit ADR</span>
+        <span class="icon chev">expand_more</span>
+      </div>
+      <div class="shot wide rel"><svg viewBox="0 0 412 600"><use href="#shot"/></svg>
+        <div class="shot-title"><span>Show the stopped session in the mock</span><span class="icon">open_in_full</span></div>
+        <span class="badge" style="right:12px;top:12px">37</span></div>
+      <div class="answer"><p>The stopped session ends with a line and a Continue button.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">37</span><span><b>Full width, the title on a dark fade</b> at the bottom of the image with an open-full-screen icon. It uses the most width, but a tall screenshot fills the screen, and the fade covers the bottom of the image.</span></li>
   </ol></figcaption>
 </figure>
 
