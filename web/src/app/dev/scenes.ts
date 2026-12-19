@@ -1,4 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import type { RunningTask } from '../session/session-state';
 
 /** What a scripted turn does, step by step; see `World.play` in `mock.dev.ts`. */
 export type Step =
@@ -29,6 +30,8 @@ export interface Scene {
   history: Script[];
   /** A turn that runs when the mock starts. */
   live?: { prompt: string; script: Script; slow?: number };
+  /** Running background tasks, with their last output line. */
+  tasks?: RunningTask[];
 }
 
 let ids = 0;
@@ -519,6 +522,20 @@ export function scenes(): Scene[] {
         'project:rho',
       ]),
       history: [mermaidTurn(), themeTurn()],
+      tasks: [
+        {
+          id: '1',
+          title: 'Serve the web client',
+          started: Date.now() - 754_000,
+          last: '➜  Local:   http://localhost:4300/',
+        },
+        {
+          id: '2',
+          title: 'Run all tests',
+          started: Date.now() - 95_000,
+          last: 'test sessions::load_replays ... ok',
+        },
+      ],
     },
     {
       info: info('running', 'Diagram notes in dark mode', '/home/oliver/private/rho', 0.2, [

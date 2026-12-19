@@ -1,4 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import type { RunningTask } from '../session/session-state';
 import { configOptions, Scene, scenes, Script, Step, turnFor } from './scenes';
 
 /**
@@ -21,6 +22,8 @@ interface Session {
   updates: acp.SessionUpdate[];
   running: boolean;
   queue: { id: number; text: string }[];
+  /** Background tasks with their last output line, which rho only sends on `_rho/tasks`. */
+  tasks: RunningTask[];
   /** Prompts steered into the running turn, shown at its next step. */
   steered: string[];
   /** Stops the running turn. */
@@ -43,6 +46,7 @@ class World {
   /** The scene's history in order, then its live turn. */
   private async start(scene: Scene) {
     const s = this.add(scene.info);
+    s.tasks = scene.tasks ?? [];
     for (const turn of scene.history) await this.play(s, turn, false);
     if (scene.live) void this.turn(s, scene.live.prompt, scene.live.script, scene.live.slow);
   }
@@ -54,6 +58,7 @@ class World {
       updates: [],
       running: false,
       queue: [],
+      tasks: [],
       steered: [],
       clock: Date.parse(info.updatedAt ?? '') - 3_600_000 || Date.now(),
     };
@@ -398,7 +403,7 @@ class Connection {
           sessionId: s.info.sessionId,
           update: {
             sessionUpdate: 'session_info_update',
-            _meta: { rho: { running: s.running, queue: s.queue } },
+            _meta: { rho: { running: s.running, queue: s.queue, tasks: shown(s.tasks) } },
           },
         });
         this.notify('session/update', {
@@ -450,6 +455,14 @@ class Connection {
         if (params['steer']) s.steered.push(item.text);
         return {};
       }
+      case '_rho/tasks':
+        return { tasks: this.session(params).tasks };
+      case '_rho/task/cancel': {
+        const s = this.session(params);
+        s.tasks = s.tasks.filter((t) => t.id !== params['id']);
+        w.state(s, { tasks: shown(s.tasks) });
+        return {};
+      }
       case '_rho/image':
         return { mimeType: 'image/svg+xml', data: btoa(CHART) };
       default:
@@ -457,6 +470,9 @@ class Connection {
     }
   }
 }
+
+/** Tasks as rho pushes them, without the last output line. */
+const shown = (tasks: RunningTask[]) => tasks.map(({ last: _, ...t }) => t);
 
 /** The one image the mock sends for every `rho-image:` uri. */
 const CHART = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
