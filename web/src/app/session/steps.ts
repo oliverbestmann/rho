@@ -102,13 +102,14 @@ function stepIcon(step: Step) {
     TerminalView,
   ],
   template: `
-    <!-- The running thought's last lines: under the row, or under its step when opened. -->
-    <ng-template #tailPanel let-inRow>
-      @if (tail(); as text) {
-        <div class="tail" [class.in-row]="inRow">
-          <div class="markdown" [innerHTML]="text | markdown"></div>
-        </div>
+    <!-- The newest thought's last lines, under the row or under the opened list (ADR 0093). -->
+    <ng-template #tailBody let-t>
+      @if (t.held) {
+        <div class="label">Last thought</div>
       }
+      <div class="lines">
+        <div class="markdown" [innerHTML]="t.text | markdown"></div>
+      </div>
     </ng-template>
     <button class="head" type="button" [attr.aria-expanded]="open()" (click)="toggleOpen()">
       <span class="stack" aria-hidden="true">
@@ -135,7 +136,11 @@ function stepIcon(step: Step) {
       <mat-icon class="chevron" [class.up]="open()">expand_more</mat-icon>
     </button>
     @if (!open()) {
-      <ng-container *ngTemplateOutlet="tailPanel; context: { $implicit: false }" />
+      @if (tail(); as t) {
+        <div class="tail" [class.held]="t.held" animate.leave="expand-leave">
+          <ng-container *ngTemplateOutlet="tailBody; context: { $implicit: t }" />
+        </div>
+      }
     }
     @if (open()) {
       <ol animate.enter="expand-enter" animate.leave="expand-leave">
@@ -201,8 +206,13 @@ function stepIcon(step: Step) {
                 }
               }
             </li>
-          } @else if (current) {
-            <li><ng-container *ngTemplateOutlet="tailPanel; context: { $implicit: true }" /></li>
+          }
+        }
+        @if (tail(); as t) {
+          @if (!shownSteps().has(t.step)) {
+            <li class="tail in-row" [class.held]="t.held" animate.leave="expand-leave">
+              <ng-container *ngTemplateOutlet="tailBody; context: { $implicit: t }" />
+            </li>
           }
         }
       </ol>
@@ -315,6 +325,7 @@ function stepIcon(step: Step) {
     @keyframes expand {
       from {
         height: 0;
+        min-height: 0;
         padding-block: 0;
         opacity: 0;
       }
@@ -355,7 +366,10 @@ function stepIcon(step: Step) {
         transition: none;
       }
     }
-    /* Grows to ten lines, newest at the bottom; then older lines fade out at the top. */
+    /*
+     * Grows to ten lines, newest at the bottom; then older lines fade out at the top.
+     * The constructor keeps it from shrinking during the turn.
+     */
     .tail {
       display: flex;
       flex-direction: column;
@@ -371,8 +385,28 @@ function stepIcon(step: Step) {
       font-size: 12.5px;
       line-height: 1.5;
       font-style: italic;
-      &.full {
-        mask-image: linear-gradient(transparent 0, #000 2.2em);
+      .label {
+        flex: none;
+        margin-bottom: 2px;
+        font-style: normal;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        color: var(--mat-sys-outline);
+      }
+      .lines {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        min-height: 0;
+        overflow: hidden;
+        &.full {
+          mask-image: linear-gradient(transparent 0, #000 2.2em);
+        }
+      }
+      &.held .lines {
+        opacity: 0.55;
       }
       &.in-row {
         margin: 2px 12px 8px 44px;
@@ -506,11 +540,21 @@ export class Steps {
     return icons.reverse();
   });
 
-  /** The running step's thinking; tool output opens only on a tap. */
+  /**
+   * The newest thought while live; `held` once a tool runs after it. Tool
+   * output opens only on a tap.
+   */
   protected readonly tail = computed(() => {
-    const step = this.steps().at(-1);
-    return this.live() && step?.kind === 'thought' ? step.text() : undefined;
+    if (!this.live()) return undefined;
+    const steps = this.steps();
+    let i = steps.length - 1;
+    while (i >= 0 && steps[i].kind !== 'thought') i--;
+    const step = steps[i];
+    if (step?.kind !== 'thought') return undefined;
+    return { step, text: step.text(), held: i < steps.length - 1 };
   });
+  /** The panel's tallest height this turn, so it does not shrink. */
+  private tallest = 0;
 
   /** Ticks every second while live, for the running step's time. */
   private readonly now = signal(Date.now());
@@ -530,14 +574,18 @@ export class Steps {
       const timer = setInterval(() => this.now.set(Date.now()), 1000);
       onCleanup(() => clearInterval(timer));
     });
-    // The top fades only once the text is cut off there.
     afterRenderEffect(() => {
       this.tail();
       this.open(); // moves the panel
-      const box = this.host.querySelector('.tail') as HTMLElement | null;
-      const text = box?.firstElementChild as HTMLElement | null;
-      // 16px: the panel's vertical padding.
-      if (box && text) box.classList.toggle('full', text.offsetHeight > box.clientHeight - 16);
+      this.shownSteps(); // hides it
+      if (!this.live()) this.tallest = 0;
+      const box = this.host.querySelector('.tail:not(.expand-leave)') as HTMLElement | null;
+      const lines = box?.querySelector('.lines') as HTMLElement | null;
+      if (!box || !lines) return;
+      // The top fades only once the text is cut off there.
+      lines.classList.toggle('full', lines.firstElementChild!.clientHeight > lines.clientHeight);
+      this.tallest = Math.max(this.tallest, box.offsetHeight);
+      box.style.minHeight = `${this.tallest}px`;
     });
   }
 

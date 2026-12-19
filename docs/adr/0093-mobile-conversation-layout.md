@@ -47,9 +47,14 @@ The design was worked out as static mockups, kept in
   click were dropped.
 - **Live thinking.** While a turn runs and the model thinks, its steps row
   shows the current thinking in a small panel that grows with the text up
-  to ten lines; after that the older lines fade out at the top. A running
-  tool opens no panel; a tap on the step shows its output. The panel closes when the answer starts. A pulsing dot
-  replaces the "Working…" line then. The closed row shows the running
+  to ten lines; after that the older lines fade out at the top. The panel
+  stays under the last row for the whole turn (mockup note 48, chosen over
+  notes 49 and 50): when a tool starts, it keeps the last thought, dimmed
+  and labelled "Last thought", and the next thought replaces it. It does
+  not shrink during the turn, so the feed only moves when a row is added.
+  A running tool opens no panel of its own; a tap on the step shows its
+  output. The panel slides closed when the answer starts. A pulsing dot
+  replaces the "Working…" line. The closed row shows the running
   step's title and its seconds so far ("Thinking · 9 s"), counted each
   second in the browser.
 - **Settings in a sheet.** The line under the title shows the project
