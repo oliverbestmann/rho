@@ -181,6 +181,16 @@ pre.code .c { color: var(--outline); }
 .composer.new .send.fill { opacity: 1; background: var(--primary); color: var(--on-primary); }
 .home.new { background: var(--surface); }
 
+/* session events: notices from rho between messages */
+.event { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--outline); white-space: nowrap; }
+.event::before, .event::after { content: ''; flex: 1; height: 1px; background: var(--outline-variant); }
+.event .icon { font-size: 16px; }
+.event b { font-weight: 500; color: var(--on-surface-variant); }
+.event.warn, .event.warn b { color: light-dark(#ba1a1a, #ffb4ab); }
+.event-detail { margin: -10px 24px 0; font-size: 12px; color: var(--on-surface-variant); text-align: center; }
+.group .row .dot.warn { color: light-dark(#ba1a1a, #ffb4ab); }
+.group .row .sub { margin-left: auto; font-size: 12px; color: var(--outline); }
+
 /* expanded steps */
 .group { flex: none; border-radius: 20px; background: var(--surface-container); overflow: hidden; font-size: 14px; }
 .group .head { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 12px; color: var(--on-surface-variant); }
@@ -265,7 +275,7 @@ pre.code .c { color: var(--outline); }
   position: relative; margin: 0 12px 12px; padding: 8px 12px 8px 14px; border-radius: 12px;
   background: var(--surface-lowest); color: var(--on-surface-variant);
   font-size: 12.5px; line-height: 1.5; font-style: italic;
-  height: calc(5 * 1.5em + 16px); overflow: hidden;
+  height: calc(10 * 1.5em + 16px); overflow: hidden;
   display: flex; flex-direction: column; justify-content: flex-end;
   -webkit-mask-image: linear-gradient(transparent 0, #000 2.2em); mask-image: linear-gradient(transparent 0, #000 2.2em);
 }
@@ -536,6 +546,42 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
 </figure>
 
 
+<!-- session events -->
+<figure>
+  <div class="label"><span class="tag new">Proposed</span><h2>Session events</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>12:48</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Hide answer actions on sho…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="answer"><p>The running step's preview panel is now twice as tall: it shows the last 10 lines instead of 5.</p>
+        <div class="actions"><span class="a"><span class="icon">content_copy</span></span><span class="a"><span class="icon">rate_review</span></span><span class="a"><span class="icon">volume_up</span></span><span class="meta">620.5k tokens · $0.75</span></div></div>
+      <div class="event rel"><span class="icon">bedtime</span><b>Idle</b> · unloaded after 30 min · 13:18
+        <span class="badge" style="right:40px;top:-12px">29</span></div>
+      <div class="user">Session idle could get an improved style.</div>
+      <div class="event"><span class="icon">swap_horiz</span><b>Model</b> · Opus 5.5 → Sonnet 5</div>
+      <div class="group rel">
+        <div class="head"><span class="stack"><span><span class="icon">extension</span></span><span><span class="icon">psychology</span></span><span><span class="icon">search</span></span></span><span><b>3 steps</b> · 4 s</span><span class="icon" style="margin-left:auto">expand_less</span></div>
+        <div class="row"><span class="dot warn"><span class="icon">error</span></span><span class="name">blender did not start</span><span class="sub">MCP</span></div>
+        <div class="row"><span class="dot"><span class="icon">psychology</span></span><span class="name">Thinking</span><span class="time">2 s</span></div>
+        <div class="row"><span class="dot"><span class="icon">search</span></span><span class="name">Find Session idle note</span><span class="time">0.1 s</span></div>
+        <div class="foot"></div>
+        <span class="badge" style="right:110px;top:52px">30</span>
+      </div>
+      <div class="event rel"><span class="icon">compress</span><b>Compacted</b> · 182k → 9k tokens
+        <span class="badge" style="right:40px;top:-12px">31</span></div>
+      <div class="event warn"><span class="icon">warning</span><b>Context over 50%</b> · 104k of 200k</div>
+      <div class="answer"><p>Info notices from rho now show as thin lines between messages.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">29</span><span><b>Session events are a thin centred line</b>, not a step: an icon, a short label and the detail in 12 px, between two hairlines. "Session idle", "Model changed", "Working directory changed" and "Run stopped" look like this. A tap shows the full text under the line when it is longer than one line.</span></li>
+    <li><span class="num">30</span><span><b>A notice during a turn stays in its step group</b>, so the group is not cut in two, but with its own icon instead of the wrench: an error dot for failures (an MCP server that did not start, a failed compaction) and the source on the right instead of a time.</span></li>
+    <li><span class="num">31</span><span><b>Compaction and context warnings</b> are events too. A warning uses the error colour, so it stands out from the grey lines.</span></li>
+  </ol></figcaption>
+</figure>
+
 <!-- running: thinking, steps closed -->
 <figure>
   <div class="label"><span class="tag new">Proposed</span><h2>Turn running: live thinking</h2></div>
@@ -557,7 +603,7 @@ m.initialize({ securityLevel: <span class="s">'strict'</span> });</pre>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="stop"><span class="icon fill">stop</span></span></div><div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">9</span><span><b>The current thinking block shows its last five lines</b> under the steps row, in 12.5 px italic on a lighter panel. Older lines fade out at the top as new ones arrive. When the model moves on to a tool, the panel shows that tool's last output lines instead, in monospace. When the answer starts, the panel closes and only the 40 px row stays.</span></li>
+    <li><span class="num">9</span><span><b>The current thinking block shows its last ten lines</b> under the steps row, in 12.5 px italic on a lighter panel. Older lines fade out at the top as new ones arrive. When the model moves on to a tool, the panel shows that tool's last output lines instead, in monospace. When the answer starts, the panel closes and only the 40 px row stays.</span></li>
     <li>While a turn runs, send becomes a stop button.</li>
   </ol></figcaption>
 </figure>
