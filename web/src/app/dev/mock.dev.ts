@@ -110,6 +110,8 @@ class World {
       () => 'cancelled' as const,
     );
     s.stop = undefined;
+    if (reason === 'cancelled')
+      await this.play(s, [{ kind: 'notice', title: 'Interrupted by the user', ends: true }], true);
     this.setRunning(s, false);
     // rho holds its queue after a stop.
     const next = reason === 'end_turn' ? s.queue[0] : undefined;
@@ -245,7 +247,7 @@ class World {
           content: step.text
             ? [{ type: 'content', content: { type: 'text', text: step.text } }]
             : [],
-          _meta: { rho: { notice: true } },
+          _meta: { rho: { notice: true, ...(step.ends && { ends: true }) } },
         });
         return;
       case 'title':

@@ -11,7 +11,8 @@ export type Step =
   | { kind: 'usage'; used: number; cost: number }
   | { kind: 'title'; title: string }
   /** A notice from rho (`_meta.rho.notice`), e.g. "Session idle". */
-  | { kind: 'notice'; title: string; text?: string; failed?: boolean }
+  /** `ends`: it ends the turn early, like a stop or a crash. */
+  | { kind: 'notice'; title: string; text?: string; failed?: boolean; ends?: boolean }
   /** A request to the client; `then` gives the rest of the turn for its answer. */
   | {
       kind: 'ask';
@@ -36,11 +37,12 @@ const id = () => `call-${++ids}`;
 const think = (text: string): Step => ({ kind: 'think', text });
 const say = (text: string): Step => ({ kind: 'say', text });
 const usage = (used: number, cost: number): Step => ({ kind: 'usage', used, cost });
-const notice = (title: string, text?: string, failed?: boolean): Step => ({
+const notice = (title: string, text?: string, failed?: boolean, ends?: boolean): Step => ({
   kind: 'notice',
   title,
   text,
   failed,
+  ends,
 });
 
 function tool(
@@ -542,6 +544,24 @@ export function scenes(): Scene[] {
       ]),
       history: [
         [prompt('Summarize STAR-1234.'), say('The ticket asks for a retry on 429 responses.')],
+      ],
+    },
+    {
+      info: info('stopped', 'Run the sessions tests', '/home/oliver/private/rho', 2, [
+        'project:rho',
+      ]),
+      history: [
+        [
+          prompt('Run the full cargo test suite.'),
+          think('The whole workspace takes a few minutes.'),
+          bash('cargo test --workspace', 'Run all tests', ['   Compiling rho v0.1.0'], 3000),
+          notice('Interrupted by the user', undefined, false, true),
+        ],
+        [
+          prompt('Only the sessions tests, please.'),
+          bash('cargo test --test sessions', 'Run sessions tests', ['running 17 tests'], 2500),
+          notice('rho stopped during this turn', 'Its open tool calls were ended.', false, true),
+        ],
       ],
     },
     {
