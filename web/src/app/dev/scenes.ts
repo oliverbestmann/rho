@@ -285,6 +285,7 @@ function themeTurn(): Script {
 /** A turn for a prompt typed in the mock: a plan or questions if asked for, else some work. */
 export function turnFor(text: string): Script {
   const t = text.toLowerCase();
+  if (t.includes('busy')) return busyTurn();
   if (t.includes('plan')) return planTurn();
   if (t.includes('question') || t.includes('ask')) return questionTurn();
   if (t.includes('fail'))
@@ -506,6 +507,14 @@ function longTurn(): Script {
   ];
 }
 
+/** A new message and a new step every 100 ms for 30 s, to profile a busy feed. */
+function busyTurn(): Script {
+  return Array.from({ length: 300 }, (_, i) => [
+    say(`Message ${i} done.`),
+    tool('Read', 'read', `Read src/file${i}.ts`, {}, 65),
+  ]).flat();
+}
+
 /** The sessions the mock starts with. */
 export function scenes(): Scene[] {
   const hours = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
@@ -542,6 +551,11 @@ export function scenes(): Scene[] {
       info: info('long', 'A long session', '/home/oliver/private/rho', 0.15, ['project:rho']),
       history: Array.from({ length: 8 }, (_, i) => (i % 2 ? themeTurn() : mermaidTurn())),
       live: { prompt: 'Fix the colours of sequence diagram notes.', script: longTurn() },
+    },
+    {
+      // About 200 items; a prompt with "busy" adds two items every 100 ms, for profiling.
+      info: info('busy', 'A busy session', '/home/oliver/private/rho', 0.16, ['project:rho']),
+      history: Array.from({ length: 36 }, (_, i) => (i % 2 ? themeTurn() : mermaidTurn())),
     },
     {
       info: info('running', 'Diagram notes in dark mode', '/home/oliver/private/rho', 0.2, [
