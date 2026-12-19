@@ -56,6 +56,7 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(history::History::default()),
             Arc::new(session_title::SessionTitle),
             Arc::new(session_message::SessionMessage),
+            Arc::new(agent::SubAgents),
             Arc::new(background_task::BackgroundTasks),
             Arc::new(context_notice::ContextNotice),
             Arc::new(clear::Clear),

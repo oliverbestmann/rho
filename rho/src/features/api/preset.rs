@@ -212,7 +212,9 @@ const AGENT: &str = "\n\n<sub-agent>\nAnother agent started this session with th
 /// the rules turn on plus the preset's `features`, without its `without`
 /// and those with `"api": false`, a note that it runs unattended, and the
 /// preset's system text. A sub agent keeps `"api": false` features but
-/// loses those with MCP servers the preset does not list. The preset is read again when the config changes.
+/// loses those with MCP servers the preset does not list. The preset is
+/// read again when the config changes.
+///
 /// Stops a run that costs more than `max_cost`, and reminds a run that
 /// wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;

@@ -79,7 +79,7 @@ struct Turn {
 
 /// The `max_cost` of the session's running run, in its `Context::state`.
 #[derive(Default)]
-pub(super) struct Budget(Mutex<Option<Limit>>);
+pub(crate) struct Budget(Mutex<Option<Limit>>);
 
 struct Limit {
     /// The session's cost when the run started.
@@ -90,7 +90,7 @@ struct Limit {
 }
 
 impl Budget {
-    fn begin(ctx: &Context, max: Option<f64>) {
+    pub(crate) fn begin(ctx: &Context, max: Option<f64>) {
         let start = ctx.session_info().cost;
         *ctx.state::<Budget>().0.lock().unwrap() = max.map(|max| Limit {
             start,
@@ -119,7 +119,7 @@ impl Budget {
     }
 
     /// Ends the limit; why the run passed it, if it did.
-    fn end(ctx: &Context) -> Option<String> {
+    pub(crate) fn end(ctx: &Context) -> Option<String> {
         ctx.state::<Budget>().0.lock().unwrap().take()?.passed
     }
 }

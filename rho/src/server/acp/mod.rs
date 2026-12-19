@@ -46,7 +46,7 @@ use frontend::{AcpFrontend, To, Viewer};
 use hub::Entry;
 pub use hub::Hub;
 use load::{Replay, attach};
-pub(crate) use message::{Message, deliver};
+pub(crate) use message::{Message, daemon, deliver};
 use update::{meta, to_stop, turn_usage};
 
 type SharedSession = Arc<tokio::sync::Mutex<Session>>;

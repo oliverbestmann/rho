@@ -2,3 +2,338 @@
 //! session for a task and returns its answer.
 
 pub(crate) mod store;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use futures::future::AbortHandle;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::engine::extension::{Context, Decision, Extension, SessionSetup, ToolCall, ToolOutput};
+use crate::engine::tools::{Tool, input_schema, parse};
+use crate::features::api::preset::{Active, EXPLORE, Preset, find};
+use crate::features::api::runs::Budget;
+use crate::features::api::submit;
+use crate::provider::{ToolName, ToolSpec};
+use crate::store::SessionId;
+use store::AgentSession;
+
+pub(crate) const NAME: ToolName = ToolName::from_static("Agent");
+
+/// shortcut: fixed limits per run; make them config keys if runs hit them.
+const TIMEOUT: Duration = Duration::from_secs(600);
+const MAX_COST: f64 = 1.0;
+
+pub struct SubAgents;
+
+/// The tool calls of a sub agent's running run, in its `Context::state`.
+#[derive(Default)]
+struct Steps(AtomicU32);
+
+impl Extension for SubAgents {
+    async fn session_start(&self, session: &mut SessionSetup) {
+        session.tools.push(Arc::new(AgentTool));
+    }
+
+    async fn tool_call(&self, ctx: &Context, _: &mut ToolCall) -> Decision {
+        if Active::of(ctx).is_some_and(|p| p.agent) {
+            ctx.state::<Steps>().0.fetch_add(1, Ordering::Relaxed);
+        }
+        Decision::Allow
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Input {
+    /// What the agent does, 3-6 words. Titles the call and the agent's
+    /// session.
+    description: String,
+    /// The complete brief. The agent sees nothing of this conversation.
+    prompt: String,
+    /// A JSON schema with "type": "object". The agent then answers with
+    /// JSON that matches it.
+    schema: Option<Value>,
+}
+
+struct AgentTool;
+
+impl Tool for AgentTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: NAME,
+            description: "Start a read-only sub agent in its own session and get its \
+                answer. Use it for tasks that read many files but need a short answer, \
+                like finding every caller of a function or how a feature works. For one \
+                or two Grep or Read calls, call those tools yourself. The agent sees \
+                nothing of this conversation: write a self-contained brief with the \
+                goal, where to look, and what the answer must contain. Ask for file:line \
+                references and for what it did not check. Verify its claims before you \
+                edit code based on them."
+                .into(),
+            input_schema: input_schema::<Input>(),
+        }
+    }
+
+    fn titled(&self) -> bool {
+        true
+    }
+
+    async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
+        let input: Input = parse(input)?;
+        let schema = match input.schema {
+            Some(schema) => submit::schema(&json!({"type": "json", "schema": schema}))
+                .map_err(anyhow::Error::msg)?,
+            None => None,
+        };
+        let child = start(ctx, &input.description).await?;
+        run(&child, input.prompt, schema).await
+    }
+}
+
+/// Starts the sub agent's session for the session of `ctx`: in the same
+/// directories, with its sandbox and features, locked to the `explore`
+/// preset.
+async fn start(ctx: &Context, title: &str) -> Result<Context> {
+    let Some((agent, hub)) = crate::server::acp::daemon(ctx) else {
+        bail!("sub agents work only in the daemon");
+    };
+    let store = ctx.store().context("sessions are not saved")?;
+    let parent = (store.session(ctx.session_id()).await?).context("the session is not saved")?;
+    let dir = agent.config_dir.clone().unwrap_or_else(crate::config_dir);
+    let preset = Arc::new(Preset {
+        agent: true,
+        ..find(&crate::config::load(&dir)?, EXPLORE)
+    });
+    let id = SessionId::generate();
+    // Before the session, so it is never without its lock (`preset::Restore`).
+    let row = AgentSession {
+        parent: ctx.session_id().clone(),
+        preset: EXPLORE.into(),
+    };
+    store.add_agent_session(&id, row).await?;
+    let info = ctx.session_info();
+    let model = preset.model.clone().or(info.model);
+    let thinking = preset.thinking.unwrap_or(info.thinking);
+    let start = |frontend| async {
+        let mut session = agent
+            .start_session_with(id, &parent.cwd, parent.additional_dirs, frontend, |c| {
+                Active::set(c, preset)
+            })
+            .await?;
+        if let Some(m) = model.as_ref().filter(|m| **m != session.model) {
+            agent.set_model(&mut session, m)?;
+        }
+        session.thinking = thinking;
+        Ok(session)
+    };
+    let child = hub.start_api_session(&agent, &parent.cwd, start).await?;
+    child.set_sandbox(ctx.sandbox());
+    for f in ctx.active_features() {
+        // Features the preset leaves out are refused.
+        let _ = child.set_feature(&f, true);
+    }
+    child.set_title(title);
+    Ok(child)
+}
+
+/// Runs `prompt` as a turn of the sub agent `child` and formats the
+/// answer. The turn runs in its own task, so it ends cleanly when the
+/// parent's turn is cancelled.
+async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<ToolOutput> {
+    let Some((agent, hub)) = crate::server::acp::daemon(child) else {
+        bail!("sub agents work only in the daemon");
+    };
+    submit::begin(child, schema)?;
+    Budget::begin(child, Some(MAX_COST));
+    child.state::<Steps>().0.store(0, Ordering::Relaxed);
+    let cost = child.session_info().cost;
+    let (abort, registration) = AbortHandle::new_pair();
+    let _abort = AbortOnDrop(abort.clone());
+    let ctx = child.clone();
+    let mut task = tokio::spawn(async move {
+        let sid = ctx.session_id().as_str();
+        let text = hub.api_turn(&agent, sid, prompt, registration).await;
+        (text, submit::end(&ctx), Budget::end(&ctx))
+    });
+    let (text, job, passed) = match tokio::time::timeout(TIMEOUT, &mut task).await {
+        Ok(joined) => joined?,
+        Err(_) => {
+            abort.abort();
+            let (_, job, _) = task.await?;
+            let stop = format!("ran out of time after {} s", TIMEOUT.as_secs());
+            (None, job, Some(stop))
+        }
+    };
+    let steps = child.state::<Steps>().0.load(Ordering::Relaxed);
+    let cost = child.session_info().cost - cost;
+    let plural = if steps == 1 { "" } else { "s" };
+    let head = format!(
+        "Agent session {} ({steps} step{plural}, {cost:.2} USD):",
+        child.session_id()
+    );
+    let (body, failed) = answer(text.transpose()?, job, passed);
+    Ok(ToolOutput {
+        output: format!("{head}\n{body}"),
+        is_error: failed,
+        ..ToolOutput::default()
+    })
+}
+
+/// The answer of a run and whether it failed, from its last text, its
+/// JSON job and why it stopped early.
+fn answer(text: Option<String>, job: Option<submit::Job>, stop: Option<String>) -> (String, bool) {
+    let Some(text) = text else {
+        let why = stop.unwrap_or_else(|| "the user cancelled it".into());
+        return (format!("The agent stopped: {why}."), true);
+    };
+    if let Some(job) = job {
+        return match job.result {
+            Some(result) => (result.to_string(), false),
+            None => {
+                let error = (stop.or(job.error)).unwrap_or_else(|| "no result submitted".into());
+                (format!("No valid result: {error}\n\n{text}"), true)
+            }
+        };
+    }
+    match stop {
+        Some(why) => (format!("The agent stopped: {why}.\n\n{text}"), true),
+        None => (text, false),
+    }
+}
+
+struct AbortOnDrop(AbortHandle);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::stream::{self, BoxStream, StreamExt};
+
+    use super::*;
+    use crate::engine::agent::Agent;
+    use crate::engine::extension::{DynExtension, NoFrontend};
+    use crate::features::api::preset::{Lock, Restore};
+    use crate::provider::{Content, Event, ModelSpec, Provider, Request, StopReason, ToolCallId};
+    use crate::server::acp::Hub;
+
+    /// Answers "found it", never in a session that says "@hang@", and
+    /// submits `{"n": 1}` first in one that says "@json@".
+    struct Child;
+
+    impl Provider for Child {
+        fn stream(
+            &self,
+            req: Request,
+            _: &dyn Fn(&mut Value),
+        ) -> BoxStream<'static, Result<Event>> {
+            let all = format!("{:?}", req.messages);
+            if all.contains("@hang@") {
+                return stream::pending().boxed();
+            }
+            let (event, stop) = if all.contains("@json@") && !all.contains("Result accepted") {
+                let id = ToolCallId::new("c1");
+                let input = json!({"n": 1});
+                let call = Content::ToolUse {
+                    id,
+                    name: submit::NAME,
+                    input,
+                };
+                (Event::Block(call), StopReason::ToolUse)
+            } else {
+                (Event::TextDelta("found it".into()), StopReason::EndTurn)
+            };
+            stream::iter([event, Event::Done(stop)].map(Ok)).boxed()
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_a_locked_child() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap();
+        let db = dir.join("sessions.db");
+        let mut agent = Agent::new(Arc::new(Child), ModelSpec::new("test", "m"));
+        let path = db.clone();
+        agent.sessions_db = Some(Arc::new(move |_| path.clone()));
+        agent.config_dir = Some(dir.clone());
+        let restore: Arc<dyn DynExtension> = Arc::new(Restore {
+            config_dir: dir.clone(),
+        });
+        let own: Vec<Arc<dyn DynExtension>> = vec![Arc::new(SubAgents), Arc::new(Lock)];
+        agent.extensions = [vec![restore], crate::builtin(), own].concat();
+        let agent = Arc::new(agent);
+        let hub = Arc::new(Hub::default());
+        let open = |f| agent.start_session(SessionId::generate(), &dir, vec![], f);
+        let parent = hub.start_api_session(&agent, &dir, open).await.unwrap();
+        let store = parent.store().unwrap().clone();
+        let call = |input: Value| AgentTool.run(input, &parent);
+
+        let out = call(json!({"description": "Find x", "prompt": "find x"}))
+            .await
+            .unwrap();
+        let (head, body) = out.output.split_once('\n').unwrap();
+        assert_eq!((body, out.is_error), ("found it", false));
+        assert!(head.ends_with(" (0 steps, 0.00 USD):"), "{head}");
+        let id = head.strip_prefix("Agent session ").unwrap();
+        let id = SessionId::new(id.split(' ').next().unwrap());
+        let info = store.session(&id).await.unwrap().unwrap();
+        assert_eq!(info.title.as_deref(), Some("Find x"));
+        let tags = store.tags(std::slice::from_ref(&id)).await.unwrap();
+        let parent_tag = format!("parent:{}", parent.session_id());
+        assert!(tags[&id].contains(&"agent".into()) && tags[&id].contains(&parent_tag));
+
+        let schema = json!({"type": "object", "properties": {"n": {"type": "integer"}}});
+        let out = call(json!({"description": "J", "prompt": "@json@", "schema": schema}))
+            .await
+            .unwrap();
+        assert!(
+            out.output.ends_with(" (1 step, 0.00 USD):\n{\"n\":1}"),
+            "{}",
+            out.output
+        );
+        let bad = json!({"description": "J", "prompt": "x", "schema": {"type": "string"}});
+        assert!(call(bad).await.is_err());
+
+        // A cancelled parent turn interrupts the child.
+        let child = start(&parent, "Hang").await.unwrap();
+        let profile = child.profile();
+        assert!(profile.read_only && profile.shows(&crate::engine::tools::READ));
+        for hidden in ["Write", "Edit", "Agent", "AskUserQuestion"] {
+            assert!(!profile.shows(&ToolName::new(hidden)), "{hidden}");
+        }
+        let turn = run(&child, "@hang@".into(), None);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), turn)
+                .await
+                .is_err()
+        );
+        let mut history = String::new();
+        for _ in 0..100 {
+            history = format!("{:?}", store.history(child.session_id()).await.unwrap());
+            if history.contains("Interrupted by the user") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(history.contains("Interrupted by the user"), "{history}");
+
+        // A resumed child stays locked.
+        let resumed = (agent.resume_session(&id, &dir, vec![], Arc::new(NoFrontend)))
+            .await
+            .unwrap();
+        assert!(Active::of(&resumed.ctx).is_some_and(|p| p.agent));
+        let profile = resumed.ctx.profile();
+        assert!(
+            profile.read_only
+                && !profile.shows(&NAME)
+                && profile.shows(&crate::engine::tools::READ)
+        );
+    }
+}

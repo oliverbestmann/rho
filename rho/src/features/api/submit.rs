@@ -14,7 +14,7 @@ use crate::engine::extension::{Context, ToolOutput};
 use crate::engine::tools::Tool;
 use crate::provider::{ToolName, ToolSpec};
 
-pub(super) const NAME: ToolName = ToolName::from_static("SubmitResult");
+pub(crate) const NAME: ToolName = ToolName::from_static("SubmitResult");
 
 /// Invalid calls plus reminders a run may have; one more fails it.
 const CORRECTIONS: u32 = 2;
@@ -29,7 +29,7 @@ enum Output {
 
 /// The schema of `output`, `None` for text. Providers take only object
 /// schemas as tool input, so the schema must have `"type": "object"`.
-pub(super) fn schema(output: &Value) -> Result<Option<Value>, String> {
+pub(crate) fn schema(output: &Value) -> Result<Option<Value>, String> {
     let output = Output::deserialize(output).map_err(|e| {
         format!(r#"output must be {{"type": "text"}} or {{"type": "json", "schema": {{…}}}}: {e}"#)
     })?;
@@ -45,9 +45,9 @@ pub(super) fn schema(output: &Value) -> Result<Option<Value>, String> {
 
 /// The JSON output of the session's running run, in its `Context::state`.
 #[derive(Default)]
-pub(super) struct Submission(Mutex<Option<Job>>);
+pub(crate) struct Submission(Mutex<Option<Job>>);
 
-pub(super) struct Job {
+pub(crate) struct Job {
     validator: Validator,
     pub result: Option<Value>,
     /// `SubmitResult` calls plus reminders.
@@ -60,7 +60,7 @@ pub(super) struct Job {
 
 /// Gives the session the `SubmitResult` tool for `schema` until `end`;
 /// without a schema it takes the tool away, also one a panicked run left.
-pub(super) fn begin(ctx: &Context, schema: Option<Value>) -> Result<()> {
+pub(crate) fn begin(ctx: &Context, schema: Option<Value>) -> Result<()> {
     let Some(schema) = schema else {
         end(ctx);
         return Ok(());
@@ -78,7 +78,7 @@ pub(super) fn begin(ctx: &Context, schema: Option<Value>) -> Result<()> {
 }
 
 /// Takes the tool away and returns what the run submitted.
-pub(super) fn end(ctx: &Context) -> Option<Job> {
+pub(crate) fn end(ctx: &Context) -> Option<Job> {
     ctx.remove_tools([NAME]);
     ctx.state::<Submission>().0.lock().unwrap().take()
 }

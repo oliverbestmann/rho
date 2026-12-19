@@ -27,6 +27,14 @@ impl Messenger {
     }
 }
 
+/// The daemon's agent and hub for the session of `ctx`, `None` outside
+/// the daemon.
+pub(crate) fn daemon(ctx: &Context) -> Option<(Arc<Agent>, Arc<Hub>)> {
+    let messenger = ctx.state::<Messenger>();
+    let (agent, hub) = messenger.0.get()?;
+    Some((agent.upgrade()?, hub.upgrade()?))
+}
+
 /// A message for another session.
 pub(crate) struct Message {
     /// The title of the note the target's user sees, with `text`.
@@ -45,9 +53,7 @@ pub(crate) async fn deliver(
     target: &store::SessionInfo,
     msg: Message,
 ) -> anyhow::Result<()> {
-    let messenger = from.state::<Messenger>();
-    let handle = messenger.0.get();
-    let Some((agent, hub)) = handle.and_then(|(a, h)| Some((a.upgrade()?, h.upgrade()?))) else {
+    let Some((agent, hub)) = daemon(from) else {
         bail!("messages to other sessions work only in the daemon");
     };
     let ctx = hub.open_api_session(&agent, target).await?;
