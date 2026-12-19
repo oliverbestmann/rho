@@ -10,6 +10,12 @@ const tool = (name?: string): Entry => ({
   terminal: signal(undefined),
   end: signal(undefined),
 });
+const notice = (): Extract<Entry, { kind: 'tool' }> => ({
+  kind: 'tool',
+  call: signal({ toolCallId: 'n', title: 'Session idle', _meta: { rho: { notice: true } } }),
+  terminal: signal(undefined),
+  end: signal(undefined),
+});
 
 describe('groupSteps', () => {
   it('groups the thoughts and tool calls between messages', () => {
@@ -33,6 +39,16 @@ describe('groupSteps', () => {
       { kind: 'steps', steps: [c1] },
       img,
       { kind: 'steps', steps: [c2] },
+    ]);
+  });
+
+  it('shows a notice between messages as an event, during a turn in its group', () => {
+    const [a, n1, u, c1, n2] = [text('agent'), notice(), text('user'), tool(), notice()];
+    expect(groupSteps([a, n1, u, c1, n2])).toEqual([
+      a,
+      { kind: 'event', tool: n1 },
+      u,
+      { kind: 'steps', steps: [c1, n2] },
     ]);
   });
 });

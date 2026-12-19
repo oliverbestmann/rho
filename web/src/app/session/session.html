@@ -62,6 +62,9 @@
                     [end]="entry.end"
                   />
                 }
+                @case ('event') {
+                  <app-event [call]="entry.tool.call()" />
+                }
                 @case ('tool') {
                   <!-- Only ShowImage and ShareFile, see groupSteps. -->
                   <app-tool-card

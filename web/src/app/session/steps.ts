@@ -22,7 +22,7 @@ import { MarkdownPipe } from '../markdown';
 import { LazyImage } from './lazy-image';
 import { Entry, imageRefs, rhoTool } from './session-state';
 import { TerminalView } from './terminal';
-import { hasBody, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
+import { hasBody, isNotice, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
 
 /** A thinking block or a tool call: one step of a turn. */
 export type Step =
@@ -32,7 +32,11 @@ export type Step =
  * The entries of a session, with the steps between two messages as one group
  * (ADR 0093); `end`: when the entry after the group started.
  */
-export type Item = Entry | { kind: 'steps'; steps: Step[]; end?: number };
+export type Item =
+  | Entry
+  | { kind: 'steps'; steps: Step[]; end?: number }
+  /** A notice from rho between messages, shown as a thin line. */
+  | { kind: 'event'; tool: Extract<Entry, { kind: 'tool' }> };
 
 /**
  * Groups the steps between messages. ShowImage and ShareFile stay single
@@ -41,6 +45,13 @@ export type Item = Entry | { kind: 'steps'; steps: Step[]; end?: number };
 export function groupSteps(entries: Entry[]): Item[] {
   const items: Item[] = [];
   for (const entry of entries) {
+    // A notice during a turn stays in its group; between messages it is an event line.
+    if (entry.kind === 'tool' && isNotice(entry.call())) {
+      const last = items.at(-1);
+      if (last?.kind === 'steps') last.steps.push(entry);
+      else items.push({ kind: 'event', tool: entry });
+      continue;
+    }
     if (entry.kind !== 'thought' && (entry.kind !== 'tool' || shownAlone(entry.call()))) {
       const last = items.at(-1);
       if (last?.kind === 'steps' && 'at' in entry) last.end = entry.at;

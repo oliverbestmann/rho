@@ -16,7 +16,7 @@ import {
   siTypescript,
   type SimpleIcon,
 } from 'simple-icons';
-import { blockText, imageRefs, rhoTool } from './session-state';
+import { blockText, imageRefs, rhoMeta, rhoTool } from './session-state';
 
 const KIND_ICONS: Record<string, string> = {
   read: 'description',
@@ -87,6 +87,25 @@ const LOGOS: Record<string, SimpleIcon> = {
   nix: siNixos,
 };
 
+/** A notice from rho rather than a tool, `_meta.rho.notice` (ADR 0093). */
+export function isNotice(call: acp.ToolCall) {
+  return rhoMeta(call._meta)?.['notice'] === true;
+}
+
+/**
+ * Icons for rho's notices, by title.
+ * shortcut: matches rho's English titles, unknown ones get `info`; send an icon in `_meta.rho` if titles change often.
+ */
+const NOTICE_ICONS: [RegExp, string][] = [
+  [/^Session idle/, 'bedtime'],
+  [/^Compact/, 'compress'],
+  [/^Context over/, 'data_usage'],
+  [/^Model /, 'swap_horiz'],
+  [/director/i, 'folder'],
+  [/^Run stopped/, 'stop_circle'],
+  [/^Turn:/, 'receipt_long'],
+];
+
 /** The file a Read, Write or Edit is about. */
 function filePath(call: acp.ToolCall) {
   const path = call.locations?.[0]?.path;
@@ -105,6 +124,7 @@ export function toolLogo(call: acp.ToolCall) {
  * else the icon of its kind.
  */
 export function toolIcon(call: acp.ToolCall) {
+  if (isNotice(call)) return NOTICE_ICONS.find(([title]) => title.test(call.title))?.[1] ?? 'info';
   const path = filePath(call);
   if (path) {
     const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();

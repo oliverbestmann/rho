@@ -38,6 +38,7 @@ import { SessionSwitcher } from './session-switcher';
 import { SettingsSheet } from './settings-sheet';
 import { groupSteps, Steps } from './steps';
 import { ToolCard } from './tool-card';
+import { EventLine } from './event';
 import { Working } from './working';
 
 /** The open session: loads it from rho and passes its state to the parts. */
@@ -53,6 +54,7 @@ import { Working } from './working';
     SessionSwitcher,
     Steps,
     ToolCard,
+    EventLine,
     Working,
     MatButtonModule,
     MatIconModule,
