@@ -238,6 +238,7 @@ CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
     crate::features::api::store::MIGRATION,
     crate::features::api::store::RUNS_MIGRATION,
     super::features::MIGRATION,
+    crate::features::agent::store::MIGRATION,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

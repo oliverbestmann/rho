@@ -81,10 +81,12 @@ pub struct SessionInfo {
 }
 
 /// Tags rho derives from the session: `project:<name>` from its project,
-/// `api`, `user:<name>` and `preset:<name>` from its row in `api_sessions`.
+/// `api`, `user:<name>` and `preset:<name>` from its row in `api_sessions`,
+/// `agent` and `parent:<id>` from its row in `agent_sessions`.
 pub(crate) fn derived_tag(tag: &str) -> bool {
     tag == "api"
-        || ["project:", "user:", "preset:"]
+        || tag == "agent"
+        || ["project:", "user:", "preset:", "parent:"]
             .iter()
             .any(|p| tag.starts_with(p))
 }
@@ -1017,7 +1019,8 @@ impl Store {
     }
 
     /// The own tags of each of `ids` that has any (ADR 0083), plus `api`,
-    /// `user:<name>` and `preset:<name>` for sessions of the API, sorted.
+    /// `user:<name>` and `preset:<name>` for sessions of the API, and
+    /// `agent` and `parent:<id>` for sub agents (ADR 0095), sorted.
     pub async fn tags(&self, ids: &[SessionId]) -> Result<HashMap<SessionId, Vec<String>>> {
         let ids = serde_json::to_string(ids)?;
         self.call(move |c| {
@@ -1028,6 +1031,9 @@ impl Store {
                  UNION SELECT session_id, 'user:' || user FROM api_sessions
                      WHERE session_id IN ids
                  UNION SELECT session_id, 'preset:' || preset FROM api_sessions
+                     WHERE session_id IN ids
+                 UNION SELECT session_id, 'agent' FROM agent_sessions WHERE session_id IN ids
+                 UNION SELECT session_id, 'parent:' || parent FROM agent_sessions
                      WHERE session_id IN ids
                  ORDER BY tag",
             )?;

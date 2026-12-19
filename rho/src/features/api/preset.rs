@@ -2,7 +2,7 @@
 //! `presets` in the config. A session started from a preset gets it in its
 //! `Context::state` before the `session_start` hooks run; `Lock` then
 //! locks the session to it. MCP servers and skills come from features
-//! (ADR 0090).
+//! (ADR 0090). Sub agents (ADR 0095) are locked to a preset too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{ConfigSetup, Context, Extension, SessionSetup, Settle, TurnEnd};
-use crate::engine::feature::{Enabled, FeatureId};
+use crate::engine::feature::{Enabled, Feature, FeatureId};
 use crate::engine::profile::{Profile, ProfileId};
 use crate::provider::{ModelSpec, Thinking, ToolName};
 
@@ -48,6 +48,30 @@ pub(crate) struct Preset {
     /// only reads.
     #[serde(default)]
     pub read_only: bool,
+    /// Locks a sub agent (ADR 0095), not a session of the API.
+    #[serde(skip)]
+    pub agent: bool,
+}
+
+/// The preset of sub agents unless the `Agent` call names another.
+pub(crate) const EXPLORE: &str = "explore";
+
+/// The presets rho has without a config; one in `presets` replaces it.
+fn builtin(name: &str) -> Option<Preset> {
+    let tools = [
+        crate::engine::tools::READ,
+        crate::engine::tools::READ_IMAGE,
+        crate::engine::tools::BASH,
+        ToolName::from_static("Grep"),
+        ToolName::from_static("Glob"),
+    ];
+    (name == EXPLORE).then(|| Preset {
+        name: name.into(),
+        description: "read-only search for sub agents".into(),
+        tools: tools.to_vec(),
+        read_only: true,
+        ..Preset::default()
+    })
 }
 
 /// The presets in the merged `config`, by name.
@@ -122,22 +146,22 @@ impl Active {
     }
 }
 
-/// Preset `name` in the merged `config`; an empty one (no tools) if it is
-/// gone.
-fn find(config: &Value, name: &str) -> Preset {
+/// Preset `name` in the merged `config`, else a built-in one; an empty one
+/// (no tools) if neither has it.
+pub(crate) fn find(config: &Value, name: &str) -> Preset {
     let found = load(config)
         .ok()
         .and_then(|mut presets| presets.remove(name));
-    found.unwrap_or(Preset {
+    found.or_else(|| builtin(name)).unwrap_or(Preset {
         name: name.into(),
         ..Preset::default()
     })
 }
 
-/// Gives a resumed session of the API its preset, read again from the
-/// config in `config_dir`. Runs before the hooks that read `Active`, so
-/// also a session a client opens stays locked. If the preset is gone from
-/// the config, or the store fails, the session gets an empty one: no tools.
+/// Gives a resumed session of the API or sub agent its preset, read again
+/// from the config in `config_dir`. Runs before the hooks that read
+/// `Active`, so also a session a client opens stays locked. If the preset
+/// is gone, or the store fails, the session gets an empty one: no tools.
 pub(crate) struct Restore {
     pub config_dir: PathBuf,
 }
@@ -147,17 +171,26 @@ impl Extension for Restore {
         let Some(store) = session.ctx.store().filter(|_| session.resumed) else {
             return;
         };
-        let preset = match store.api_session(session.ctx.session_id()).await {
+        let id = session.ctx.session_id();
+        let row = match store.api_session(id).await {
+            Ok(Some(s)) => Ok(Some((s.preset, false))),
+            Ok(None) => (store.agent_session(id).await).map(|s| s.map(|s| (s.preset, true))),
+            Err(e) => Err(e),
+        };
+        let preset = match row {
             Ok(None) => return,
-            Ok(Some(s)) => match crate::config::load(&self.config_dir) {
-                Ok(config) => find(&config, &s.preset),
-                Err(e) => {
-                    eprintln!("rho: presets: {e:#}");
-                    find(&Value::Null, &s.preset)
-                }
-            },
+            Ok(Some((name, agent))) => {
+                let found = match crate::config::load(&self.config_dir) {
+                    Ok(config) => find(&config, &name),
+                    Err(e) => {
+                        eprintln!("rho: presets: {e:#}");
+                        find(&Value::Null, &name)
+                    }
+                };
+                Preset { agent, ..found }
+            }
             Err(e) => {
-                eprintln!("rho: session of the API not read: {e:#}");
+                eprintln!("rho: session of the API or sub agent not read: {e:#}");
                 Preset::default()
             }
         };
@@ -170,10 +203,16 @@ const UNATTENDED: &str = "\n\n<unattended>\nAnother application started this ses
     actions: requests for approval are denied. Finish the task with what you have, and \
     say in your answer what you could not do.\n</unattended>";
 
+const AGENT: &str = "\n\n<sub-agent>\nAnother agent started this session with the \
+    brief in the first message, and your last answer goes back to it. Nobody can answer \
+    questions or approve actions. Keep the answer short and concrete: cite files as \
+    path:line, quote only what matters, and say what you did not check.\n</sub-agent>";
+
 /// Locks a session of the API to its preset: one profile, the features
 /// the rules turn on plus the preset's `features`, without its `without`
 /// and those with `"api": false`, a note that it runs unattended, and the
-/// preset's system text. The preset is read again when the config changes.
+/// preset's system text. A sub agent keeps `"api": false` features but
+/// loses those with MCP servers the preset does not list. The preset is read again when the config changes.
 /// Stops a run that costs more than `max_cost`, and reminds a run that
 /// wants JSON to call `SubmitResult`.
 pub(crate) struct Lock;
@@ -184,19 +223,28 @@ impl Extension for Lock {
             return;
         };
         if let Some(config) = &setup.config {
-            preset = Arc::new(find(config, &preset.name));
+            let agent = preset.agent;
+            preset = Arc::new(Preset {
+                agent,
+                ..find(config, &preset.name)
+            });
             Active::set(&setup.ctx, preset.clone());
         }
         setup.profiles = vec![profile(&preset)];
-        setup
-            .features
-            .retain(|f| f.api && !preset.without.contains(&f.id));
+        let listed = |f: &Feature| preset.features.contains(&f.id);
+        setup.features.retain(|f| {
+            let fits = match preset.agent {
+                true => f.mcps.is_empty() || listed(f),
+                false => f.api,
+            };
+            fits && !preset.without.contains(&f.id)
+        });
         for f in &mut setup.features {
             if preset.features.contains(&f.id) {
                 f.enabled = Enabled::On;
             }
         }
-        setup.system += UNATTENDED;
+        setup.system += if preset.agent { AGENT } else { UNATTENDED };
         if let Some(system) = &preset.system {
             setup.system += &format!("\n\n{}", system.trim());
         }
@@ -239,6 +287,11 @@ mod tests {
         let ro = profile(&presets["ro"]);
         assert!(ro.read_only && ro.instructions.is_some());
         assert!(ro.shows(&ToolName::new("Read")) && !ro.shows(&ToolName::new("Write")));
+        let explore = find(&Value::Null, EXPLORE);
+        assert!(explore.read_only && explore.tools.contains(&ToolName::new("Grep")));
+        let own = serde_json::json!({"presets": {"explore": {"tools": ["Read"]}}});
+        assert_eq!(find(&own, EXPLORE).tools, [ToolName::new("Read")]);
+        assert!(find(&Value::Null, "gone").tools.is_empty());
         let bad = serde_json::json!({"presets": {"t": {"tool": []}}});
         assert!(load(&bad).is_err(), "unknown fields are refused");
     }
