@@ -488,6 +488,10 @@ pre.code .c { color: var(--outline); }
 .title .eyebrow .icon { font-size: 14px; }
 .title .t.with-chip { display: flex; align-items: center; gap: 8px; }
 .title .t.with-chip .tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.title .s.sum .proj.grow { flex: 0 1 auto; min-width: 0; }
+.title .pn2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title .s.sum .model { flex: none; display: inline-flex; align-items: center; }
+.title .eyebrow .icon { flex: none; }
 .pchip { flex: none; height: 22px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 500;
   background: var(--secondary-container); color: var(--on-secondary-container); }
 .tail.auto { height: auto; max-height: calc(10 * 1.5em + 16px); -webkit-mask-image: none; mask-image: none; }
@@ -899,65 +903,65 @@ test sessions::replay ... ok</div>
 </figure>
 
 <figure>
-  <div class="label"><span class="tag new">Option A</span><h2>Project: first in the summary line</h2></div>
+  <div class="label"><span class="tag new">Option A</span><h2>Project: own line above the title</h2></div>
   <div class="phone"><div class="screen">
     <div class="status"><span>16:33</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
-    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="t">Background tasks tab on the…</div><div class="s sum"><span class="proj"><span class="icon">folder</span>rho</span>&nbsp;·&nbsp;Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div><span class="badge" style="left:192px;top:22px">45</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="appbar tall"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="eyebrow"><span class="icon">folder</span><span class="pn2">bauer-media-player-api-contact-sync</span></div><div class="t">Retry the contact sync on 429</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div><span class="badge" style="right:-4px;top:-2px">45</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
     <div class="list end">
       <div class="steps">
         <span class="stack"><span><span class="icon">build</span></span><span><span class="icon">terminal</span></span></span>
-        <span class="last"><b>3 steps</b> · Schedule the rho restart</span>
+        <span class="last"><b>3 steps</b> · Run contact sync tests</span>
         <span class="icon chev">expand_more</span>
       </div>
-      <div class="answer"><p>I pushed main to origin (now at fa7ebfa) and built it. rho restarts with the new build in about 10 seconds.</p></div>
+      <div class="answer"><p>The contact sync now retries on 429 responses and gives up after 30 seconds.</p></div>
     </div>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
     <div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">45</span><span><b>The project leads the summary line</b>, with a folder icon and in grey, so it reads apart from the purple model settings. It takes no height. Without a project it shows the last part of the session directory, like <i>player-api</i>. A long name pushes the settings into the ellipsis. A tap still opens the settings sheet, which shows the full directory. Today's layout had the directory name in this line too.</span></li>
+    <li><span class="num">45</span><span><b>The project gets a line of its own above the title</b>, the whole width of the title, in 12 px grey with a folder icon. About 40 characters fit before it is cut at the end. Without a project the line shows the directory, shortened with <i>~</i> and cut at the start (<i>…/github/player-api</i>). The model settings keep their line. The title bar grows from 60 to 76 px; it still hides while the keyboard is open.</span></li>
   </ol></figcaption>
 </figure>
 
 <figure>
-  <div class="label"><span class="tag new">Option B</span><h2>Project: a line above the title</h2></div>
+  <div class="label"><span class="tag new">Option B</span><h2>Project: in place of the settings line</h2></div>
   <div class="phone"><div class="screen">
     <div class="status"><span>16:33</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
-    <div class="appbar tall"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="eyebrow"><span class="icon">folder</span>rho · ~/private/rho</div><div class="t">Background tasks tab on the…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div><span class="badge" style="right:-4px;top:-2px">46</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="t">Retry the contact sync on 429</div><div class="s sum"><span class="proj grow"><span class="icon">folder</span><span class="pn2">bauer-media-player-api-contact-sync</span></span><span class="icon">arrow_drop_down</span></div><span class="badge" style="right:-4px;top:-14px">46</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
     <div class="list end">
       <div class="steps">
         <span class="stack"><span><span class="icon">build</span></span><span><span class="icon">terminal</span></span></span>
-        <span class="last"><b>3 steps</b> · Schedule the rho restart</span>
+        <span class="last"><b>3 steps</b> · Run contact sync tests</span>
         <span class="icon chev">expand_more</span>
       </div>
-      <div class="answer"><p>I pushed main to origin (now at fa7ebfa) and built it. rho restarts with the new build in about 10 seconds.</p></div>
+      <div class="answer"><p>The contact sync now retries on 429 responses and gives up after 30 seconds.</p></div>
     </div>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
     <div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">46</span><span><b>A small line above the title</b> with the project and the directory, shortened with <i>~</i>. Without a project it shows only the directory, cut at the start when it is long (<i>…/github/player-api</i>). The title bar grows from 60 to 76 px; it still hides while the keyboard is open.</span></li>
+    <li><span class="num">46</span><span><b>The project replaces the model settings under the title</b>, with the same 40 characters of room. The model, thinking level and profile only show in the settings sheet, which the line still opens. The title bar keeps its 60 px, but you no longer see the model at a glance.</span></li>
   </ol></figcaption>
 </figure>
 
 <figure>
-  <div class="label"><span class="tag new">Option C</span><h2>Project: a chip before the title</h2></div>
+  <div class="label"><span class="tag new">Option C</span><h2>Project: shares the line with the model</h2></div>
   <div class="phone"><div class="screen">
     <div class="status"><span>16:33</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
-    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="t with-chip"><span class="pchip">rho</span><span class="tt">Background tasks tab…</span></div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div><span class="badge" style="left:42px;top:-14px">47</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title rel"><div class="t">Retry the contact sync on 429</div><div class="s sum"><span class="proj grow"><span class="icon">folder</span><span class="pn2">bauer-media-player-api-contact-sync</span></span><span class="model">&nbsp;·&nbsp;Opus 5.5<span class="icon">arrow_drop_down</span></span></div><span class="badge" style="right:-4px;top:-14px">47</span></div><span class="spinner"></span><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
     <div class="list end">
       <div class="steps">
         <span class="stack"><span><span class="icon">build</span></span><span><span class="icon">terminal</span></span></span>
-        <span class="last"><b>3 steps</b> · Schedule the rho restart</span>
+        <span class="last"><b>3 steps</b> · Run contact sync tests</span>
         <span class="icon chev">expand_more</span>
       </div>
-      <div class="answer"><p>I pushed main to origin (now at fa7ebfa) and built it. rho restarts with the new build in about 10 seconds.</p></div>
+      <div class="answer"><p>The contact sync now retries on 429 responses and gives up after 30 seconds.</p></div>
     </div>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
     <div class="home new"></div>
   </div></div>
   <figcaption><ol>
-    <li><span class="num">47</span><span><b>The project as a chip in front of the title</b>, in the secondary container colour. It catches the eye first and takes no height, but the title loses the chip's width, about 50 px for <i>rho</i>. Without a project the chip shows the last part of the directory.</span></li>
+    <li><span class="num">47</span><span><b>Project first, then only the model</b>; thinking level and profile move to the sheet. The model keeps its room and the project gets the rest, about 25 characters, cut at the end. A short name like <i>rho</i> shows whole. The title bar keeps its 60 px.</span></li>
   </ol></figcaption>
 </figure>
 
