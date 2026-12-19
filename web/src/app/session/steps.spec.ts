@@ -9,12 +9,14 @@ const tool = (name?: string): Entry => ({
   call: signal({ toolCallId: 'c', title: 't', _meta: { rho: { tool: name } } } as acp.ToolCall),
   terminal: signal(undefined),
   end: signal(undefined),
+  agent: signal(undefined),
 });
 const notice = (ends = false): Extract<Entry, { kind: 'tool' }> => ({
   kind: 'tool',
   call: signal({ toolCallId: 'n', title: 'Session idle', _meta: { rho: { notice: true, ends } } }),
   terminal: signal(undefined),
   end: signal(undefined),
+  agent: signal(undefined),
 });
 
 describe('groupSteps', () => {

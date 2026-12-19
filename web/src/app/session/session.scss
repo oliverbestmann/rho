@@ -63,9 +63,40 @@
   }
 }
 
-.title {
+.heading {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+// Above a sub agent's title: the session that started it.
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  color: var(--mat-sys-tertiary);
+  font: var(--mat-sys-label-small);
+  text-decoration: none;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  mat-icon {
+    flex: none;
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
+}
+
+.title {
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

@@ -1,4 +1,4 @@
-import { blockText, rhoTool, SessionState } from './session-state';
+import { agentResult, blockText, rhoTool, SessionState } from './session-state';
 
 describe('SessionState', () => {
   it('merges chunks of the same kind and tool call updates', () => {
@@ -181,6 +181,34 @@ describe('SessionState', () => {
     expect(call.kind === 'tool' && [call.at, call.end()]).toEqual([3000, 3500]);
     // Not dated: no at came right before it.
     expect(answer.kind === 'agent' && [answer.at, answer.turn?.()]).toEqual([undefined, turn]);
+  });
+
+  it('keeps sub agent progress and reads an agent result', () => {
+    const s = new SessionState();
+    const meta = { rho: { tool: 'Agent' } };
+    s.apply({ sessionUpdate: 'tool_call', toolCallId: 'a', title: 'Find x', _meta: meta });
+    const recent = [{ tool: 'Read', title: 'src/x.rs' }];
+    const agent = { session: 's1', steps: 4, recent, cost: 0.01 };
+    s.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'a', _meta: { rho: { agent } } });
+    const e = s.entries()[0];
+    expect(e.kind === 'tool' && e.agent()).toEqual(agent);
+
+    const text = 'Agent session s1 (14 steps, 0.05 USD):\nIt is in **x.rs**.';
+    const content = [{ type: 'content' as const, content: { type: 'text' as const, text } }];
+    const call = { toolCallId: 'a', title: 'Find x', _meta: meta, content };
+    expect(agentResult(call)).toEqual({
+      session: 's1',
+      steps: 14,
+      cost: 0.05,
+      text: 'It is in **x.rs**.',
+    });
+    const started = 'Agent session s2 (background task 1): started. Its answer arrives later.';
+    const bg = {
+      ...call,
+      content: [{ type: 'content' as const, content: { type: 'text' as const, text: started } }],
+    };
+    expect(agentResult(bg)).toEqual({ session: 's2', text: started });
+    expect(agentResult({ ...call, _meta: {} })).toBeUndefined();
   });
 
   it('renders an image block as a markdown data URL', () => {

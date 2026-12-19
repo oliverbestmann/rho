@@ -8,7 +8,9 @@ export type Step =
   | { kind: 'tool'; call: Call; output?: string[]; ms?: number; failed?: boolean }
   /** A tool call that stays running, e.g. while its approval waits; `end` finishes it. */
   | { kind: 'start'; call: Call }
-  | { kind: 'end'; id: string; failed?: boolean }
+  | { kind: 'end'; id: string; failed?: boolean; content?: acp.ToolCallContent[] }
+  /** A tool call update with only `_meta`, after `ms`, e.g. a sub agent's progress. */
+  | { kind: 'meta'; id: string; meta: Record<string, unknown>; ms?: number }
   | { kind: 'usage'; used: number; cost: number }
   | { kind: 'title'; title: string }
   /** A notice from rho (`_meta.rho.notice`), e.g. "Session idle". */
@@ -100,6 +102,53 @@ function bash(command: string, title: string, output: string[], ms = 2000): Step
 }
 
 const prompt = (text: string): Step => ({ kind: 'prompt', text });
+
+const AGENT_ANSWER = `\`finish_api_run\` is called in \`Api::execute\` (runs.rs:356) after each run and in \`cancel\` (runs.rs:247). On start, \`Store::open\` (store.rs:88) marks running runs failed.
+
+Not checked: a daemon killed while \`finish_api_run\` writes.`;
+
+const AGENT_STEPS: [string, string][] = [
+  ['Grep', 'finish_api_run'],
+  ['Read', '/home/oliver/private/rho/rho/src/features/api/runs.rs'],
+  ['Read', '/home/oliver/private/rho/rho/src/features/api/store.rs'],
+  ['Grep', 'Status::Running'],
+  ['Read', '/home/oliver/private/rho/rho/src/store.rs'],
+  ['Grep', 'mark_failed'],
+];
+
+/** A sub agent (ADR 0095) that reports its steps, then answers. */
+function agentCall(title: string, session: string, steps = AGENT_STEPS.length): Script {
+  const callId = id();
+  const call = {
+    toolCallId: callId,
+    title,
+    kind: 'other' as const,
+    _meta: { rho: { tool: 'Agent' } },
+  };
+  const progress = (n: number) => ({
+    rho: {
+      agent: {
+        session,
+        steps: n,
+        recent: AGENT_STEPS.slice(Math.max(0, n - 3), n).map(([tool, title]) => ({ tool, title })),
+        cost: n * 0.004,
+      },
+    },
+  });
+  const result = `Agent session ${session} (14 steps, 0.05 USD):\n${AGENT_ANSWER}`;
+  return [
+    { kind: 'start', call },
+    ...Array.from({ length: steps + 1 }, (_, n): Step => ({
+      kind: 'meta',
+      id: callId,
+      meta: progress(n),
+      ms: 1500,
+    })),
+    ...(steps < AGENT_STEPS.length
+      ? []
+      : [{ kind: 'end' as const, id: callId, content: [text(result)] }]),
+  ];
+}
 
 /** The session settings rho offers: profile, model and thinking. */
 export function configOptions(): acp.SessionConfigOption[] {
@@ -613,6 +662,57 @@ export function scenes(): Scene[] {
           prompt('Only the sessions tests, please.'),
           bash('cargo test --test sessions', 'Run sessions tests', ['running 17 tests'], 2500),
           notice('rho stopped during this turn', 'Its open tool calls were ended.', false, true),
+        ],
+      ],
+    },
+    {
+      info: info(
+        'agent',
+        'API runs stay running after a restart',
+        '/home/oliver/private/rho',
+        0.05,
+        ['project:rho'],
+      ),
+      history: [
+        [
+          prompt('After a restart, some API runs still say running. Find out why.'),
+          grep('fn finish', 'rho/src/features/api/runs.rs:356'),
+          ...agentCall('Find who finishes API runs', 'agent-child'),
+          say('Two agents check the web client and the restart path.'),
+        ],
+      ],
+      live: {
+        prompt: 'Check the restart path once more.',
+        script: [
+          think('Another agent can read the store code.'),
+          ...agentCall('Review the restart path', 'agent-child', 5),
+        ],
+      },
+      tasks: [
+        {
+          id: '1',
+          title: 'Check how the web shows run status',
+          started: Date.now() - 40_000,
+          last: 'Read session-state.ts',
+          session: 'agent-child',
+        },
+        { id: '2', title: 'Run all tests', started: Date.now() - 95_000, last: 'test ok' },
+      ],
+    },
+    {
+      info: info('agent-child', 'Find who finishes API runs', '/home/oliver/private/rho', 0.06, [
+        'project:rho',
+        'agent',
+        'parent:agent',
+      ]),
+      history: [
+        [
+          prompt(
+            'In /home/oliver/private/rho, find every call of `finish_api_run` and what marks running runs failed after a restart. Give file:line and say what you did not check.',
+          ),
+          grep('finish_api_run', 'rho/src/features/api/runs.rs:356'),
+          read('rho/src/features/api/runs.rs', 'fn finish_api_run() {}'),
+          say(AGENT_ANSWER),
         ],
       ],
     },

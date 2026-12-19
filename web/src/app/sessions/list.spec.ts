@@ -71,6 +71,17 @@ describe('session tags', () => {
     expect(ids(['user:crm', 'web'])).toEqual(['e']);
     expect(ids(['preset:t'])).toEqual(['e']);
   });
+
+  it('shows sub agents only once agent or a parent tag is selected, without parent chips', () => {
+    const all = [...sessions, session('f', ['agent', 'parent:a', 'web'])];
+    const ids = (selected: string[]) => withTags(all, selected).map((s) => s.sessionId);
+    expect(ids(['web'])).toEqual(['a', 'b']);
+    expect(ids(['agent'])).toEqual(['f']);
+    expect(ids(['parent:a'])).toEqual(['f']);
+    expect(allTags(all, [])).not.toContain('parent:a');
+    expect(allTags(all, ['parent:a'])).toContain('parent:a');
+    expect(tagKind('agent')?.icon).toBe('smart_toy');
+  });
 });
 
 describe('recentSessions', () => {

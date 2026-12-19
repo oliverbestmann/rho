@@ -21,7 +21,7 @@ import { Acp } from '../acp';
 import { HighlightCode } from '../highlight';
 import { MarkdownPipe } from '../markdown';
 import { LazyImage } from './lazy-image';
-import { Entry, imageRefs, rhoTool } from './session-state';
+import { AgentProgress, agentResult, Entry, imageRefs, rhoTool } from './session-state';
 import { TerminalView } from './terminal';
 import { endsTurn, hasBody, isNotice, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
 
@@ -80,6 +80,16 @@ export function duration(ms: number) {
   const whole = Math.round(s);
   return `${Math.floor(whole / 60)} min ${whole % 60} s`;
 }
+
+/** Icons for the tools of a sub agent's steps, which come as names only. */
+const KID_ICONS: Record<string, string> = {
+  Read: 'description',
+  ReadImage: 'image',
+  Grep: 'search',
+  Glob: 'search',
+  Bash: 'terminal',
+  SubmitResult: 'data_object',
+};
 
 /** The Material icon of a step. */
 function stepIcon(step: Step) {
@@ -155,7 +165,11 @@ function stepIcon(step: Step) {
               [attr.aria-expanded]="hasOutput(step) ? shown : null"
               (click)="toggle(step)"
             >
-              <span class="dot" [class.failed]="failed(step)">
+              <span
+                class="dot"
+                [class.failed]="failed(step)"
+                [class.agent]="step.kind === 'tool' && isAgent(step.call())"
+              >
                 @if (step.kind === 'tool' && running(step.call())) {
                   <mat-spinner diameter="14" />
                 } @else if (failed(step)) {
@@ -186,6 +200,28 @@ function stepIcon(step: Step) {
               </a>
             }
           </li>
+          @if (step.kind === 'tool' && running(step.call()) && step.agent(); as a) {
+            <!-- A running sub agent's last steps (ADR 0095): four lines that do not grow. -->
+            <li class="kids" [class.last]="$last">
+              <div class="kid-list">
+                <div class="kid more">
+                  <span class="n">{{ earlier(a) }}</span>
+                  <a class="open-agent" [routerLink]="['/session', a.session]"
+                    >Open<mat-icon>open_in_new</mat-icon></a
+                  >
+                </div>
+                @for (k of a.recent; track $index) {
+                  <div class="kid" [class.now]="$last">
+                    <mat-icon>{{ kidIcon(k.tool) }}</mat-icon>
+                    <span class="n">{{ k.tool }} {{ short(k.title) }}</span>
+                    @if ($last) {
+                      <span class="pulse small" aria-label="Running"></span>
+                    }
+                  </div>
+                }
+              </div>
+            </li>
+          }
           @if (shown) {
             <li
               class="output"
@@ -203,6 +239,19 @@ function stepIcon(step: Step) {
                 <div class="markdown" [innerHTML]="html" [appHighlight]="html"></div>
                 @for (ref of imageRefs(c); track ref.uri) {
                   <app-lazy-image [sessionId]="sessionId()" [image]="ref" />
+                }
+                @if (agentResult(c); as r) {
+                  <div class="agent-foot">
+                    @if (r.steps !== undefined) {
+                      <span
+                        >{{ r.steps }} {{ r.steps === 1 ? 'step' : 'steps' }} ·
+                        {{ r.cost!.toFixed(2) }} USD</span
+                      >
+                    }
+                    <a class="open-agent" [routerLink]="['/session', r.session]"
+                      >Open<mat-icon>open_in_new</mat-icon></a
+                    >
+                  </div>
                 }
               }
             </li>
@@ -414,6 +463,7 @@ function stepIcon(step: Step) {
     }
     /* The timeline through the step icons, past opened output, ending at the last icon. */
     .step::before,
+    .kids:not(.last)::before,
     .output:not(.last)::before {
       content: '';
       position: absolute;
@@ -472,6 +522,72 @@ function stepIcon(step: Step) {
       &.failed {
         color: var(--mat-sys-error);
       }
+      &.agent {
+        background: var(--mat-sys-tertiary-container);
+        color: var(--mat-sys-on-tertiary-container);
+      }
+    }
+    .kids {
+      position: relative;
+      padding: 0 14px 6px 44px;
+      font-size: 12.5px;
+    }
+    .kid-list {
+      padding: 2px 0 2px 10px;
+      border-left: 2px solid var(--mat-sys-outline-variant);
+    }
+    .kid {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 22px;
+      color: var(--mat-sys-on-surface-variant);
+      mat-icon {
+        flex: none;
+        font-size: 14px;
+        width: 14px;
+        height: 14px;
+      }
+      .n {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      &.more {
+        color: var(--mat-sys-outline);
+      }
+      &.now {
+        color: var(--mat-sys-on-surface);
+        font-weight: 600;
+      }
+    }
+    .pulse.small {
+      width: 6px;
+      height: 6px;
+      margin-right: 2px;
+      box-shadow: none;
+    }
+    .open-agent {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: auto;
+      color: var(--mat-sys-primary);
+      font: var(--mat-sys-label-medium);
+      text-decoration: none;
+      mat-icon {
+        font-size: 14px;
+        width: 14px;
+        height: 14px;
+      }
+    }
+    .agent-foot {
+      display: flex;
+      align-items: center;
+      padding: 6px 4px 0;
+      font-size: 12px;
+      color: var(--mat-sys-outline);
     }
     .name {
       min-width: 0;
@@ -636,6 +752,7 @@ export class Steps {
   }
 
   protected readonly icon = stepIcon;
+  protected readonly agentResult = agentResult;
   protected readonly logo = toolLogo;
   protected readonly imageRefs = imageRefs;
 
@@ -661,6 +778,26 @@ export class Steps {
     const shown = new Set(this.shownSteps());
     if (!shown.delete(step)) shown.add(step);
     this.shownSteps.set(shown);
+  }
+
+  protected isAgent(c: acp.ToolCall) {
+    return rhoTool(c) === 'Agent';
+  }
+
+  /** The line above a sub agent's last steps. */
+  protected earlier(a: AgentProgress) {
+    const n = a.steps - a.recent.length;
+    if (!a.steps) return 'Starting…';
+    return n > 0 ? `${n} earlier ${n === 1 ? 'step' : 'steps'}` : '';
+  }
+
+  protected kidIcon(tool: string) {
+    return KID_ICONS[tool] ?? 'build';
+  }
+
+  /** A path as its last part, so a step's file shows; other titles as they are. */
+  protected short(title: string) {
+    return /^\S*\/\S+$/.test(title) ? title.slice(title.lastIndexOf('/') + 1) : title;
   }
 
   /** A `PresentDiff` call: its diff has its own page (ADR 0076). */

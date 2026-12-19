@@ -2,25 +2,34 @@
   <a matIconButton routerLink="/" aria-label="Back">
     <mat-icon>arrow_back</mat-icon>
   </a>
-  <button class="title" aria-haspopup="dialog" (click)="openSettings()">
-    <span class="name">{{ title() }}</span>
-    <span class="summary">
-      @if (where()) {
-        <span class="where"
-          ><mat-icon>folder</mat-icon><span>{{ where() }}</span></span
-        >
-      }
-      @if (model()) {
-        <span class="model">
-          @if (where()) {
-            &nbsp;·&nbsp;
-          }
-          {{ model() }}</span
-        >
-      }
-      <mat-icon>arrow_drop_down</mat-icon>
-    </span>
-  </button>
+  <div class="heading">
+    @if (parent(); as p) {
+      <!-- A sub agent (ADR 0095): back to the session that started it. -->
+      <a class="eyebrow" [routerLink]="['/session', p.id]"
+        ><mat-icon>smart_toy</mat-icon><span>Agent of {{ p.title }}</span
+        ><mat-icon>chevron_right</mat-icon></a
+      >
+    }
+    <button class="title" aria-haspopup="dialog" (click)="openSettings()">
+      <span class="name">{{ title() }}</span>
+      <span class="summary">
+        @if (where()) {
+          <span class="where"
+            ><mat-icon>folder</mat-icon><span>{{ where() }}</span></span
+          >
+        }
+        @if (model()) {
+          <span class="model">
+            @if (where()) {
+              &nbsp;·&nbsp;
+            }
+            {{ model() }}</span
+          >
+        }
+        <mat-icon>arrow_drop_down</mat-icon>
+      </span>
+    </button>
+  </div>
   @if (usage(); as usage) {
     <app-context-usage [usage]="usage" [sessionId]="id()" />
   }
@@ -56,7 +65,12 @@
             @for (entry of chunk.items; track $index) {
               @switch (entry.kind) {
                 @case ('user') {
-                  <app-message from="user" [text]="entry.text()" />
+                  @if (entry === brief()) {
+                    <!-- A sub agent's brief from its parent, outlined like a message. -->
+                    <app-message from="note" cls="message" [text]="briefText(entry.text())" />
+                  } @else {
+                    <app-message from="user" [text]="entry.text()" />
+                  }
                 }
                 @case ('agent') {
                   <app-message
@@ -158,7 +172,7 @@
       [sessions]="others()"
       [running]="running()"
       [ready]="ready()"
-      [locked]="apiRun() ? 'API run in progress' : undefined"
+      [locked]="locked()"
       (send)="send()"
       (cancel)="cancel()"
     />

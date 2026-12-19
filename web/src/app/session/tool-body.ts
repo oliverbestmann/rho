@@ -16,7 +16,7 @@ import {
   siTypescript,
   type SimpleIcon,
 } from 'simple-icons';
-import { blockText, imageRefs, rhoMeta, rhoTool } from './session-state';
+import { agentResult, blockText, imageRefs, rhoMeta, rhoTool } from './session-state';
 
 const KIND_ICONS: Record<string, string> = {
   read: 'description',
@@ -131,6 +131,7 @@ export function toolLogo(call: acp.ToolCall) {
  */
 export function toolIcon(call: acp.ToolCall) {
   if (isNotice(call)) return NOTICE_ICONS.find(([title]) => title.test(call.title))?.[1] ?? 'info';
+  if (rhoTool(call) === 'Agent') return 'smart_toy';
   const path = filePath(call);
   if (path) {
     const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
@@ -168,6 +169,9 @@ export function hasBody(call: acp.ToolCall) {
 
 /** A tool call's content as markdown; empty when there is nothing to show. */
 export function toolBody(call: acp.ToolCall) {
+  // The answer without its first line, which the steps show as a footer.
+  const agent = agentResult(call);
+  if (agent) return agent.text;
   const lang = readLang(call);
   const parts = (call.content ?? []).map((c, i) => {
     if (c.type === 'diff') return fence(diff(c.path, c.oldText ?? '', c.newText), 'diff');

@@ -173,7 +173,12 @@ class World {
           sessionUpdate: 'tool_call_update',
           toolCallId: step.id,
           status: step.failed ? 'failed' : 'completed',
+          ...(step.content && { content: step.content }),
         });
+        return;
+      case 'meta':
+        await wait(step.ms ?? 0);
+        this.emit(s, { sessionUpdate: 'tool_call_update', toolCallId: step.id, _meta: step.meta });
         return;
       case 'think':
       case 'say': {

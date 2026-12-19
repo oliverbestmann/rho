@@ -20,6 +20,8 @@ export type Entry =
       /** When it started and ended, in ms since the epoch, see `at` above. */
       at?: number;
       end: WritableSignal<number | undefined>;
+      /** A running sub agent's progress, from `_meta.rho.agent` (ADR 0095). */
+      agent: WritableSignal<AgentProgress | undefined>;
     };
 
 /** The transcript of one session, built from its `session/update`s. */
@@ -121,6 +123,8 @@ export class SessionState {
         if (at !== undefined && (u.status === 'completed' || u.status === 'failed'))
           tool.end.set(at);
         this.terminal(tool, u._meta);
+        const agent = rhoMeta(u._meta)?.['agent'];
+        if (typeof agent === 'object' && agent) tool.agent.set(agent as AgentProgress);
         break;
       }
       case 'session_info_update': {
@@ -193,6 +197,7 @@ export class SessionState {
         call: signal<acp.ToolCall>({ toolCallId: id, title: '' }),
         terminal: signal<string | undefined>(undefined),
         end: signal<number | undefined>(undefined),
+        agent: signal<AgentProgress | undefined>(undefined),
       };
       this.tools.set(id, t);
       this.entries.update((e) => [...e, t]);
@@ -235,6 +240,44 @@ export interface RunningTask {
   started: number;
   /** The last output line, only from `Acp.tasks`. */
   last?: string;
+  /** The session of a sub agent in the background (ADR 0095). */
+  session?: string;
+}
+
+/** A running sub agent's progress on its `Agent` call, `_meta.rho.agent`. */
+export interface AgentProgress {
+  session: string;
+  steps: number;
+  /** The last three steps, oldest first. */
+  recent: { tool: string; title: string }[];
+  cost: number;
+}
+
+/** What an `Agent` call returned: its first line names the session (ADR 0095). */
+export interface AgentResult {
+  session: string;
+  /** Unknown for a run in the background. */
+  steps?: number;
+  cost?: number;
+  /** The answer, or what went wrong. */
+  text: string;
+}
+
+/** The result of a finished `Agent` call; undefined for other calls or before it ends. */
+export function agentResult(call: acp.ToolCall): AgentResult | undefined {
+  if (rhoTool(call) !== 'Agent') return undefined;
+  const text = (call.content ?? [])
+    .map((c) => (c.type === 'content' ? blockText(c.content) : ''))
+    .join('');
+  const m = /^Agent session (\S+) (?:\((\d+) steps?, ([\d.]+) USD\):)?.*\n?/.exec(text);
+  if (!m) return undefined;
+  const [head, session, steps, cost] = m;
+  const known = steps !== undefined;
+  return {
+    session,
+    ...(known && { steps: Number(steps), cost: Number(cost) }),
+    text: known ? text.slice(head.length) : text,
+  };
 }
 
 /** `_meta.rho`, rho's own fields; undefined if not sent. */

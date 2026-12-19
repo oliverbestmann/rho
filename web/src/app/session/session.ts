@@ -271,8 +271,33 @@ export class Session {
     return u && u.size > 0 ? u : undefined;
   });
 
-  /** rho refuses prompts while a run of its API is active. */
-  protected readonly apiRun = computed(() => !!this.opened()?.state.apiRun());
+  /** rho refuses prompts while a run of its API or a sub agent's run is active. */
+  private readonly apiRun = computed(() => !!this.opened()?.state.apiRun());
+  protected readonly locked = computed(() => {
+    if (!this.apiRun()) return undefined;
+    return this.parent() ? 'Agent run in progress' : 'API run in progress';
+  });
+
+  /** The session that started this sub agent (ADR 0095), from its `parent:` tag. */
+  protected readonly parent = computed(() => {
+    const id = this.tags()
+      .find((t) => t.startsWith('parent:'))
+      ?.slice(7);
+    if (!id) return undefined;
+    const info = this.sessions.value()?.find((s) => s.sessionId === id);
+    return { id, title: info?.title || 'another session' };
+  });
+
+  /** A sub agent's first prompt: the brief its parent wrote. */
+  protected readonly brief = computed(() => {
+    const state = this.shown()?.state;
+    if (!this.parent() || !state || state.earlier()) return undefined;
+    return state.entries().find((e) => e.kind === 'user');
+  });
+
+  protected briefText(text: string) {
+    return `**From ${this.parent()!.title}**\n\n${text}`;
+  }
 
   /** A turn runs, so a send goes to rho's queue. */
   protected readonly running = computed(

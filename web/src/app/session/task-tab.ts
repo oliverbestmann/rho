@@ -1,6 +1,7 @@
 import { Component, effect, inject, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { RouterLink } from '@angular/router';
 import { Acp } from '../acp';
 import type { RunningTask } from './session-state';
 import { duration } from './steps';
@@ -12,7 +13,7 @@ import { duration } from './steps';
  */
 @Component({
   selector: 'app-task-tab',
-  imports: [MatButtonModule, MatIconModule],
+  imports: [MatButtonModule, MatIconModule, RouterLink],
   template: `
     <button
       type="button"
@@ -32,9 +33,16 @@ import { duration } from './steps';
         @for (t of tasks(); track t.id) {
           <div class="row">
             <div class="text">
-              <div class="title">{{ t.title }}</div>
+              @if (t.session) {
+                <!-- A sub agent (ADR 0095): its session, and its latest step. -->
+                <a class="title agent" [routerLink]="['/session', t.session]"
+                  ><mat-icon>smart_toy</mat-icon><span>{{ t.title }}</span></a
+                >
+              } @else {
+                <div class="title">{{ t.title }}</div>
+              }
               @if (last()[t.id]; as line) {
-                <div class="last">{{ line }}</div>
+                <div class="last" [class.step]="t.session">{{ line }}</div>
               }
             </div>
             <span class="time">{{ took(t) }}</span>
@@ -117,6 +125,24 @@ import { duration } from './steps';
     .title {
       font-weight: 500;
     }
+    a.title {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: inherit;
+      text-decoration: none;
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      mat-icon {
+        flex: none;
+        font-size: 16px;
+        width: 16px;
+        height: 16px;
+        color: var(--mat-sys-tertiary);
+      }
+    }
     .title,
     .last {
       overflow: hidden;
@@ -129,6 +155,9 @@ import { duration } from './steps';
         ui-monospace,
         monospace;
       color: var(--mat-sys-on-surface-variant);
+    }
+    .last.step {
+      font: var(--mat-sys-body-small);
     }
     .time {
       font: var(--mat-sys-body-small);

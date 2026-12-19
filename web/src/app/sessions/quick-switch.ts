@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { Acp } from '../acp';
 import { Autofocus } from '../autofocus';
-import { dir, tagsOf } from './list';
+import { dir, hidden, tagsOf } from './list';
 
 /** The query's characters appear in this order in `text`, like `q.*u.*e.*r.*y`; spaces are ignored. */
 export function fuzzyMatch(query: string, text: string) {
@@ -19,17 +19,15 @@ export function fuzzyMatch(query: string, text: string) {
 
 /**
  * The sessions whose title, directory or tags `fuzzyMatch` the query. Sessions
- * of the API (ADR 0089) show only when a word of the query is `api`.
+ * of the API (ADR 0089) and sub agents (ADR 0095) show only when a word of
+ * the query is `api` or `agent`.
  */
 export function searchSessions(sessions: acp.SessionInfo[], query: string) {
-  const api = query.toLowerCase().split(/\s+/).includes('api');
-  return sessions.filter((s) => {
-    const tags = tagsOf(s);
-    return (
-      (api || !tags.includes('api')) &&
-      fuzzyMatch(query, `${s.title ?? ''} ${s.cwd} ${tags.join(' ')}`)
-    );
-  });
+  const words = query.toLowerCase().split(/\s+/);
+  return sessions.filter(
+    (s) =>
+      !hidden(s, words) && fuzzyMatch(query, `${s.title ?? ''} ${s.cwd} ${tagsOf(s).join(' ')}`),
+  );
 }
 
 /** Ctrl-K opens a search over the titles, directories and tags of all sessions; Enter opens the selected one. */

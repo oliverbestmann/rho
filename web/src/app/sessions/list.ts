@@ -24,9 +24,10 @@ export function tagsOf(s: acp.SessionInfo): string[] {
   return Array.isArray(tags) ? tags.filter((t) => typeof t === 'string') : [];
 }
 
-/** Icon and label of a derived tag (`project:`, `user:`, `preset:`, `api`), else undefined. */
+/** Icon and label of a derived tag (`project:`, `user:`, `preset:`, `api`, `agent`), else undefined. */
 export function tagKind(tag: string): { icon: string; label: string } | undefined {
   if (tag === 'api') return { icon: 'api', label: 'api' };
+  if (tag === 'agent') return { icon: 'smart_toy', label: 'agent' };
   const i = tag.indexOf(':');
   const icon = { project: 'folder_special', user: 'person', preset: 'tune' }[tag.slice(0, i)];
   return icon ? { icon, label: tag.slice(i + 1) } : undefined;
@@ -44,7 +45,9 @@ function words(query: string) {
 export function allTags(sessions: acp.SessionInfo[], selected: string[], query = '') {
   const q = words(query);
   const hit = (t: string) => !q.length || q.some((w) => t.toLowerCase().includes(w));
-  return [...new Set([...sessions.flatMap(tagsOf).filter(hit), ...selected])].sort();
+  // A sub agent's parent is a session id, no use as a chip.
+  const tags = sessions.flatMap(tagsOf).filter((t) => hit(t) && !t.startsWith('parent:'));
+  return [...new Set([...tags, ...selected])].sort();
 }
 
 /** Every word of `query` is in the session's title, cwd or one of its tags, ignoring case. */
@@ -53,23 +56,32 @@ export function matches(s: acp.SessionInfo, query: string) {
   return words(query).every((w) => fields.some((f) => f.includes(w)));
 }
 
-/** A tag only sessions of the API have (ADR 0089). */
-function apiTag(tag: string) {
-  return tag === 'api' || tag.startsWith('user:') || tag.startsWith('preset:');
+/** A tag only sessions of the API (ADR 0089) or sub agents (ADR 0095) have, as the tag of that kind. */
+function kindOf(tag: string) {
+  if (tag === 'api' || tag.startsWith('user:') || tag.startsWith('preset:')) return 'api';
+  return tag === 'agent' || tag.startsWith('parent:') ? 'agent' : undefined;
 }
 
-/** The sessions that have every `selected` tag. Sessions of the API show only once an API tag is selected. */
+/**
+ * Whether the lists leave out `s`: a session of the API or a sub agent,
+ * unless `shown` has a tag of its kind.
+ */
+export function hidden(s: acp.SessionInfo, shown: string[] = []) {
+  const kinds: string[] = shown.flatMap((t) => kindOf(t) ?? []);
+  const tags = tagsOf(s);
+  return ['api', 'agent'].some((k) => tags.includes(k) && !kinds.includes(k));
+}
+
+/** The sessions that have every `selected` tag. Sessions of the API and sub agents show only once a tag of theirs is selected. */
 export function withTags(sessions: acp.SessionInfo[], selected: string[]) {
-  const api = selected.some(apiTag);
-  return sessions.filter((s) => {
-    const tags = tagsOf(s);
-    return (api || !tags.includes('api')) && selected.every((t) => tags.includes(t));
-  });
+  return sessions.filter(
+    (s) => !hidden(s, selected) && selected.every((t) => tagsOf(s).includes(t)),
+  );
 }
 
-/** The five last updated sessions plus `current` if it is older, leaving out other sessions of the API. */
+/** The five last updated sessions plus `current` if it is older, leaving out other hidden sessions. */
 export function recentSessions(sessions: acp.SessionInfo[], current: string) {
-  const shown = sessions.filter((s) => s.sessionId === current || !tagsOf(s).includes('api'));
+  const shown = sessions.filter((s) => s.sessionId === current || !hidden(s));
   return shown.filter((s, i) => i < 5 || s.sessionId === current);
 }
 
