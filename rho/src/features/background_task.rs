@@ -16,6 +16,7 @@ use crate::engine::extension::{
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{ToolName, ToolSpec};
 use anyhow::{Context as _, Result, bail};
+use futures::future::AbortHandle;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -45,14 +46,99 @@ struct Task {
     started: Instant,
     /// Milliseconds since the Unix epoch, for the frontend.
     started_at: u64,
-    pid: i32,
-    tail: Arc<Mutex<VecDeque<String>>>,
+    stop: Stop,
+    /// The session of a sub agent in the background (ADR 0095).
+    session: Option<String>,
+    tail: Tail,
 }
 
-/// Kills the whole process group, so children of `bash -c` die too.
+/// The last `TAIL_LINES` lines of a task's output.
+pub(crate) type Tail = Arc<Mutex<VecDeque<String>>>;
+
+/// How `cancel` stops a task.
+enum Stop {
+    /// The process group of a command.
+    Process(i32),
+    /// A sub agent's run.
+    Abort(AbortHandle),
+}
+
+/// Stops a task: kills a command's whole process group, so children of
+/// `bash -c` die too, or aborts a sub agent's run.
 fn kill(task: &Task) {
-    // SAFETY: plain syscall; the group was created by `process_group(0)`.
-    unsafe { libc::kill(-task.pid, libc::SIGKILL) };
+    match &task.stop {
+        // SAFETY: plain syscall; the group was created by `process_group(0)`.
+        Stop::Process(pid) => unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        },
+        Stop::Abort(handle) => handle.abort(),
+    }
+}
+
+/// Adds a running task to the session's list and tells the frontend.
+fn insert(
+    ctx: &Context,
+    title: String,
+    command: String,
+    stop: Stop,
+    session: Option<String>,
+) -> (TaskId, Tail) {
+    let tasks = ctx.state::<Tasks>();
+    let id = TaskId::new((tasks.next_id.fetch_add(1, Ordering::Relaxed) + 1).to_string());
+    let tail = Tail::default();
+    let started_at = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    let task = Task {
+        command,
+        title,
+        started: Instant::now(),
+        started_at,
+        stop,
+        session,
+        tail: tail.clone(),
+    };
+    tasks.running.lock().unwrap().insert(id.clone(), task);
+    publish(ctx);
+    (id, tail)
+}
+
+/// Lists a sub agent's run in the background as a task of the session of
+/// `ctx` until `finish`; `cancel` aborts `stop`. Its steps go into the
+/// returned tail.
+pub(crate) fn add_agent(
+    ctx: &Context,
+    title: &str,
+    session: &str,
+    stop: AbortHandle,
+) -> (TaskId, Tail) {
+    let command = format!("Agent session {session}");
+    let session = Some(session.to_string());
+    insert(ctx, title.into(), command, Stop::Abort(stop), session)
+}
+
+/// Takes an ended task off the list; false if `cancel` took it already.
+pub(crate) fn finish(ctx: &Context, id: &TaskId) -> bool {
+    let ended = ctx
+        .state::<Tasks>()
+        .running
+        .lock()
+        .unwrap()
+        .remove(id)
+        .is_some();
+    if ended {
+        publish(ctx);
+    }
+    ended
+}
+
+/// Adds `line` to `tail`, dropping the oldest beyond `TAIL_LINES`.
+pub(crate) fn push(tail: &Mutex<VecDeque<String>>, line: String) {
+    let mut tail = tail.lock().unwrap();
+    tail.push_back(line);
+    if tail.len() > TAIL_LINES {
+        tail.pop_front();
+    }
 }
 
 /// The session's running tasks in start order, with their last output line
@@ -65,6 +151,7 @@ pub fn running(ctx: &Context, last: bool) -> Vec<RunningTask> {
             id: id.to_string(),
             title: t.title.clone(),
             started: t.started_at,
+            session: t.session.clone(),
             last: last
                 .then(|| t.tail.lock().unwrap().back().cloned())
                 .flatten(),
@@ -157,22 +244,8 @@ impl Tool for Start {
         // Not 0: `kill(-0)` would hit rho's own process group.
         let pid = child.id().context("the command has no process id")? as i32;
 
-        let tasks = ctx.state::<Tasks>();
-        let id = TaskId::new((tasks.next_id.fetch_add(1, Ordering::Relaxed) + 1).to_string());
-        let tail = Arc::new(Mutex::new(VecDeque::new()));
-        let started_at = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
-        let task = Task {
-            command: i.command.clone(),
-            title: i.description.unwrap_or_else(|| i.command.clone()),
-            started: Instant::now(),
-            started_at,
-            pid,
-            tail: tail.clone(),
-        };
-        tasks.running.lock().unwrap().insert(id.clone(), task);
-        publish(ctx);
+        let title = i.description.unwrap_or_else(|| i.command.clone());
+        let (id, tail) = insert(ctx, title, i.command.clone(), Stop::Process(pid), None);
 
         let ctx = ctx.clone();
         let started = format!("Started background task {id}");
@@ -195,10 +268,9 @@ impl Tool for Start {
                 }
             };
             // Cancelled: stay silent.
-            if tasks.running.lock().unwrap().remove(&id).is_none() {
+            if !finish(&ctx, &id) {
                 return;
             }
-            publish(&ctx);
             let lines = Vec::from(std::mem::take(&mut *tail.lock().unwrap())).join("\n");
             let lines = if lines.is_empty() {
                 "(no output)".into()
@@ -235,11 +307,7 @@ async fn collect(stream: Option<impl AsyncRead + Unpin>, tail: &Mutex<VecDeque<S
         let line = String::from_utf8_lossy(&buf)
             .trim_end_matches('\n')
             .to_string();
-        let mut tail = tail.lock().unwrap();
-        tail.push_back(line);
-        if tail.len() > TAIL_LINES {
-            tail.pop_front();
-        }
+        push(tail, line);
         buf.clear();
     }
 }

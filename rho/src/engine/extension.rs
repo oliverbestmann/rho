@@ -487,6 +487,9 @@ pub struct RunningTask {
     pub title: String,
     /// Milliseconds since the Unix epoch.
     pub started: u64,
+    /// The session of a sub agent in the background (ADR 0095).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// The last output line; only when asked for, it changes too often to send.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last: Option<String>,

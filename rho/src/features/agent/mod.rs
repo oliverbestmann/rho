@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use futures::future::AbortHandle;
+use futures::future::{AbortHandle, Abortable};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,7 +20,8 @@ use crate::engine::tools::{Tool, input_schema, parse};
 use crate::features::api::preset::{Active, EXPLORE, Preset, find};
 use crate::features::api::runs::Budget;
 use crate::features::api::submit;
-use crate::provider::{ToolCallId, ToolName, ToolSpec};
+use crate::features::background_task;
+use crate::provider::{NoteType, ToolCallId, ToolName, ToolSpec};
 use crate::store::SessionId;
 use store::AgentSession;
 
@@ -36,23 +37,37 @@ pub struct SubAgents;
 #[derive(Default)]
 struct Steps(AtomicU32);
 
-/// Where a sub agent's running run reports its progress: the parent's
-/// `Agent` call. In the child's `Context::state`.
+/// Where a sub agent's running run reports its progress, in the child's
+/// `Context::state`.
 #[derive(Default)]
 struct Report(Mutex<Option<Reporter>>);
 
 struct Reporter {
-    parent: Context,
-    call: ToolCallId,
+    sink: Sink,
     /// The latest steps, oldest first.
     recent: VecDeque<Value>,
+}
+
+enum Sink {
+    /// The parent's running `Agent` call.
+    Call { parent: Context, call: ToolCallId },
+    /// The parent's task list, for a run in the background.
+    Task(background_task::Tail),
 }
 
 /// Steps the parent's card shows.
 const RECENT: usize = 3;
 
 impl Report {
-    /// Shows the child's progress on the parent's call: `_meta.rho.agent`.
+    /// Reports the run of `child` to `sink` until the run ends.
+    fn begin(child: &Context, sink: Sink) {
+        let recent = VecDeque::new();
+        *child.state::<Report>().0.lock().unwrap() = Some(Reporter { sink, recent });
+        Report::send(child, None);
+    }
+
+    /// Shows the child's progress on the parent's call as
+    /// `_meta.rho.agent`, or a step as a line of its task.
     fn send(child: &Context, step: Option<&ToolCall>) {
         let state = child.state::<Report>();
         let mut report = state.0.lock().unwrap();
@@ -66,14 +81,23 @@ impl Report {
             r.recent
                 .push_back(json!({"tool": call.name, "title": title(call)}));
         }
+        let (parent, call) = match &r.sink {
+            Sink::Call { parent, call } => (parent, call),
+            Sink::Task(tail) => {
+                if let Some(step) = step {
+                    background_task::push(tail, format!("{} {}", step.name, title(step)));
+                }
+                return;
+            }
+        };
         let meta = json!({"rho": {"agent": {
             "session": child.session_id(),
             "steps": child.state::<Steps>().0.load(Ordering::Relaxed),
             "recent": r.recent,
             "cost": child.session_info().cost,
         }}});
-        r.parent.emit(AgentEvent::ToolMeta {
-            id: &r.call,
+        parent.emit(AgentEvent::ToolMeta {
+            id: call,
             meta: &meta,
         });
     }
@@ -116,6 +140,10 @@ struct Input {
     /// A JSON schema with "type": "object". The agent then answers with
     /// JSON that matches it.
     schema: Option<Value>,
+    /// Return at once and get the answer as a message when the agent ends,
+    /// to work on meanwhile.
+    #[serde(default)]
+    background: bool,
 }
 
 struct AgentTool;
@@ -149,7 +177,20 @@ impl Tool for AgentTool {
             None => None,
         };
         let child = start(ctx, &input.description).await?;
-        run(ctx, &child, input.prompt, schema).await
+        if input.background {
+            return Ok(background(
+                ctx,
+                child,
+                input.description,
+                input.prompt,
+                schema,
+            ));
+        }
+        if let Some(call) = ctx.tool_call_id() {
+            let parent = ctx.clone();
+            Report::begin(&child, Sink::Call { parent, call });
+        }
+        run(&child, input.prompt, schema).await
     }
 }
 
@@ -199,15 +240,62 @@ async fn start(ctx: &Context, title: &str) -> Result<Context> {
     Ok(child)
 }
 
-/// Runs `prompt` as a turn of the sub agent `child` of `parent`'s running
-/// call and formats the answer. The turn runs in its own task, so it ends
-/// cleanly when the parent's turn is cancelled.
-async fn run(
+/// Runs the sub agent `child` in the background as a task of `parent`,
+/// which gets the answer as a message.
+fn background(
     parent: &Context,
-    child: &Context,
+    child: Context,
+    title: String,
     prompt: String,
     schema: Option<Value>,
-) -> Result<ToolOutput> {
+) -> ToolOutput {
+    let (stop, registration) = AbortHandle::new_pair();
+    let sid = child.session_id().to_string();
+    let (id, tail) = background_task::add_agent(parent, &title, &sid, stop);
+    Report::begin(&child, Sink::Task(tail));
+    let started = format!(
+        "Agent session {sid} (background task {id}): started. Its answer arrives as a \
+         message when it ends. Do other work or end your turn; do not wait for it."
+    );
+    let parent = parent.clone();
+    // Unloading the parent would cancel the run, see `BackgroundTasks`.
+    let alive = parent.keep_alive();
+    let task = id.clone();
+    tokio::spawn(async move {
+        let _alive = alive;
+        let out = Abortable::new(run(&child, prompt, schema), registration).await;
+        // Cancelled: stay silent.
+        if !background_task::finish(&parent, &task) {
+            return;
+        }
+        let out = match out {
+            Ok(Ok(out)) => out,
+            Ok(Err(e)) => ToolOutput {
+                output: format!("Agent session {sid}:\nThe agent failed: {e:#}"),
+                is_error: true,
+                ..ToolOutput::default()
+            },
+            Err(_) => return,
+        };
+        let state = if out.is_error { "failed" } else { "ended" };
+        parent.notify(
+            NoteType::Info,
+            &format!("agent task {task} {state}: {title}"),
+            "",
+            out.is_error,
+        );
+        parent.send(
+            format!("Background agent task {task} {state}.\n{}", out.output),
+            true,
+        );
+    });
+    started.into()
+}
+
+/// Runs `prompt` as a turn of the sub agent `child` and formats the
+/// answer. The turn runs in its own task, so it ends cleanly when the
+/// parent's turn is cancelled.
+async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<ToolOutput> {
     let Some((agent, hub)) = crate::server::acp::daemon(child) else {
         bail!("sub agents work only in the daemon");
     };
@@ -215,14 +303,6 @@ async fn run(
     Budget::begin(child, Some(MAX_COST));
     child.state::<Steps>().0.store(0, Ordering::Relaxed);
     let cost = child.session_info().cost;
-    if let Some(call) = parent.tool_call_id() {
-        *child.state::<Report>().0.lock().unwrap() = Some(Reporter {
-            parent: parent.clone(),
-            call,
-            recent: VecDeque::new(),
-        });
-        Report::send(child, None);
-    }
     let (abort, registration) = AbortHandle::new_pair();
     let _abort = AbortOnDrop(abort.clone());
     let ctx = child.clone();
@@ -339,6 +419,19 @@ mod tests {
         }
     }
 
+    /// Waits until the stored history of `id` contains `text`.
+    async fn wait_for(store: &crate::store::Store, id: &SessionId, text: &str) {
+        let mut history = String::new();
+        for _ in 0..100 {
+            history = format!("{:?}", store.history(id).await.unwrap());
+            if history.contains(text) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("{text:?} not in {history}");
+    }
+
     #[tokio::test]
     async fn runs_a_locked_child() {
         let home = tempfile::tempdir().unwrap();
@@ -400,21 +493,41 @@ mod tests {
         for hidden in ["Write", "Edit", "Agent", "AskUserQuestion"] {
             assert!(!profile.shows(&ToolName::new(hidden)), "{hidden}");
         }
-        let turn = run(&parent, &child, "@hang@".into(), None);
+        let turn = run(&child, "@hang@".into(), None);
         assert!(
             tokio::time::timeout(Duration::from_millis(200), turn)
                 .await
                 .is_err()
         );
-        let mut history = String::new();
-        for _ in 0..100 {
-            history = format!("{:?}", store.history(child.session_id()).await.unwrap());
-            if history.contains("Interrupted by the user") {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert!(history.contains("Interrupted by the user"), "{history}");
+        wait_for(&store, child.session_id(), "Interrupted by the user").await;
+
+        // In the background the answer comes as a message, also to an idle
+        // parent, and the task list shows the run until then.
+        let bg = |prompt| json!({"description": "B", "prompt": prompt, "background": true});
+        let out = call(bg("find y")).await.unwrap();
+        assert!(
+            out.output.contains("(background task 1): started"),
+            "{}",
+            out.output
+        );
+        wait_for(
+            &store,
+            parent.session_id(),
+            "Background agent task 1 ended.",
+        )
+        .await;
+        assert!(background_task::running(&parent, false).is_empty());
+        let out = call(bg("@hang@")).await.unwrap();
+        let tasks = background_task::running(&parent, false);
+        let sid = SessionId::new(tasks[0].session.as_deref().unwrap());
+        assert!(out.output.starts_with(&format!("Agent session {sid} ")));
+        // Lets the turn start; a cancel before leaves the session empty.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(background_task::cancel(
+            &parent,
+            &background_task::TaskId::new("2")
+        ));
+        wait_for(&store, &sid, "Interrupted by the user").await;
 
         // A resumed child stays locked.
         let resumed = (agent.resume_session(&id, &dir, vec![], Arc::new(NoFrontend)))
