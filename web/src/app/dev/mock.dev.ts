@@ -450,11 +450,24 @@ class Connection {
         if (params['steer']) s.steered.push(item.text);
         return {};
       }
+      case '_rho/image':
+        return { mimeType: 'image/svg+xml', data: btoa(CHART) };
       default:
         throw new Error(`Method not found: ${method}`);
     }
   }
 }
+
+/** The one image the mock sends for every `rho-image:` uri. */
+const CHART = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400" width="640" height="400">
+<rect width="640" height="400" fill="#f4f1ea"/>
+<rect x="60" y="60" width="160" height="70" rx="10" fill="#d9e3f7" stroke="#4a5d85"/>
+<rect x="420" y="60" width="160" height="70" rx="10" fill="#f7dcd9" stroke="#855048"/>
+<rect x="240" y="260" width="160" height="70" rx="10" fill="#dcefd9" stroke="#4d7a48"/>
+<path d="M220 95H420M140 130L300 260M500 130L340 260" stroke="#555" stroke-width="2" fill="none"/>
+<g font-family="sans-serif" font-size="20" text-anchor="middle" fill="#222">
+<text x="140" y="102">Code block</text><text x="500" y="102">mermaid?</text><text x="320" y="302">Diagram</text>
+</g></svg>`;
 
 const COMMANDS: acp.AvailableCommand[] = [
   { name: 'compact', description: 'Compact the conversation' },

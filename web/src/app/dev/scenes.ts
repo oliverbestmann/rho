@@ -250,6 +250,21 @@ function themeTurn(): Script {
     notice('MCP', 'blender: did not start', true),
     think('mermaid only takes literal colours, so each token has to be resolved first.'),
     bash('node render.mjs', 'Render a sample SVG to inspect theme', ['wrote /tmp/sample.svg'], 700),
+    // The mock answers every `_rho/image` request with the same chart.
+    tool('ShowImage', 'read', 'Sample diagram before the theme', {
+      content: [
+        {
+          type: 'content',
+          content: {
+            type: 'image',
+            uri: 'rho-image:mock',
+            mimeType: 'image/svg+xml',
+            data: '',
+            _meta: { rho: { width: 640, height: 400 } },
+          },
+        },
+      ],
+    }),
     notice('Context over 50%: 104k of 200k tokens.'),
     grep('themeVariables', 'node_modules/mermaid/dist/themes/theme-base.d.ts:4'),
     edit(
