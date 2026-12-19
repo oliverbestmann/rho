@@ -22,7 +22,7 @@ import { MarkdownPipe } from '../markdown';
 import { LazyImage } from './lazy-image';
 import { Entry, imageRefs, rhoTool } from './session-state';
 import { TerminalView } from './terminal';
-import { hasBody, isNotice, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
+import { endsTurn, hasBody, isNotice, toolIcon, toolLogo, ToolBodyPipe } from './tool-body';
 
 /** A thinking block or a tool call: one step of a turn. */
 export type Step =
@@ -45,10 +45,10 @@ export type Item =
 export function groupSteps(entries: Entry[]): Item[] {
   const items: Item[] = [];
   for (const entry of entries) {
-    // A notice during a turn stays in its group; between messages it is an event line.
+    // A notice during a turn stays in its group; between messages, or ending a turn, it is an event line.
     if (entry.kind === 'tool' && isNotice(entry.call())) {
       const last = items.at(-1);
-      if (last?.kind === 'steps') last.steps.push(entry);
+      if (last?.kind === 'steps' && !endsTurn(entry.call())) last.steps.push(entry);
       else items.push({ kind: 'event', tool: entry });
       continue;
     }

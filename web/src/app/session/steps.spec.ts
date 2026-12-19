@@ -10,9 +10,9 @@ const tool = (name?: string): Entry => ({
   terminal: signal(undefined),
   end: signal(undefined),
 });
-const notice = (): Extract<Entry, { kind: 'tool' }> => ({
+const notice = (ends = false): Extract<Entry, { kind: 'tool' }> => ({
   kind: 'tool',
-  call: signal({ toolCallId: 'n', title: 'Session idle', _meta: { rho: { notice: true } } }),
+  call: signal({ toolCallId: 'n', title: 'Session idle', _meta: { rho: { notice: true, ends } } }),
   terminal: signal(undefined),
   end: signal(undefined),
 });
@@ -49,6 +49,14 @@ describe('groupSteps', () => {
       { kind: 'event', tool: n1 },
       u,
       { kind: 'steps', steps: [c1, n2] },
+    ]);
+  });
+
+  it('shows a notice that ends a turn after its group', () => {
+    const [c1, n] = [tool(), notice(true)];
+    expect(groupSteps([c1, n])).toEqual([
+      { kind: 'steps', steps: [c1] },
+      { kind: 'event', tool: n },
     ]);
   });
 });

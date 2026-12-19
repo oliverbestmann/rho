@@ -92,6 +92,11 @@ export function isNotice(call: acp.ToolCall) {
   return rhoMeta(call._meta)?.['notice'] === true;
 }
 
+/** A notice that ends a turn early (a stop, a crash), `_meta.rho.ends`. */
+export function endsTurn(call: acp.ToolCall) {
+  return rhoMeta(call._meta)?.['ends'] === true;
+}
+
 /**
  * Icons for rho's notices, by title.
  * shortcut: matches rho's English titles, unknown ones get `info`; send an icon in `_meta.rho` if titles change often.
@@ -102,7 +107,8 @@ const NOTICE_ICONS: [RegExp, string][] = [
   [/^Context over/, 'data_usage'],
   [/^Model /, 'swap_horiz'],
   [/director/i, 'folder'],
-  [/^Run stopped/, 'stop_circle'],
+  [/^Run stopped|^Interrupted/, 'stop_circle'],
+  [/^rho stopped/, 'restart_alt'],
   [/^Turn:/, 'receipt_long'],
 ];
 

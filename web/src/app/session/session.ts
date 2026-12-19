@@ -37,6 +37,7 @@ import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
 import { SettingsSheet } from './settings-sheet';
 import { groupSteps, Steps } from './steps';
+import { endsTurn } from './tool-body';
 import { ToolCard } from './tool-card';
 import { EventLine } from './event';
 import { Working } from './working';
@@ -155,6 +156,21 @@ export class Session {
     const last = this.items().at(-1);
     return this.running() && !this.asks().length && last?.kind === 'steps' ? last : undefined;
   });
+
+  /** The line of a turn that ended early, while it is the last thing and nothing runs: it offers Continue. */
+  protected readonly stopped = computed(() => {
+    const last = this.items().at(-1);
+    return !this.running() && last?.kind === 'event' && endsTurn(last.tool.call())
+      ? last
+      : undefined;
+  });
+
+  /** Sends a prompt so the model goes on where the turn stopped. */
+  protected continueTurn() {
+    if (!this.ready()) return;
+    void this.acp.prompt(this.id(), 'Continue.', []);
+    this.scrollToEnd();
+  }
 
   /** Typed while a turn ran; sent after it, see `Acp.prompt`. */
   protected readonly queued = computed(

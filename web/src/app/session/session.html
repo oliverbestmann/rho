@@ -64,6 +64,11 @@
                 }
                 @case ('event') {
                   <app-event [call]="entry.tool.call()" />
+                  @if (entry === stopped()) {
+                    <button matButton="outlined" class="continue" (click)="continueTurn()">
+                      <mat-icon>play_arrow</mat-icon>Continue
+                    </button>
+                  }
                 }
                 @case ('tool') {
                   <!-- Only ShowImage and ShareFile, see groupSteps. -->
