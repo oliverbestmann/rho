@@ -10,6 +10,8 @@ export type Step =
   | { kind: 'end'; id: string; failed?: boolean }
   | { kind: 'usage'; used: number; cost: number }
   | { kind: 'title'; title: string }
+  /** A notice from rho (`_meta.rho.notice`), e.g. "Session idle". */
+  | { kind: 'notice'; title: string; text?: string; failed?: boolean }
   /** A request to the client; `then` gives the rest of the turn for its answer. */
   | {
       kind: 'ask';
@@ -34,6 +36,12 @@ const id = () => `call-${++ids}`;
 const think = (text: string): Step => ({ kind: 'think', text });
 const say = (text: string): Step => ({ kind: 'say', text });
 const usage = (used: number, cost: number): Step => ({ kind: 'usage', used, cost });
+const notice = (title: string, text?: string, failed?: boolean): Step => ({
+  kind: 'notice',
+  title,
+  text,
+  failed,
+});
 
 function tool(
   tool: string,
@@ -230,14 +238,17 @@ function mermaidTurn(): Script {
     bash('ls dist/browser | grep -c mermaid', 'Check mermaid in main bundle', ['0']),
     say(MERMAID_ANSWER),
     usage(12_400, 0.21),
+    notice('Session idle', 'Unloaded after 30 minutes without a client.'),
   ];
 }
 
 function themeTurn(): Script {
   return [
     prompt('Ensure that the theme matches the rest of the frontend in dark and light mode.'),
+    notice('MCP', 'blender: did not start', true),
     think('mermaid only takes literal colours, so each token has to be resolved first.'),
     bash('node render.mjs', 'Render a sample SVG to inspect theme', ['wrote /tmp/sample.svg'], 700),
+    notice('Context over 50%: 104k of 200k tokens.'),
     grep('themeVariables', 'node_modules/mermaid/dist/themes/theme-base.d.ts:4'),
     edit(
       'web/src/app/highlight.ts',

@@ -213,7 +213,7 @@ class World {
           title: `Turn: 3 requests · 12.0s · input ${turn.prompt} (90% cached, 0 written) · output ${turn.output} · $${step.cost}`,
           kind: 'other',
           status: 'completed',
-          _meta: { rho: { turn } },
+          _meta: { rho: { notice: true, turn } },
         });
         this.emit(s, {
           sessionUpdate: 'usage_update',
@@ -235,6 +235,19 @@ class World {
         });
         return;
       }
+      case 'notice':
+        this.emit(s, {
+          sessionUpdate: 'tool_call',
+          toolCallId: `notice-${++this.seq}`,
+          title: step.title,
+          kind: 'other',
+          status: step.failed ? 'failed' : 'completed',
+          content: step.text
+            ? [{ type: 'content', content: { type: 'text', text: step.text } }]
+            : [],
+          _meta: { rho: { notice: true } },
+        });
+        return;
       case 'title':
         s.info = { ...s.info, title: step.title };
         this.emit(s, { sessionUpdate: 'session_info_update', title: step.title });
