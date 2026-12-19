@@ -72,11 +72,25 @@
                 }
                 @case ('tool') {
                   <!-- Only ShowImage and ShareFile, see groupSteps. -->
-                  <app-tool-card
-                    [call]="entry.call()"
-                    [terminal]="entry.terminal()"
-                    [sessionId]="id()"
-                  />
+                  @if (shownImages(entry.call()); as refs) {
+                    <figure class="shown">
+                      @for (ref of refs; track ref.uri) {
+                        <app-lazy-image
+                          zoom
+                          [alt]="entry.call().title"
+                          [sessionId]="id()"
+                          [image]="ref"
+                        />
+                      }
+                      <figcaption><mat-icon>image</mat-icon>{{ entry.call().title }}</figcaption>
+                    </figure>
+                  } @else {
+                    <app-tool-card
+                      [call]="entry.call()"
+                      [terminal]="entry.terminal()"
+                      [sessionId]="id()"
+                    />
+                  }
                 }
               }
             }

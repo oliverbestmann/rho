@@ -182,9 +182,11 @@ function show(code: HTMLElement, svg: string | undefined) {
 /**
  * A drawn diagram to show full screen, sent up the DOM as a `diagram` event by its
  * expand button. Components on the way may add `comment`, to comment on its block.
+ * A shown image comes as an SVG around the image, with a title and no source.
  */
 export interface Diagram {
-  source: string;
+  source?: string;
   svg: string;
+  title?: string;
   comment?: () => void;
 }

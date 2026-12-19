@@ -300,8 +300,9 @@ export class ChatMessage {
 
   /** A diagram opened full screen offers a comment on its block. */
   protected commentable(diagram: Diagram) {
-    if (this.from() !== 'agent') return;
-    const i = planBlocks(this.text()).findIndex((b) => b.raw.includes(diagram.source.trim()));
+    if (this.from() !== 'agent' || !diagram.source) return;
+    const source = diagram.source.trim();
+    const i = planBlocks(this.text()).findIndex((b) => b.raw.includes(source));
     if (i < 0) return;
     diagram.comment = () => {
       this.commenting.set(true);

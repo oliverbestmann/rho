@@ -583,7 +583,9 @@ export class AskCard {
 
   /** A diagram of the plan opened full screen offers a comment on its block. */
   protected commentable(diagram: Diagram) {
-    const i = planBlocks(this.plan()).findIndex((b) => b.raw.includes(diagram.source.trim()));
+    if (!diagram.source) return;
+    const source = diagram.source.trim();
+    const i = planBlocks(this.plan()).findIndex((b) => b.raw.includes(source));
     if (i >= 0) diagram.comment = () => this.planSelected.set(i);
   }
 

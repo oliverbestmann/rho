@@ -1,11 +1,21 @@
-import { Component, computed, inject, input, resource } from '@angular/core';
+import {
+  booleanAttribute,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  resource,
+} from '@angular/core';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Acp } from '../acp';
+import type { Diagram } from '../highlight';
 import type { ImageRef } from './session-state';
 
 /**
  * A tool call image that rho sent as a `rho-image:` uri: fetched when shown,
- * a box of the image's size with a spinner until then.
+ * a box of the image's size with a spinner until then. With `zoom`, a tap opens it
+ * full screen in the diagram viewer, through the same `diagram` event as a diagram.
  */
 @Component({
   selector: 'app-lazy-image',
@@ -13,7 +23,18 @@ import type { ImageRef } from './session-state';
   template: `
     @if (loaded.hasValue()) {
       @let img = loaded.value();
-      <img [src]="'data:' + img.mimeType + ';base64,' + img.data" alt="Tool image" />
+      @if (zoom()) {
+        <button
+          type="button"
+          class="open"
+          [attr.aria-label]="alt() + ', full screen'"
+          (click)="open(shown)"
+        >
+          <img #shown [src]="'data:' + img.mimeType + ';base64,' + img.data" [alt]="alt()" />
+        </button>
+      } @else {
+        <img [src]="'data:' + img.mimeType + ';base64,' + img.data" [alt]="alt()" />
+      }
     } @else {
       <div class="placeholder" [style.width]="box().width" [style.aspect-ratio]="box().ratio">
         @if (loaded.error()) {
@@ -28,6 +49,15 @@ import type { ImageRef } from './session-state';
     :host {
       display: block;
       margin: 8px 0;
+    }
+    .open {
+      all: unset;
+      display: block;
+      cursor: zoom-in;
+    }
+    .open:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: -2px;
     }
     img {
       display: block;
@@ -49,6 +79,9 @@ export class LazyImage {
   private readonly acp = inject(Acp);
   readonly sessionId = input.required<string>();
   readonly image = input.required<ImageRef>();
+  readonly alt = input('Tool image');
+  readonly zoom = input(false, { transform: booleanAttribute });
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** The size the image will show at, like the `img` rules above; 4:3 if unknown. */
   protected readonly box = computed(() => {
@@ -66,4 +99,19 @@ export class LazyImage {
       this.acp.agent() ? { sessionId: this.sessionId(), uri: this.image().uri } : undefined,
     loader: ({ params }) => this.acp.image(params.sessionId, params.uri),
   });
+
+  /** Built with DOM calls, so the viewer's innerHTML gets escaped attributes only. */
+  protected open(img: HTMLImageElement) {
+    const width = `${img.naturalWidth || this.image().width || 1}`;
+    const height = `${img.naturalHeight || this.image().height || 1}`;
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const image = svg.appendChild(document.createElementNS(ns, 'image'));
+    image.setAttribute('href', img.src);
+    image.setAttribute('width', width);
+    image.setAttribute('height', height);
+    const detail: Diagram = { svg: svg.outerHTML, title: this.alt() };
+    this.host.nativeElement.dispatchEvent(new CustomEvent('diagram', { bubbles: true, detail }));
+  }
 }

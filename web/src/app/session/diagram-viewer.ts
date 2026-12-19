@@ -32,15 +32,17 @@ export interface View {
   template: `
     <div class="bar">
       <button matIconButton mat-dialog-close aria-label="Close"><mat-icon>close</mat-icon></button>
-      <span class="title">Diagram</span>
-      <button
-        matIconButton
-        [attr.aria-pressed]="code()"
-        [attr.aria-label]="code() ? 'Show diagram' : 'Show source'"
-        (click)="code.set(!code())"
-      >
-        <mat-icon>{{ code() ? 'account_tree' : 'code' }}</mat-icon>
-      </button>
+      <span class="title">{{ data.title ?? 'Diagram' }}</span>
+      @if (data.source) {
+        <button
+          matIconButton
+          [attr.aria-pressed]="code()"
+          [attr.aria-label]="code() ? 'Show diagram' : 'Show source'"
+          (click)="code.set(!code())"
+        >
+          <mat-icon>{{ code() ? 'account_tree' : 'code' }}</mat-icon>
+        </button>
+      }
     </div>
     <pre class="source" [hidden]="!code()">{{ data.source }}</pre>
     <div
@@ -77,9 +79,11 @@ export interface View {
           <mat-icon>rate_review</mat-icon>Comment
         </button>
       }
-      <button matButton="outlined" [cdkCopyToClipboard]="data.source">
-        <mat-icon>content_copy</mat-icon>Copy source
-      </button>
+      @if (data.source) {
+        <button matButton="outlined" [cdkCopyToClipboard]="data.source">
+          <mat-icon>content_copy</mat-icon>Copy source
+        </button>
+      }
       <button matButton="outlined" (click)="rotate()">
         <mat-icon>screen_rotation</mat-icon>Rotate
       </button>
@@ -101,6 +105,10 @@ export interface View {
     }
     .title {
       flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font: var(--mat-sys-title-large);
     }
     .canvas {
@@ -207,7 +215,8 @@ export class DiagramViewer {
   constructor() {
     afterNextRender(() => {
       const content = this.content().nativeElement;
-      content.innerHTML = this.data.svg; // mermaid's SVG under securityLevel strict
+      // mermaid's SVG under securityLevel strict, or one LazyImage built with DOM calls
+      content.innerHTML = this.data.svg;
       const svg = content.querySelector('svg');
       const box = svg?.viewBox.baseVal;
       if (svg && box?.width) {

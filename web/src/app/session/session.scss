@@ -131,6 +131,36 @@ main {
   align-self: center;
 }
 
+// A finished ShowImage call: the image hugged by an outline, its title under it.
+.shown {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  app-lazy-image {
+    margin: 0;
+    width: fit-content;
+    max-width: 100%;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: var(--mat-sys-corner-large);
+    overflow: hidden;
+  }
+  figcaption {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font: var(--mat-sys-body-small);
+    color: var(--mat-sys-outline);
+    mat-icon {
+      flex: none;
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
+  }
+}
+
 // Floats over the end of the list, right-aligned.
 .to-end {
   position: absolute;

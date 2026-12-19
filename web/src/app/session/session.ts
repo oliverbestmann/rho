@@ -36,6 +36,8 @@ import { optionSummary, SelectOption } from './options';
 import { QueuedList } from './queued-list';
 import { SessionSwitcher } from './session-switcher';
 import { SettingsSheet } from './settings-sheet';
+import { imageRefs, rhoTool } from './session-state';
+import { LazyImage } from './lazy-image';
 import { groupSteps, Steps } from './steps';
 import { endsTurn } from './tool-body';
 import { ToolCard } from './tool-card';
@@ -55,6 +57,7 @@ import { Working } from './working';
     SessionSwitcher,
     Steps,
     ToolCard,
+    LazyImage,
     EventLine,
     Working,
     MatButtonModule,
@@ -221,6 +224,13 @@ export class Session {
   }
 
   private readonly dialog = inject(MatDialog);
+
+  /** The images of a finished ShowImage call, shown without a card; undefined for a card. */
+  protected shownImages(call: acp.ToolCall) {
+    if (rhoTool(call) !== 'ShowImage' || call.status !== 'completed') return undefined;
+    const refs = imageRefs(call);
+    return refs.length ? refs : undefined;
+  }
 
   protected openDiagram(diagram: Diagram) {
     this.dialog.open(DiagramViewer, {
