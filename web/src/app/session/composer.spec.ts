@@ -85,6 +85,40 @@ describe('Composer', () => {
     expect(labels()).toEqual(['Attach image', 'Send']);
   });
 
+  it('stops only when held, or from the keyboard', async () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = TestBed.createComponent(Composer);
+      fixture.componentRef.setInput('draft', '');
+      fixture.componentRef.setInput('running', true);
+      const cancel = vi.fn();
+      fixture.componentInstance.cancel.subscribe(cancel);
+      fixture.detectChanges();
+      const el = fixture.nativeElement as HTMLElement;
+      const stop = el.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
+      const press = (type: string) => stop.dispatchEvent(new PointerEvent(type, { button: 0 }));
+
+      press('pointerdown');
+      vi.advanceTimersByTime(300);
+      press('pointerup');
+      stop.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+      vi.advanceTimersByTime(1000);
+      fixture.detectChanges();
+      expect(cancel).not.toHaveBeenCalled();
+      expect(el.querySelector('.hint')?.textContent).toBe('Hold to stop');
+
+      press('pointerdown');
+      vi.advanceTimersByTime(500);
+      press('pointerup');
+      expect(cancel).toHaveBeenCalledTimes(1);
+
+      stop.dispatchEvent(new MouseEvent('click', { detail: 0 }));
+      expect(cancel).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('suggests sessions for @ and inserts the id', async () => {
     const fixture = TestBed.createComponent(Composer);
     const sessions = [
