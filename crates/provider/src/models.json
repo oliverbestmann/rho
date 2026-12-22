@@ -1,6 +1,30 @@
 {
   "anthropic": [
     {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "contextWindow": 1000000,
+      "price": [
+        2,
+        10,
+        0.1,
+        2.5
+      ],
+      "priceAbove": null
+    },
+    {
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "contextWindow": 1000000,
+      "price": [
+        4,
+        20,
+        0.2,
+        5
+      ],
+      "priceAbove": null
+    },
+    {
       "id": "claude-fable-5-2",
       "name": "Claude Fable 5.2",
       "contextWindow": 1000000,
@@ -154,6 +178,30 @@
     }
   ],
   "github-copilot": [
+    {
+      "id": "claude-sonnet-5.6",
+      "name": "Claude Sonnet 5.6",
+      "contextWindow": 1000000,
+      "price": [
+        2,
+        10,
+        0.1,
+        2.5
+      ],
+      "priceAbove": null
+    },
+    {
+      "id": "claude-opus-5.6",
+      "name": "Claude Opus 5.6",
+      "contextWindow": 1000000,
+      "price": [
+        4,
+        20,
+        0.2,
+        5
+      ],
+      "priceAbove": null
+    },
     {
       "id": "gemini-helium",
       "name": "Gemini Helium",
