@@ -1,0 +1,59 @@
+import { Component, computed, input, model, resource, signal } from '@angular/core';
+import { TextFieldModule } from '@angular/cdk/text-field';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatIconModule } from '@angular/material/icon';
+import { Autofocus } from '../autofocus';
+import { loadHighlighter } from '../highlight';
+import { valueOf } from '../resource';
+import { DiffFile, highlightFile } from './diff';
+import { Comments } from './drafts';
+
+/** The key of a line's comment in the drafts, by the indexes of its file, hunk and line. */
+export function lineKey(file: number, hunk: number, line: number) {
+  return `${file}:${hunk}:${line}`;
+}
+
+/** One file of a diff: its hunks, where a tap on a line opens a comment. */
+@Component({
+  selector: 'app-review-file',
+  imports: [Autofocus, MatButtonModule, MatCheckboxModule, MatIconModule, TextFieldModule],
+  templateUrl: './review-file.html',
+  styleUrl: './review-file.scss',
+})
+export class ReviewFile {
+  readonly file = input.required<DiffFile>();
+  /** Its place in the diff, for `lineKey`. */
+  readonly index = input.required<number>();
+  /** The comments of the whole diff, by `lineKey`. */
+  readonly comments = model.required<Comments>();
+  /** The line with the open comment box, over all files. */
+  readonly selected = model.required<string | undefined>();
+
+  protected readonly collapsed = signal(false);
+  protected readonly viewed = signal(false);
+  protected readonly lineKey = lineKey;
+
+  private readonly hljs = resource({ loader: () => loadHighlighter() });
+  /** The line HTML by hunk, made when the lines first show; plain until highlight.js is loaded. */
+  protected readonly html = computed(() => highlightFile(valueOf(this.hljs), this.file()));
+
+  /** About the height of the lines, held while they are not rendered yet. */
+  protected readonly estimate = computed(
+    () => this.file().hunks.reduce((n, h) => n + 1 + h.lines.length, 0) * 19,
+  );
+
+  /** A viewed file collapses, like on GitHub. */
+  protected setViewed(on: boolean) {
+    this.viewed.set(on);
+    this.collapsed.set(on);
+  }
+
+  protected select(key: string) {
+    this.selected.update((s) => (s === key ? undefined : key));
+  }
+
+  protected set(key: string, text: string) {
+    this.comments.update((c) => ({ ...c, [key]: text }));
+  }
+}

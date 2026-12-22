@@ -2,17 +2,15 @@ import { Component, computed, inject, input, resource, signal } from '@angular/c
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, PermissionAsk } from '../acp';
-import { Autofocus } from '../autofocus';
-import { loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
-import { DiffFile, highlightFile } from './diff';
+import type { DiffFile } from './diff';
 import { diffLink, Diffs, totals } from './diffs';
 import { Comments, drafts, written } from './drafts';
+import { lineKey, ReviewFile } from './review-file';
 
 /** The key of the overall comment in the drafts. */
 const OVERALL = 'overall';
@@ -27,11 +25,10 @@ const OVERALL = 'overall';
     RouterLink,
     TextFieldModule,
     MatButtonModule,
-    MatCheckboxModule,
     MatIconModule,
     MatProgressSpinnerModule,
     MatToolbarModule,
-    Autofocus,
+    ReviewFile,
   ],
   templateUrl: './review.html',
   styleUrl: './review.scss',
@@ -66,28 +63,7 @@ export class Review {
     loader: ({ params: link }) => this.diffs.get(link),
   });
 
-  private readonly hljs = resource({ loader: () => loadHighlighter() });
-
   protected readonly files = computed(() => valueOf(this.diff) ?? []);
-
-  /** Highlighted lines per file, made when the file first shows. */
-  private readonly highlighted = new WeakMap<DiffFile, { hljs: unknown; html: string[][] }>();
-
-  /** The file's line HTML by hunk; plain until highlight.js is loaded. */
-  protected html(f: DiffFile) {
-    const hljs = valueOf(this.hljs);
-    const done = this.highlighted.get(f);
-    if (done && done.hljs === hljs) return done.html;
-    const html = highlightFile(hljs, f);
-    this.highlighted.set(f, { hljs, html });
-    return html;
-  }
-
-  /** About the height of a file's lines, held while they are not rendered yet. */
-  protected estimate(f: DiffFile) {
-    const rows = f.hunks.reduce((n, h) => n + 1 + h.lines.length, 0);
-    return rows * 19;
-  }
 
   protected readonly totals = computed(() => totals(this.files()));
 
@@ -103,32 +79,12 @@ export class Review {
 
   protected readonly comments = drafts(() => `rho.review-comments.${this.id()}.${this.callId()}`);
   protected readonly count = computed(() => written(this.comments()).length);
-  /** The line with the open comment box, by `key`. */
+  /** The line with the open comment box, by `lineKey`. */
   protected readonly selected = signal<string | undefined>(undefined);
-  protected readonly collapsed = signal<ReadonlySet<number>>(new Set());
-  protected readonly viewed = signal<ReadonlySet<number>>(new Set());
   protected readonly OVERALL = OVERALL;
 
-  protected key(file: number, hunk: number, line: number) {
-    return `${file}:${hunk}:${line}`;
-  }
-
-  protected select(key: string) {
-    this.selected.update((s) => (s === key ? undefined : key));
-  }
-
-  protected set(key: string, text: string) {
-    this.comments.update((c) => ({ ...c, [key]: text }));
-  }
-
-  protected toggle(file: number) {
-    this.collapsed.update((s) => flip(s, file, !s.has(file)));
-  }
-
-  /** A viewed file collapses, like on GitHub. */
-  protected setViewed(file: number, on: boolean) {
-    this.viewed.update((s) => flip(s, file, on));
-    this.collapsed.update((s) => flip(s, file, on));
+  protected setOverall(text: string) {
+    this.comments.update((c) => ({ ...c, [OVERALL]: text }));
   }
 
   protected async approve() {
@@ -165,20 +121,13 @@ export class Review {
   }
 }
 
-function flip(set: ReadonlySet<number>, n: number, on: boolean) {
-  const next = new Set(set);
-  if (on) next.add(n);
-  else next.delete(n);
-  return next;
-}
-
 /** The prompt with the line comments in diff order, the overall comment last. */
 export function reviewMessage(files: DiffFile[], comments: Comments) {
   const parts: string[] = [];
   files.forEach((f, fi) =>
     f.hunks.forEach((h, hi) =>
       h.lines.forEach((l, li) => {
-        const text = comments[`${fi}:${hi}:${li}`]?.trim();
+        const text = comments[lineKey(fi, hi, li)]?.trim();
         if (!text) return;
         const where = l.new !== undefined ? `${f.path}:${l.new}` : `${f.path} (old line ${l.old})`;
         const sign = { add: '+', del: '-', ctx: ' ' }[l.kind];
