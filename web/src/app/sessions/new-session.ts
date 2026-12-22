@@ -8,6 +8,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
+import { valueOf } from '../resource';
 
 /** `_rho/dirs`: the matching subdirectories of the typed level. */
 interface Dirs {
@@ -47,7 +48,7 @@ const LAST_DIR = 'rho.lastDir';
           [matAutocomplete]="auto"
         />
         <mat-autocomplete #auto (optionSelected)="pick($event.option.value)">
-          @for (name of dirs.value()?.entries; track name) {
+          @for (name of found()?.entries; track name) {
             <mat-option [value]="level() + name + '/'">{{ name }}</mat-option>
           }
         </mat-autocomplete>
@@ -62,9 +63,7 @@ const LAST_DIR = 'rho.lastDir';
             <mat-icon>create_new_folder</mat-icon> Create folder
           </button>
         }
-        <button matButton="filled" type="submit" [disabled]="!dirs.value()?.dir || busy()">
-          Start
-        </button>
+        <button matButton="filled" type="submit" [disabled]="!found()?.dir || busy()">Start</button>
       </div>
     </form>
   `,
@@ -117,6 +116,8 @@ export class NewSession {
     },
   });
 
+  protected readonly found = computed(() => valueOf(this.dirs));
+
   protected readonly error = computed(() => {
     const failed = this.failed();
     if (failed) return failed;
@@ -126,7 +127,7 @@ export class NewSession {
 
   /** A name typed after the last `/` that is no directory yet. */
   protected readonly canCreate = computed(
-    () => this.dirs.hasValue() && !this.dirs.value()?.dir && !this.path().endsWith('/'),
+    () => !!this.found() && !this.found()?.dir && !this.path().endsWith('/'),
   );
 
   protected value(e: Event) {
@@ -152,7 +153,7 @@ export class NewSession {
   protected async start(e: Event) {
     e.preventDefault();
     const agent = this.acp.agent();
-    const cwd = this.dirs.value()?.dir;
+    const cwd = this.found()?.dir;
     if (!agent || !cwd) return;
     await this.run(async () => {
       const { sessionId } = await agent.request(acp.methods.agent.session.new, {

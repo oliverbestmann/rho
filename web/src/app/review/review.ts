@@ -9,6 +9,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask } from '../acp';
 import { Autofocus } from '../autofocus';
 import { loadHighlighter } from '../highlight';
+import { valueOf } from '../resource';
 import { DiffFile, highlightFile } from './diff';
 import { diffLink, Diffs, totals } from './diffs';
 import { Comments, drafts, written } from './drafts';
@@ -67,14 +68,14 @@ export class Review {
 
   private readonly hljs = resource({ loader: () => loadHighlighter() });
 
-  protected readonly files = computed(() => this.diff.value() ?? []);
+  protected readonly files = computed(() => valueOf(this.diff) ?? []);
 
   /** Highlighted lines per file, made when the file first shows. */
   private readonly highlighted = new WeakMap<DiffFile, { hljs: unknown; html: string[][] }>();
 
   /** The file's line HTML by hunk; plain until highlight.js is loaded. */
   protected html(f: DiffFile) {
-    const hljs = this.hljs.value();
+    const hljs = valueOf(this.hljs);
     const done = this.highlighted.get(f);
     if (done && done.hljs === hljs) return done.html;
     const html = highlightFile(hljs, f);

@@ -23,6 +23,7 @@ import { MatInputModule } from '@angular/material/input';
 import { Acp, Ask } from '../acp';
 import type { Diagram } from '../highlight';
 import { MarkdownPipe } from '../markdown';
+import { valueOf } from '../resource';
 import { drafts, written } from '../review/drafts';
 import { diffLink, Diffs, totals } from '../review/diffs';
 import { PlanComments, planBlocks, planMessage } from './plan-comments';
@@ -112,7 +113,7 @@ interface Field {
         @let callId = a.request.toolCall.toolCallId;
         @if (review()) {
           <mat-card-content class="review">
-            @if (diff.value(); as files) {
+            @if (files(); as files) {
               @let t = totals(files);
               <div class="summary">
                 {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} ·
@@ -563,6 +564,7 @@ export class AskCard {
     params: () => (this.review() ? diffLink(this.call()) : undefined),
     loader: ({ params: link }) => this.diffs.get(link),
   });
+  protected readonly files = computed(() => valueOf(this.diff));
   protected readonly totals = totals;
 
   /** Approves; the comments reach the model with the approval, as small additions. */

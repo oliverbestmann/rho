@@ -10,6 +10,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
+import { valueOf } from '../resource';
 import { ago } from '../time';
 import { allTags, dir, hue, isRunning, isUnread, matches, tagKind, tagsOf, withTags } from './list';
 
@@ -237,10 +238,10 @@ export class Sessions {
 
   protected readonly selected = computed(() => [this.tag() ?? []].flat());
   protected readonly tags = computed(() =>
-    allTags(this.sessions.value() ?? [], this.selected(), this.q()),
+    allTags(valueOf(this.sessions) ?? [], this.selected(), this.q()),
   );
   protected readonly shown = computed(() =>
-    withTags(this.sessions.value() ?? [], this.selected()).filter((s) =>
+    withTags(valueOf(this.sessions) ?? [], this.selected()).filter((s) =>
       matches(s, this.q() ?? ''),
     ),
   );

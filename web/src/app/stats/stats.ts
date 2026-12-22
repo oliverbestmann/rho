@@ -5,6 +5,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
+import { valueOf } from '../resource';
 import {
   BarChart,
   Calendar,
@@ -172,7 +173,7 @@ const duration = (ms: number) => {
       @if (stats.error(); as error) {
         <p class="error">{{ errorText(error) }}</p>
       }
-      @if (stats.value(); as s) {
+      @if (value(); as s) {
         <section class="cards">
           @for (c of cards(); track c.label) {
             <div class="card">
@@ -426,7 +427,7 @@ export class Stats {
     return monthKey({ year: m.year, month: m.month + 1 });
   });
   protected readonly hasPrev = computed(() => {
-    const first = this.stats.value()?.first;
+    const first = this.value()?.first;
     return first != null && first < this.days()[0];
   });
 
@@ -441,15 +442,17 @@ export class Stats {
     },
   });
 
+  protected readonly value = computed(() => valueOf(this.stats));
+
   /** Cost per day over all providers. */
   protected readonly dailyCost = computed(() =>
     this.days()
       .slice(1)
-      .map((_, i) => (this.stats.value()?.providers ?? []).reduce((sum, p) => sum + p.days[i], 0)),
+      .map((_, i) => (this.value()?.providers ?? []).reduce((sum, p) => sum + p.days[i], 0)),
   );
 
   protected readonly cards = computed(() => {
-    const s = this.stats.value();
+    const s = this.value();
     if (!s) return [];
     const t = s.totals;
     const p = s.previous;

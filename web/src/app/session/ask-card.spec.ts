@@ -220,6 +220,33 @@ describe('AskCard', () => {
     expect(fetched).toBe('/share/x.patch?call=r');
   });
 
+  it('says so when the diff of a review cannot be fetched', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        { provide: Diffs, useValue: { get: () => Promise.reject(new Error('404')) } },
+      ],
+    });
+    const { el } = await render(
+      {
+        kind: 'permission',
+        id: 1,
+        sessionId: 's',
+        answer: vi.fn(),
+        request: { sessionId: 's', toolCall: { toolCallId: 'r', title: 'Approve?' }, options: [] },
+      },
+      {
+        toolCallId: 'r',
+        title: 'Review the fix',
+        content: [
+          { type: 'content', content: { type: 'resource_link', name: 'x', uri: '/share/x' } },
+        ],
+        _meta: { rho: { tool: 'PresentDiff' } },
+      },
+    );
+    expect(el.textContent).toContain('Diff not available');
+  });
+
   it('submits a form once the required fields are filled', async () => {
     const answer = vi.fn();
     const { el, stable } = await render({

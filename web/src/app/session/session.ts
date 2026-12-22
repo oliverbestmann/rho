@@ -25,6 +25,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask, Opened } from '../acp';
 import { Diagram, loadHighlighter } from '../highlight';
+import { valueOf } from '../resource';
 import { DiagramViewer } from './diagram-viewer';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
@@ -134,11 +135,11 @@ export class Session {
   });
   /** The other sessions, for `@` mentions in the composer. */
   protected readonly others = computed(() =>
-    (this.sessions.value() ?? []).filter((s) => s.sessionId !== this.id()),
+    (valueOf(this.sessions) ?? []).filter((s) => s.sessionId !== this.id()),
   );
   /** For the switcher. */
   protected readonly recent = computed(() =>
-    recentSessions(this.sessions.value() ?? [], this.id()),
+    recentSessions(valueOf(this.sessions) ?? [], this.id()),
   );
 
   /**
@@ -213,7 +214,7 @@ export class Session {
 
   /** The session's tags; they come from the session list. */
   private readonly tags = computed(() => {
-    const info = this.sessions.value()?.find((s) => s.sessionId === this.id());
+    const info = valueOf(this.sessions)?.find((s) => s.sessionId === this.id());
     return info ? tagsOf(info) : [];
   });
 
@@ -292,7 +293,7 @@ export class Session {
       .find((t) => t.startsWith('parent:'))
       ?.slice(7);
     if (!id) return undefined;
-    const info = this.sessions.value()?.find((s) => s.sessionId === id);
+    const info = valueOf(this.sessions)?.find((s) => s.sessionId === id);
     return { id, title: info?.title || 'another session' };
   });
 
