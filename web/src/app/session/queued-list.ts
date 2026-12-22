@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import type { Queued } from './session-state';
 
 /** Messages waiting for the turn to end, one line each, cut off at the end. */
 @Component({
@@ -9,24 +10,16 @@ import { MatIconModule } from '@angular/material/icon';
   template: `
     <div class="head"><mat-icon>schedule</mat-icon>Queued · sent when the turn ends</div>
     <ul aria-label="Queued messages">
-      @for (text of items(); track $index) {
+      @for (q of items(); track q.id) {
         <li>
-          <span class="text">{{ text }}</span>
-          <button
-            matIconButton
-            aria-label="Steer into the running turn"
-            (click)="steer.emit($index)"
-          >
+          <span class="text">{{ q.text }}</span>
+          <button matIconButton aria-label="Steer into the running turn" (click)="steer.emit(q)">
             <mat-icon>call_merge</mat-icon>
           </button>
-          <button
-            matIconButton
-            aria-label="Stop the turn and send now"
-            (click)="sendNow.emit($index)"
-          >
+          <button matIconButton aria-label="Stop the turn and send now" (click)="sendNow.emit(q)">
             <mat-icon>send</mat-icon>
           </button>
-          <button matIconButton aria-label="Remove queued message" (click)="remove.emit($index)">
+          <button matIconButton aria-label="Remove queued message" (click)="remove.emit(q)">
             <mat-icon>close</mat-icon>
           </button>
         </li>
@@ -72,11 +65,11 @@ import { MatIconModule } from '@angular/material/icon';
   `,
 })
 export class QueuedList {
-  readonly items = input.required<readonly string[]>();
-  /** The index of the message to drop. */
-  readonly remove = output<number>();
-  /** The index of the message to send in place of the running turn. */
-  readonly sendNow = output<number>();
-  /** The index of the message to give the model with the next tool results. */
-  readonly steer = output<number>();
+  readonly items = input.required<Queued[]>();
+  /** The message to drop. */
+  readonly remove = output<Queued>();
+  /** The message to send in place of the running turn. */
+  readonly sendNow = output<Queued>();
+  /** The message to give the model with the next tool results. */
+  readonly steer = output<Queued>();
 }

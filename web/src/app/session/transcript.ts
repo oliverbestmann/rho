@@ -1,0 +1,145 @@
+import { Component, computed, input, output } from '@angular/core';
+import type * as acp from '@agentclientprotocol/sdk';
+import { MatButtonModule } from '@angular/material/button';
+import { MatIconModule } from '@angular/material/icon';
+import { AgentMessage } from './agent-message';
+import { EventLine } from './event';
+import { ChatMessage } from './message';
+import { Entry, imageRefs, rhoTool } from './session-state';
+import { ShownImages } from './shown-images';
+import type { Item } from './step-groups';
+import { Steps } from './steps';
+import { ToolCard } from './tool-card';
+
+/** Items per chunk, see `Transcript.chunks`. */
+const CHUNK = 20;
+
+/** A sub agent's first prompt, with the text to show for it. */
+export interface Brief {
+  entry: Entry;
+  text: string;
+}
+
+/** A session's messages, steps and events, as items of the list around it. */
+@Component({
+  selector: 'app-transcript',
+  imports: [
+    AgentMessage,
+    ChatMessage,
+    EventLine,
+    MatButtonModule,
+    MatIconModule,
+    ShownImages,
+    Steps,
+    ToolCard,
+  ],
+  template: `
+    @for (chunk of chunks(); track chunk.key) {
+      @defer (on viewport; when chunk.eager) {
+        @for (entry of chunk.items; track $index) {
+          @switch (entry.kind) {
+            @case ('user') {
+              @if (entry === brief()?.entry) {
+                <!-- A sub agent's brief from its parent, outlined like a message. -->
+                <app-message from="note" cls="message" [text]="brief()!.text" />
+              } @else {
+                <app-message from="user" [text]="entry.text()" />
+              }
+            }
+            @case ('agent') {
+              <app-agent-message
+                [text]="entry.text()"
+                [sessionId]="sessionId()"
+                [turn]="entry.turn?.()"
+              />
+            }
+            @case ('note') {
+              <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />
+            }
+            @case ('steps') {
+              <app-steps
+                [steps]="entry.steps"
+                [sessionId]="sessionId()"
+                [live]="entry === live()"
+                [end]="entry.end"
+              />
+            }
+            @case ('event') {
+              <app-event [call]="entry.tool.call()" />
+              @if (entry === stopped()) {
+                <button matButton="outlined" class="continue" (click)="continued.emit()">
+                  <mat-icon>play_arrow</mat-icon>Continue
+                </button>
+              }
+            }
+            @case ('tool') {
+              <!-- Only ShowImage and ShareFile, see groupSteps. -->
+              @if (shownImages(entry.call()); as refs) {
+                <app-shown-images [call]="entry.call()" [refs]="refs" [sessionId]="sessionId()" />
+              } @else {
+                <app-tool-card [call]="entry.call()" [sessionId]="sessionId()" />
+              }
+            }
+          }
+        }
+      } @placeholder {
+        <div class="chunk-placeholder"></div>
+      }
+    }
+  `,
+  styles: `
+    :host {
+      display: contents;
+    }
+    /* A new or animating entry does not lay out the others. Not paint: it would clip focus rings. */
+    :host > * {
+      contain: layout;
+    }
+    /* Stands in for a chunk of older entries until it is scrolled to. */
+    .chunk-placeholder {
+      height: 500px;
+    }
+    /* Under the line of a turn that ended early. */
+    .continue {
+      align-self: center;
+    }
+  `,
+})
+export class Transcript {
+  readonly sessionId = input.required<string>();
+  readonly items = input.required<Item[]>();
+  /** The steps the running turn works on. */
+  readonly live = input<Item>();
+  /** The line of a turn that ended early, which offers Continue. */
+  readonly stopped = input<Item>();
+  readonly brief = input<Brief>();
+  /** Continue was tapped. */
+  readonly continued = output();
+
+  /**
+   * The items in chunks of `CHUNK`, keyed per session so the switcher does not reuse a
+   * rendered chunk. Only the chunks with the last `CHUNK` items render at once, the older
+   * ones when scrolled to: `@defer` keeps them once shown.
+   */
+  protected readonly chunks = computed(() => {
+    const items = this.items();
+    const id = this.sessionId();
+    const chunks = [];
+    for (let start = 0; start < items.length; start += CHUNK) {
+      const end = start + CHUNK;
+      chunks.push({
+        key: `${id}:${start}`,
+        items: items.slice(start, end),
+        eager: end > items.length - CHUNK,
+      });
+    }
+    return chunks;
+  });
+
+  /** The images of a finished ShowImage call, shown without a card; undefined for a card. */
+  protected shownImages(call: acp.ToolCall) {
+    if (rhoTool(call) !== 'ShowImage' || call.status !== 'completed') return undefined;
+    const refs = imageRefs(call);
+    return refs.length ? refs : undefined;
+  }
+}

@@ -1,45 +1,16 @@
-<mat-toolbar class="top" [class.hidden]="keyboard()">
-  <a matIconButton routerLink="/" aria-label="Back">
-    <mat-icon>arrow_back</mat-icon>
-  </a>
-  <div class="heading">
-    @if (parent(); as p) {
-      <!-- A sub agent (ADR 0095): back to the session that started it. -->
-      <a class="eyebrow" [routerLink]="['/session', p.id]"
-        ><mat-icon>smart_toy</mat-icon><span>Agent of {{ p.title }}</span
-        ><mat-icon>chevron_right</mat-icon></a
-      >
-    }
-    <button class="title" aria-haspopup="dialog" (click)="openSettings()">
-      <span class="name">{{ title() }}</span>
-      <span class="summary">
-        @if (where()) {
-          <span class="where"
-            ><mat-icon>folder</mat-icon><span>{{ where() }}</span></span
-          >
-        }
-        @if (model()) {
-          <span class="model">
-            @if (where()) {
-              &nbsp;·&nbsp;
-            }
-            {{ model() }}</span
-          >
-        }
-        <mat-icon>arrow_drop_down</mat-icon>
-      </span>
-    </button>
-  </div>
-  @if (usage(); as usage) {
-    <app-context-usage [usage]="usage" [sessionId]="id()" />
-  }
-  <app-session-switcher
-    [sessions]="recent()"
-    [current]="id()"
-    [loading]="sessions.isLoading()"
-    (opened)="sessions.reload()"
-  />
-</mat-toolbar>
+<app-session-toolbar
+  [hidden]="keyboard()"
+  [sessionId]="id()"
+  [title]="title()"
+  [parent]="parent()"
+  [where]="where()"
+  [model]="model()"
+  [usage]="usage()"
+  [recent]="recent()"
+  [loading]="sessions.isLoading()"
+  (settings)="openSettings()"
+  (switcherOpened)="sessions.reload()"
+/>
 <div class="stream">
   @if (keyboard()) {
     <!-- Instead of the title bar; a tap closes the keyboard and brings the bar back. -->
@@ -47,81 +18,27 @@
       <mat-icon>arrow_back</mat-icon><span>{{ title() }}</span>
     </button>
   }
-  <div class="scroller" #scroller>
+  <div class="scroller" [appFollowEnd]="id()" #follow="followEnd">
     <main>
       @if (shown()?.error(); as error) {
         <p class="error">{{ error }}</p>
       }
 
       <!-- A spinner until loaded (Acp applies the replay in one step); the browser's copy shows at once. -->
-      @if (shown()?.loading() && !chunks().length) {
+      @if (shown()?.loading() && !items().length) {
         <mat-spinner class="loading" diameter="40" aria-label="Loading" />
       } @else {
         @if (shown()?.state.earlier()) {
-          <button matButton class="earlier" (click)="showEarlier()">Show earlier</button>
+          <button matButton class="earlier" (click)="acp.earlier(id())">Show earlier</button>
         }
-        @for (chunk of chunks(); track chunk.key) {
-          @defer (on viewport; when chunk.eager) {
-            @for (entry of chunk.items; track $index) {
-              @switch (entry.kind) {
-                @case ('user') {
-                  @if (entry === brief()) {
-                    <!-- A sub agent's brief from its parent, outlined like a message. -->
-                    <app-message from="note" cls="message" [text]="briefText(entry.text())" />
-                  } @else {
-                    <app-message from="user" [text]="entry.text()" />
-                  }
-                }
-                @case ('agent') {
-                  <app-agent-message
-                    [text]="entry.text()"
-                    [sessionId]="id()"
-                    [turn]="entry.turn?.()"
-                  />
-                }
-                @case ('note') {
-                  <app-message from="note" [text]="entry.text()" [cls]="entry.cls ?? ''" />
-                }
-                @case ('steps') {
-                  <app-steps
-                    [steps]="entry.steps"
-                    [sessionId]="id()"
-                    [live]="entry === live()"
-                    [end]="entry.end"
-                  />
-                }
-                @case ('event') {
-                  <app-event [call]="entry.tool.call()" />
-                  @if (entry === stopped()) {
-                    <button matButton="outlined" class="continue" (click)="continueTurn()">
-                      <mat-icon>play_arrow</mat-icon>Continue
-                    </button>
-                  }
-                }
-                @case ('tool') {
-                  <!-- Only ShowImage and ShareFile, see groupSteps. -->
-                  @if (shownImages(entry.call()); as refs) {
-                    <figure class="shown">
-                      @for (ref of refs; track ref.uri) {
-                        <app-lazy-image
-                          zoom
-                          [alt]="entry.call().title"
-                          [sessionId]="id()"
-                          [image]="ref"
-                        />
-                      }
-                      <figcaption><mat-icon>image</mat-icon>{{ entry.call().title }}</figcaption>
-                    </figure>
-                  } @else {
-                    <app-tool-card [call]="entry.call()" [sessionId]="id()" />
-                  }
-                }
-              }
-            }
-          } @placeholder {
-            <div class="chunk-placeholder"></div>
-          }
-        }
+        <app-transcript
+          [sessionId]="id()"
+          [items]="items()"
+          [live]="live()"
+          [stopped]="stopped()"
+          [brief]="brief()"
+          (continued)="continueTurn()"
+        />
         <!-- An open question is what the turn waits for, so it shows instead; steps show their own. -->
         @if (reconnecting()) {
           <app-working>{{ acp.reconnectText() }}</app-working>
@@ -138,8 +55,8 @@
       }
     </main>
   </div>
-  @if (!atBottom()) {
-    <button matFab class="to-end" aria-label="Jump to end" (click)="scrollToEnd()">
+  @if (!follow.atEnd()) {
+    <button matFab class="to-end" aria-label="Jump to end" (click)="follow.toEnd()">
       <mat-icon>arrow_downward</mat-icon>
     </button>
   }
@@ -152,9 +69,9 @@
   @if (queued().length) {
     <app-queued-list
       [items]="queued()"
-      (remove)="unqueue($event)"
+      (remove)="acp.unqueue(id(), $event.id)"
       (sendNow)="sendNow($event)"
-      (steer)="steer($event)"
+      (steer)="acp.steerQueued(id(), $event.id)"
     />
   }
   @if (footerActions(); as actions) {
@@ -169,7 +86,7 @@
       [ready]="ready()"
       [locked]="locked()"
       (send)="send()"
-      (cancel)="cancel()"
+      (cancel)="acp.cancel(id())"
     />
   }
 </footer>

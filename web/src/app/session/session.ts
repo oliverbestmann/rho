@@ -1,11 +1,9 @@
 import {
   afterNextRender,
-  afterRenderEffect,
   Component,
   computed,
   DestroyRef,
   effect,
-  ElementRef,
   inject,
   input,
   linkedSignal,
@@ -15,69 +13,53 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink } from '@angular/router';
 import * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatDialog } from '@angular/material/dialog';
-import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, Ask, Opened } from '../acp';
 import { Diagram, loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
 import { DiagramViewer } from './diagram-viewer';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
-import { AgentMessage } from './agent-message';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
+import { FollowEnd } from './follow-end';
 import { FooterActions } from './footer-actions';
-import { ContextUsage } from './context-usage';
-import { ChatMessage } from './message';
+import { screenKeyboard } from './keyboard';
 import { modelName, SelectOption } from './options';
 import { QueuedList } from './queued-list';
-import { SessionSwitcher } from './session-switcher';
+import type { Queued } from './session-state';
+import { SessionToolbar } from './session-toolbar';
 import { SettingsSheet } from './settings-sheet';
 import { TaskTab } from './task-tab';
-import { imageRefs, rhoTool } from './session-state';
-import { LazyImage } from './lazy-image';
+import { Brief, Transcript } from './transcript';
 import { groupSteps } from './step-groups';
-import { Steps } from './steps';
 import { endsTurn } from './tool-body';
-import { ToolCard } from './tool-card';
-import { EventLine } from './event';
 import { Working } from './working';
 
 /** The open session: loads it from rho and passes its state to the parts. */
 @Component({
   selector: 'app-session',
   imports: [
-    RouterLink,
-    AgentMessage,
     AskCard,
-    ChatMessage,
     Composer,
-    ContextUsage,
-    QueuedList,
-    SessionSwitcher,
-    Steps,
-    TaskTab,
-    ToolCard,
-    LazyImage,
-    EventLine,
-    Working,
+    FollowEnd,
     MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule,
-    MatToolbarModule,
     NgTemplateOutlet,
+    QueuedList,
+    SessionToolbar,
+    TaskTab,
+    Transcript,
+    Working,
   ],
   templateUrl: './session.html',
   styleUrl: './session.scss',
   host: {
-    '(window:resize)': 'checkKeyboard()',
-    '(document:focusin)': 'checkKeyboard()',
-    '(document:focusout)': 'checkKeyboard()',
     '(document:visibilitychange)': 'checkVisible()',
     '(diagram)': 'openDiagram($any($event).detail)',
   },
@@ -145,27 +127,6 @@ export class Session {
     recentSessions(valueOf(this.sessions) ?? [], this.id()),
   );
 
-  /**
-   * The entries, steps grouped, in chunks of `CHUNK` items, keyed per session
-   * so the switcher does not reuse a rendered chunk. Only the chunks with the
-   * last `CHUNK` items render at once, the older ones when scrolled to: `@defer`
-   * keeps them once shown.
-   */
-  protected readonly chunks = computed(() => {
-    const items = this.items();
-    const id = this.id();
-    const chunks = [];
-    for (let start = 0; start < items.length; start += CHUNK) {
-      const end = start + CHUNK;
-      chunks.push({
-        key: `${id}:${start}`,
-        items: items.slice(start, end),
-        eager: end > items.length - CHUNK,
-      });
-    }
-    return chunks;
-  });
-
   protected readonly items = computed(() => groupSteps(this.shown()?.state.entries() ?? []));
 
   /** The steps the running turn works on, unless it waits for an answer. */
@@ -186,19 +147,14 @@ export class Session {
   protected continueTurn() {
     if (!this.ready()) return;
     void this.acp.prompt(this.id(), 'Continue.', []);
-    this.scrollToEnd();
+    this.follow().toEnd();
   }
 
   /** Running background tasks, shown as a tab on the composer. */
   protected readonly tasks = computed(() => this.opened()?.state.tasks() ?? []);
 
   /** Typed while a turn ran; sent after it, see `Acp.prompt`. */
-  protected readonly queued = computed(
-    () =>
-      this.opened()
-        ?.state.queue()
-        .map((q) => q.text) ?? [],
-  );
+  protected readonly queued = computed(() => this.opened()?.state.queue() ?? []);
 
   protected readonly asks = computed(() =>
     this.acp.asks().filter((a) => a.sessionId === this.id()),
@@ -224,29 +180,9 @@ export class Session {
   protected readonly title = computed(() => this.shown()?.state.title() ?? 'Session');
 
   /** The on-screen keyboard is open: the title bar gives the messages its room (ADR 0093). */
-  protected readonly keyboard = signal(false);
-
-  /**
-   * shortcut: guesses from a focused field and a window much shorter than the screen
-   * (the viewport resizes with the keyboard); use the VirtualKeyboard API if it misfires.
-   */
-  protected checkKeyboard() {
-    // focusout comes before the next field's focusin, so look once focus has settled.
-    setTimeout(() => {
-      const field = !!document.activeElement?.matches('textarea, input:not([type=checkbox])');
-      const touch = matchMedia('(pointer: coarse)').matches;
-      this.keyboard.set(field && touch && innerHeight < screen.height * 0.75);
-    });
-  }
+  protected readonly keyboard = screenKeyboard();
 
   private readonly dialog = inject(MatDialog);
-
-  /** The images of a finished ShowImage call, shown without a card; undefined for a card. */
-  protected shownImages(call: acp.ToolCall) {
-    if (rhoTool(call) !== 'ShowImage' || call.status !== 'completed') return undefined;
-    const refs = imageRefs(call);
-    return refs.length ? refs : undefined;
-  }
 
   protected openDiagram(diagram: Diagram) {
     this.dialog.open(DiagramViewer, {
@@ -263,6 +199,7 @@ export class Session {
   protected closeKeyboard() {
     (document.activeElement as HTMLElement | null)?.blur();
   }
+
   protected readonly cwd = computed(() => this.shown()?.state.cwd() ?? '');
   /** Profile, model and thinking, changed from the title's menu. */
   protected readonly options = computed(() =>
@@ -301,33 +238,21 @@ export class Session {
   });
 
   /** A sub agent's first prompt: the brief its parent wrote. */
-  protected readonly brief = computed(() => {
+  protected readonly brief = computed<Brief | undefined>(() => {
+    const parent = this.parent();
     const state = this.shown()?.state;
-    if (!this.parent() || !state || state.earlier()) return undefined;
-    return state.entries().find((e) => e.kind === 'user');
+    if (!parent || !state || state.earlier()) return undefined;
+    const entry = state.entries().find((e) => e.kind === 'user');
+    if (entry?.kind !== 'user') return undefined;
+    return { entry, text: `**From ${parent.title}**\n\n${entry.text()}` };
   });
-
-  protected briefText(text: string) {
-    return `**From ${this.parent()!.title}**\n\n${text}`;
-  }
 
   /** A turn runs, so a send goes to rho's queue. */
   protected readonly running = computed(
     () => this.acp.prompting().has(this.id()) || !!this.opened()?.state.running(),
   );
 
-  /**
-   * The list follows new output while true: scrolling up clears it, reaching the
-   * end sets it again. Shows the jump button when false.
-   */
-  protected readonly atBottom = signal(true);
-  /**
-   * The message list. While `atBottom`, a ResizeObserver keeps it at the end when
-   * output arrives or the list shrinks; scrolled up, the browser's scroll anchoring
-   * holds the reading position. Not `column-reverse`: it re-runs pre-paint for the
-   * whole list every frame.
-   */
-  private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
+  private readonly follow = viewChild.required(FollowEnd);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -345,52 +270,7 @@ export class Session {
     // The project tag comes from the session list, the directory from the open session.
     effect(() => (document.title = pageTitle(this.tags(), this.cwd())));
     destroyRef.onDestroy(() => (document.title = 'rho'));
-    // The switcher keeps this component: start the next session at its end.
-    afterRenderEffect(() => {
-      this.id();
-      untracked(() => {
-        const el = this.scroller().nativeElement;
-        this.atBottom.set(true);
-        el.scrollTop = el.scrollHeight;
-      });
-    });
-    afterNextRender(() => {
-      void loadHighlighter(); // in the background, not waited for
-      const el = this.scroller().nativeElement;
-      let last = el.scrollTop;
-      const onScroll = () => {
-        if (el.scrollHeight - el.clientHeight - el.scrollTop < 2) this.atBottom.set(true);
-        // Only the user scrolls up: following output and the jump button scroll down.
-        else if (el.scrollTop < last) this.atBottom.set(false);
-        last = el.scrollTop;
-      };
-      const follow = new ResizeObserver(() => {
-        if (this.atBottom()) el.scrollTop = el.scrollHeight;
-      });
-      follow.observe(el); // the keyboard or the composer resize the list
-      follow.observe(el.firstElementChild!); // `main`, which grows with output
-      el.addEventListener('scroll', onScroll, { passive: true });
-      destroyRef.onDestroy(() => {
-        el.removeEventListener('scroll', onScroll);
-        follow.disconnect();
-      });
-    });
-  }
-
-  protected showEarlier() {
-    void this.acp.earlier(this.id());
-  }
-
-  /** Jumps to the end, which then follows new output by itself. */
-  protected scrollToEnd() {
-    this.atBottom.set(true);
-    // Wait a few frames so a closing keyboard has resized the list first.
-    const el = this.scroller().nativeElement;
-    const wait = (frames: number) =>
-      frames
-        ? requestAnimationFrame(() => wait(frames - 1))
-        : el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-    wait(3);
+    afterNextRender(() => void loadHighlighter()); // in the background, not waited for
   }
 
   /** Sends the draft, or queues it while a turn runs. */
@@ -405,25 +285,13 @@ export class Session {
       void this.acp.enqueue(this.id(), text);
     } else {
       void this.acp.prompt(this.id(), text, images);
-      this.scrollToEnd();
+      this.follow().toEnd();
     }
   }
 
-  protected unqueue(index: number) {
-    const queued = this.opened()?.state.queue()[index];
-    if (queued) void this.acp.unqueue(this.id(), queued.id);
-  }
-
-  protected steer(index: number) {
-    const queued = this.opened()?.state.queue()[index];
-    if (queued) void this.acp.steerQueued(this.id(), queued.id);
-  }
-
-  protected sendNow(index: number) {
-    const queued = this.opened()?.state.queue()[index];
-    if (!queued) return;
+  protected sendNow(queued: Queued) {
     void this.acp.sendNow(this.id(), queued.id, queued.text);
-    this.scrollToEnd();
+    this.follow().toEnd();
   }
 
   /** Title, directory and settings in a bottom sheet. */
@@ -454,10 +322,6 @@ export class Session {
       this.acp.report(e);
     }
   }
-
-  protected cancel() {
-    this.acp.cancel(this.id());
-  }
 }
 
 /**
@@ -467,9 +331,6 @@ export class Session {
 export function keepShown(opened: Opened | undefined, old: Opened | undefined) {
   return opened && !(opened.loading() && old && !old.loading()) ? opened : old;
 }
-
-/** Items per chunk of the chat, see `Session.chunks`. */
-const CHUNK = 20;
 
 function draftKey(sessionId: string) {
   return `rho.draft.${sessionId}`;
