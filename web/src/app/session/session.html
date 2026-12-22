@@ -73,8 +73,7 @@
                   }
                 }
                 @case ('agent') {
-                  <app-message
-                    from="agent"
+                  <app-agent-message
                     [text]="entry.text()"
                     [sessionId]="id()"
                     [turn]="entry.turn?.()"

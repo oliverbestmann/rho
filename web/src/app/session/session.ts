@@ -28,6 +28,7 @@ import { Diagram, loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
 import { DiagramViewer } from './diagram-viewer';
 import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
+import { AgentMessage } from './agent-message';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { FooterActions } from './footer-actions';
@@ -51,6 +52,7 @@ import { Working } from './working';
   selector: 'app-session',
   imports: [
     RouterLink,
+    AgentMessage,
     AskCard,
     ChatMessage,
     Composer,

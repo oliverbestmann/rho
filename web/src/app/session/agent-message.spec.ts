@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Acp } from '../acp';
-import { ChatMessage, tokens } from './message';
+import { AgentMessage, tokens } from './agent-message';
 import { FooterActions } from './footer-actions';
 
 /** The buttons that take the composer's place, rendered as the session view does. */
@@ -12,8 +12,7 @@ function footerButtons() {
 }
 
 async function render(text: string) {
-  const fixture = TestBed.createComponent(ChatMessage);
-  fixture.componentRef.setInput('from', 'agent');
+  const fixture = TestBed.createComponent(AgentMessage);
   fixture.componentRef.setInput('text', text);
   fixture.componentRef.setInput('sessionId', 's');
   await fixture.whenStable();
@@ -21,7 +20,7 @@ async function render(text: string) {
   return { el, stable: () => fixture.whenStable() };
 }
 
-describe('ChatMessage comments', () => {
+describe('AgentMessage comments', () => {
   beforeEach(() => localStorage.clear());
 
   it('comments on a block, keeps the draft and sends it', async () => {
@@ -62,7 +61,7 @@ describe('ChatMessage comments', () => {
   });
 });
 
-describe('ChatMessage session links', () => {
+describe('AgentMessage session links', () => {
   it('shows @<id> as a link with the title and opens it in the app', async () => {
     const id = '019b1c2e-7a3f-7c41-9d2e-5f6a7b8c9d0e';
     const title = (s: string) => (s === id ? 'Backend [api]' : undefined);
@@ -79,7 +78,7 @@ describe('ChatMessage session links', () => {
   });
 });
 
-describe('ChatMessage mermaid', () => {
+describe('AgentMessage mermaid', () => {
   it('draws a closed mermaid block and keeps a broken one as code', async () => {
     TestBed.configureTestingModule({
       providers: [{ provide: Acp, useValue: { title: () => undefined } }],

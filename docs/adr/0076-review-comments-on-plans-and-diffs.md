@@ -53,4 +53,4 @@ comments with a permission answer.
 
 Code: `agent/src/review.rs`, `rho/src/acp/update.rs`,
 `web/src/app/review/`, `web/src/app/session/plan-comments.ts`,
-`web/src/app/session/message.ts`.
+`web/src/app/session/agent-message.ts`.
