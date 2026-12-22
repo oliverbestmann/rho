@@ -11,9 +11,10 @@ const model: SelectOption = {
   category: 'model',
   currentValue: 'a/opus',
   options: [
-    { value: 'a/opus', name: 'Claude Opus (anthropic)', description: 'a/opus, 1M context' },
-    { value: 'a/sonnet', name: 'Claude Sonnet (anthropic)', description: 'a/sonnet, 1M context' },
     { value: 'o/gpt', name: 'GPT (openai)' },
+    { value: 'g/opus', name: 'Claude Opus (github-copilot)' },
+    { value: 'a/sonnet', name: 'Claude Sonnet (anthropic)', description: 'a/sonnet, 1M context' },
+    { value: 'a/opus', name: 'Claude Opus (anthropic)', description: 'a/opus, 1M context' },
   ],
 };
 const profile: SelectOption = {
@@ -28,7 +29,7 @@ const profile: SelectOption = {
 describe('SettingsSheet', () => {
   beforeEach(() => localStorage.clear());
 
-  it('lists the current and recent models, model first, and keeps a pick as recent', async () => {
+  it('lists the current and recent models, then all by name and provider, and keeps a pick as recent', async () => {
     const set = vi.fn();
     TestBed.configureTestingModule({
       providers: [
@@ -51,12 +52,17 @@ describe('SettingsSheet', () => {
     const rows = () => [...el.querySelectorAll('.models button')].map((b) => b.textContent!.trim());
     expect(rows()).toEqual([
       expect.stringMatching(/Claude Opus.*anthropic · 1M context/),
-      'All 3 models expand_more',
+      'All 4 models expand_more',
     ]);
     el.querySelector<HTMLButtonElement>('.models .more')!.click();
     await fixture.whenStable();
-    expect(rows().length).toBe(3);
-    el.querySelectorAll<HTMLButtonElement>('.models button')[2].click();
+    expect(rows()).toEqual([
+      expect.stringMatching(/Claude Opus.*anthropic/),
+      expect.stringMatching(/Claude Opus.*github-copilot/),
+      expect.stringMatching(/Claude Sonnet.*anthropic/),
+      expect.stringMatching(/GPT.*openai/),
+    ]);
+    el.querySelectorAll<HTMLButtonElement>('.models button')[3].click();
     expect(set).toHaveBeenCalledWith(model, 'o/gpt');
     expect(JSON.parse(localStorage.getItem('rho.recent-models')!)).toEqual(['a/opus']);
   });

@@ -302,7 +302,10 @@ export class SettingsSheet {
     [...this.data.options()].sort((a, b) => rank(a) - rank(b)),
   );
 
-  /** The short list, or all models once asked for, with name, provider and details. */
+  /**
+   * The short list, or once asked for all models by name and provider,
+   * with name, provider and details.
+   */
   protected readonly models = computed(() => {
     const option = this.data.options().find((o) => o.category === 'model');
     if (!option) return [];
@@ -314,12 +317,18 @@ export class SettingsSheet {
         .filter((c, i, all) => c && all.indexOf(c) === i)
         .slice(0, SHORT) as typeof list;
     }
-    return list.map((c) => {
+    const models = list.map((c) => {
       const { name, provider } = splitModel(c.name);
       // rho's description: `spec, 1M context, $15/$75 per MTok`.
       const rest = (c.description ?? '').split(', ').slice(1);
       return { value: c.value, name, provider, detail: [provider, ...rest].join(' · ') };
     });
+    if (!this.showAll()) return models;
+    return models.sort(
+      (a, b) =>
+        a.name.localeCompare(b.name, 'en', { numeric: true }) ||
+        a.provider.localeCompare(b.provider, 'en'),
+    );
   });
 
   protected pickModel(option: SelectOption, value: string) {
