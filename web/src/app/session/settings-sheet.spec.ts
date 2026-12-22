@@ -49,12 +49,13 @@ describe('SettingsSheet', () => {
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     expect([...el.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['Model', 'Profile']);
-    const rows = () => [...el.querySelectorAll('.models button')].map((b) => b.textContent!.trim());
+    const rows = () =>
+      [...el.querySelectorAll('app-model-picker button')].map((b) => b.textContent!.trim());
     expect(rows()).toEqual([
       expect.stringMatching(/Claude Opus.*anthropic · 1M context/),
       'All 4 models expand_more',
     ]);
-    el.querySelector<HTMLButtonElement>('.models .more')!.click();
+    el.querySelector<HTMLButtonElement>('app-model-picker .more')!.click();
     await fixture.whenStable();
     expect(rows()).toEqual([
       expect.stringMatching(/Claude Opus.*anthropic/),
@@ -62,7 +63,7 @@ describe('SettingsSheet', () => {
       expect.stringMatching(/Claude Sonnet.*anthropic/),
       expect.stringMatching(/GPT.*openai/),
     ]);
-    el.querySelectorAll<HTMLButtonElement>('.models button')[3].click();
+    el.querySelectorAll<HTMLButtonElement>('app-model-picker button')[3].click();
     expect(set).toHaveBeenCalledWith(model, 'o/gpt');
     expect(JSON.parse(localStorage.getItem('rho.recent-models')!)).toEqual(['a/opus']);
   });
