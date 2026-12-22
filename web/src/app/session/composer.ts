@@ -1,4 +1,4 @@
-import { Component, computed, input, model, output, signal } from '@angular/core';
+import { Component, computed, input, model, output } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import { hidden } from '../sessions/list';
 import { TextFieldModule } from '@angular/cdk/text-field';
@@ -10,6 +10,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { StopButton } from './stop-button';
 
 /** An image to send, as in an ACP image block. */
 export interface Image {
@@ -30,9 +31,6 @@ export function readImage(file: File): Promise<Image> {
   });
 }
 
-/** How long stop must be held, matching the fill transition. */
-const HOLD_MS = 500;
-
 /** The message field with slash command and `@` session suggestions, send and stop. */
 @Component({
   selector: 'app-composer',
@@ -43,6 +41,7 @@ const HOLD_MS = 500;
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    StopButton,
   ],
   template: `
     @if (images().length) {
@@ -102,27 +101,7 @@ const HOLD_MS = 500;
       (change)="attach($any($event.target).files); file.value = ''"
     />
     @if (running()) {
-      <!-- Held, not tapped: it sits where send was, so taps meant for send hit it. -->
-      <span class="stop-wrap">
-        <button
-          matIconButton
-          class="stop"
-          aria-label="Stop"
-          title="Hold to stop"
-          [class.holding]="holding()"
-          (pointerdown)="holdStart($event)"
-          (pointerup)="holdEnd()"
-          (pointerleave)="holdEnd()"
-          (pointercancel)="holdEnd()"
-          (contextmenu)="$event.preventDefault()"
-          (click)="keyStop($event)"
-        >
-          <mat-icon>stop</mat-icon>
-        </button>
-        @if (holdHint()) {
-          <span class="hint" role="status">Hold to stop</span>
-        }
-      </span>
+      <app-stop-button (stop)="cancel.emit()" />
       @if (hasText()) {
         <button
           matIconButton
@@ -185,38 +164,8 @@ const HOLD_MS = 500;
     }
     /* Centred on a one-line field (57.6 px), and stays at the bottom as it grows. */
     :host > button,
-    .stop-wrap {
+    app-stop-button {
       margin-bottom: 9px;
-    }
-    .stop-wrap {
-      position: relative;
-    }
-    .stop {
-      display: block;
-      background: var(--mat-sys-secondary-container);
-      color: var(--mat-sys-on-secondary-container);
-      touch-action: none;
-      user-select: none;
-      -webkit-touch-callout: none;
-      transition: background-color 100ms;
-    }
-    /* Fills while held; stops when the colour is reached. */
-    .stop.holding {
-      background: var(--mat-sys-error);
-      color: var(--mat-sys-on-error);
-      transition: background-color 500ms linear;
-    }
-    .hint {
-      position: absolute;
-      right: 0;
-      bottom: calc(100% + 6px);
-      padding: 4px 8px;
-      white-space: nowrap;
-      border-radius: var(--mat-sys-corner-small);
-      background: var(--mat-sys-inverse-surface);
-      color: var(--mat-sys-inverse-on-surface);
-      font: var(--mat-sys-body-small);
-      pointer-events: none;
     }
     .fill {
       background: var(--mat-sys-primary);
@@ -248,38 +197,6 @@ export class Composer {
   readonly images = model<Image[]>([]);
   readonly send = output();
   readonly cancel = output();
-  protected readonly holding = signal(false);
-  /** "Hold to stop", shown for a moment after a short tap. */
-  protected readonly holdHint = signal(false);
-  private holdTimer?: ReturnType<typeof setTimeout>;
-  private hintTimer?: ReturnType<typeof setTimeout>;
-
-  protected holdStart(e: PointerEvent) {
-    if (e.button !== 0) return;
-    clearTimeout(this.holdTimer);
-    this.holding.set(true);
-    this.holdTimer = setTimeout(() => {
-      this.holdTimer = undefined;
-      this.holding.set(false);
-      if (this.running()) this.cancel.emit();
-    }, HOLD_MS);
-  }
-
-  /** Let go too early: nothing stops, the hint shows. */
-  protected holdEnd() {
-    if (!this.holdTimer) return;
-    clearTimeout(this.holdTimer);
-    this.holdTimer = undefined;
-    this.holding.set(false);
-    this.holdHint.set(true);
-    clearTimeout(this.hintTimer);
-    this.hintTimer = setTimeout(() => this.holdHint.set(false), 1500);
-  }
-
-  /** Enter or Space on the focused button stops at once: that is no stray tap. */
-  protected keyStop(e: MouseEvent) {
-    if (e.detail === 0) this.cancel.emit();
-  }
 
   /** Slash command suggestions for the first word, when it starts with `/`. */
   protected readonly suggestions = computed(() => {
