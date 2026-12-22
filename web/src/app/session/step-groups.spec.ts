@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import type { Entry } from './session-state';
-import { duration, groupSteps } from './steps';
+import { groupSteps } from './step-groups';
 
 const text = (kind: 'user' | 'agent' | 'thought'): Entry => ({ kind, text: signal('') });
 const tool = (name?: string): Entry => ({
@@ -59,17 +59,6 @@ describe('groupSteps', () => {
     expect(groupSteps([c1, n])).toEqual([
       { kind: 'steps', steps: [c1] },
       { kind: 'event', tool: n },
-    ]);
-  });
-});
-
-describe('duration', () => {
-  it('shows tenths below a second, then seconds, then minutes', () => {
-    expect([200, 4_200, 21_000, 112_000].map(duration)).toEqual([
-      '0.2 s',
-      '4 s',
-      '21 s',
-      '1 min 52 s',
     ]);
   });
 });

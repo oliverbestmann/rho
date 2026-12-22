@@ -148,7 +148,7 @@ pre {
   margin-top: 8px;
 }
 
-// A step's output and the running step's last lines, see app-steps.
+// A step's output and the live thought's last lines, see app-steps.
 app-steps .markdown {
   > :first-child {
     margin-top: 0;
@@ -200,7 +200,7 @@ app-ask-card app-plan-comments :is(h1, h2) {
   }
 
   // An opened step output's panel is the code block's box already.
-  app-steps .output > & pre {
+  app-step-output > & pre {
     padding: 0;
     background: none;
   }

@@ -3,8 +3,8 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { RouterLink } from '@angular/router';
 import { Acp } from '../acp';
+import { duration } from '../time';
 import type { RunningTask } from './session-state';
-import { duration } from './steps';
 
 /**
  * The running background tasks as a small tab on the composer's top line

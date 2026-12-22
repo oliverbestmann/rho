@@ -87,6 +87,11 @@ const LOGOS: Record<string, SimpleIcon> = {
   nix: siNixos,
 };
 
+/** The call has not ended yet. */
+export function callRuns(call: acp.ToolCall) {
+  return call.status === 'in_progress' || call.status === 'pending';
+}
+
 /** A notice from rho rather than a tool, `_meta.rho.notice` (ADR 0093). */
 export function isNotice(call: acp.ToolCall) {
   return rhoMeta(call._meta)?.['notice'] === true;

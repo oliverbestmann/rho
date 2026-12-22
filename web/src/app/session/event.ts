@@ -3,7 +3,7 @@ import type * as acp from '@agentclientprotocol/sdk';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { blockText } from './session-state';
-import { toolIcon } from './tool-body';
+import { callRuns, toolIcon } from './tool-body';
 
 /** A notice from rho between messages, e.g. "Session idle": a thin line, a tap shows all its text (ADR 0093). */
 @Component({
@@ -16,7 +16,7 @@ import { toolIcon } from './tool-body';
       [attr.aria-expanded]="detail() ? open() : null"
       (click)="open.set(!open())"
     >
-      @if (call().status === 'in_progress' || call().status === 'pending') {
+      @if (running()) {
         <mat-spinner diameter="14" />
       } @else {
         <mat-icon>{{ failed() ? 'error' : icon() }}</mat-icon>
@@ -93,6 +93,7 @@ export class EventLine {
   readonly call = input.required<acp.ToolCall>();
   protected readonly open = signal(false);
   protected readonly icon = computed(() => toolIcon(this.call()));
+  protected readonly running = computed(() => callRuns(this.call()));
   protected readonly failed = computed(() => this.call().status === 'failed');
   /** The notice's text, on one line. */
   protected readonly detail = computed(() =>
