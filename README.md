@@ -575,8 +575,8 @@ questions in one form, each a pick list with a text field for an answer of
 the user's own.
 
 `SessionTitle` adds `SetSessionTitle`: the system prompt tells the model to
-set a title right away and update it when the conversation drifts. After the
-first turn, every input reminds the model while there is no title. A
+set a title right away and to check it when a user message starts a new task.
+After the first turn, every input reminds the model while there is no title. A
 compaction summary ends with the current title.
 
 `SessionMessage` adds `SendMessage` (ADR 0088), daemon only: a session sends

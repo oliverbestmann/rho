@@ -1,6 +1,6 @@
 # 46. The model sets the session title with `SetSessionTitle`
 
-- Status: Accepted
+- Status: Accepted, amended (see the end)
 - Date: 2026-10-15
 
 ## Context
@@ -29,3 +29,10 @@ to the session's.
 - The title costs a tool call in the session's own context.
 - A model that ignores the instruction leaves the session untitled. The
   reminder repeats on every input until it sets one.
+
+## Amendment (2026-12-22)
+
+"When the conversation drifts too far from it" named no moment to check, and
+a session kept its first title through two unrelated tasks. The system prompt
+now ties the check to an event: when a user message starts a new task, the
+model checks the title before its first tool call.

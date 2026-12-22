@@ -1,6 +1,6 @@
 //! Lets the model name the session with the `SetSessionTitle` tool: once at
-//! the start and again when the conversation drifts. Compaction tells the
-//! model the current title (see `crate::engine::compact`).
+//! the start and again when a new task does not fit the title. Compaction
+//! tells the model the current title (see `crate::engine::compact`).
 
 use std::sync::Arc;
 
@@ -14,7 +14,8 @@ use serde_json::Value;
 
 const NAME: ToolName = ToolName::from_static("SetSessionTitle");
 const SYSTEM: &str = "\n\n<session-title>\nYou must call the SetSessionTitle tool to set an initial title as soon as possible. \
-    Update the title whenever the conversation drifts too far from it.\n</session-title>";
+    When a user message starts a new task, check the session title before your first tool call. \
+    If it does not describe the new task, call SetSessionTitle in the same batch.\n</session-title>";
 const REMINDER: &str = "<system-reminder>\nThe session has no title yet. Call the SetSessionTitle tool to set one.\n</system-reminder>";
 
 pub struct SessionTitle;
