@@ -103,3 +103,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0093](0093-mobile-conversation-layout.md) | Mobile conversation layout | Accepted, amended by 0095 |
 | [0094](0094-remove-the-discard-tool.md) | Remove the `Discard` tool | Accepted |
 | [0095](0095-sub-agents.md) | Sub agents | Accepted |
+| [0096](0096-unread-sessions.md) | Unread sessions | Accepted |

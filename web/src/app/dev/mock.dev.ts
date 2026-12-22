@@ -117,6 +117,7 @@ class World {
     s.stop = undefined;
     if (reason === 'cancelled')
       await this.play(s, [{ kind: 'notice', title: 'Interrupted by the user', ends: true }], true);
+    s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), unread: true } } };
     this.setRunning(s, false);
     // rho holds its queue after a stop.
     const next = reason === 'end_turn' ? s.queue[0] : undefined;
@@ -458,6 +459,11 @@ class Connection {
           s.queue.filter((q) => q !== item),
         );
         if (params['steer']) s.steered.push(item.text);
+        return {};
+      }
+      case '_rho/seen': {
+        const s = this.session(params);
+        s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), unread: false } } };
         return {};
       }
       case '_rho/tasks':

@@ -38,7 +38,7 @@ const DIFF_DAYS: i64 = 7;
 const COLUMNS: &str = "id, cwd, additional_dirs, title, model, thinking, input_tokens, \
     output_tokens, cache_read_tokens, cache_write_tokens, last_input_tokens, last_output_tokens, \
     last_cache_read_tokens, last_cache_write_tokens, cost, epoch, profile, features, \
-    extension_state, created_at, updated_at, alias_of, epoch_requests, project";
+    extension_state, created_at, updated_at, alias_of, epoch_requests, project, unread";
 
 pub const MASK: &str = "REDACTED";
 
@@ -78,6 +78,8 @@ pub struct SessionInfo {
     pub alias_of: Option<SessionId>,
     /// The project it belongs to (ADR 0078).
     pub project: Option<String>,
+    /// A turn ended and the user has not seen it, see `Store::set_unread`.
+    pub unread: bool,
 }
 
 /// Tags rho derives from the session: `project:<name>` from its project,
@@ -966,10 +968,18 @@ impl Store {
         self.call(move |c| {
             let now = now_ms();
             let tx = c.transaction()?;
-            // Every column but id, title and the timestamps.
+            // Every column but id, title, the timestamps and what is only about the original.
+            let own = [
+                "id",
+                "title",
+                "created_at",
+                "updated_at",
+                "alias_of",
+                "unread",
+            ];
             let copied = COLUMNS
                 .split(", ")
-                .filter(|c| !["id", "title", "created_at", "updated_at", "alias_of"].contains(c))
+                .filter(|c| !own.contains(c))
                 .collect::<Vec<_>>()
                 .join(", ");
             let n = tx.execute(
@@ -1043,6 +1053,20 @@ impl Store {
                 tags.entry(id).or_default().push(tag);
             }
             Ok(tags)
+        })
+        .await
+    }
+
+    /// Whether a turn ended that the user has not seen (ADR 0096). Keeps
+    /// `updated_at`: the session itself did not change.
+    pub(crate) async fn set_unread(&self, id: &SessionId, unread: bool) -> Result<()> {
+        let id = id.clone();
+        self.call(move |c| {
+            c.execute(
+                "UPDATE sessions SET unread = ?2 WHERE id = ?1 AND unread <> ?2",
+                params![id, unread],
+            )?;
+            Ok(())
         })
         .await
     }
@@ -1207,6 +1231,7 @@ fn read_info(r: &Row) -> rusqlite::Result<Result<SessionInfo>> {
         updated_at: r.get("updated_at")?,
         alias_of: r.get("alias_of")?,
         project: r.get("project")?,
+        unread: r.get("unread")?,
     };
     Ok((|| {
         Ok(SessionInfo {

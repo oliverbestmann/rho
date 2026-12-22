@@ -374,6 +374,20 @@ describe('Acp prompts', () => {
     expect(request).toHaveBeenCalledWith('_rho/unqueue', { sessionId: 's', id: 7 });
   });
 
+  it('counts ended turns', async () => {
+    const { a } = await setup();
+    const update = (running: boolean) =>
+      (a as unknown as { update(n: acp.SessionNotification): void }).update({
+        sessionId: 's',
+        update: { sessionUpdate: 'session_info_update', _meta: { rho: { running } } },
+      });
+    update(false); // was idle
+    update(true);
+    expect(a.turnsEnded()).toBe(0);
+    update(false);
+    expect(a.turnsEnded()).toBe(1);
+  });
+
   it('steers a queued prompt with one request', async () => {
     const { a, request } = await setup();
     await a.steerQueued('s', 7);

@@ -239,6 +239,11 @@ CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
     crate::features::api::store::RUNS_MIGRATION,
     super::features::MIGRATION,
     crate::features::agent::store::MIGRATION,
+    r#"
+-- A turn ended and the user has not seen it yet (ADR 0096).
+ALTER TABLE sessions ADD COLUMN unread INTEGER NOT NULL DEFAULT 0
+    CHECK (unread IN (0, 1));
+"#,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

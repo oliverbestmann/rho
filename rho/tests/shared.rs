@@ -1922,3 +1922,56 @@ async fn cwd_commands_wait_for_the_turn() {
     .unwrap()
     .unwrap();
 }
+
+/// `_rho/seen`, like the web client sends it.
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcRequest,
+)]
+#[serde(rename_all = "camelCase")]
+#[request(method = "_rho/seen", response = SeenResponse)]
+struct Seen {
+    session_id: SessionId,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcResponse,
+)]
+struct SeenResponse {}
+
+#[tokio::test]
+async fn a_turn_makes_a_session_unread_until_a_web_client_saw_it() {
+    // A client that cannot report it counts as watching.
+    for web in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = Scripted::new(vec![answer("One."), answer("Two.")]);
+        let agent = agent(provider, &dir.path().join("sessions.db"));
+        let cwd = dir.path().to_path_buf();
+        let updates = Updates::default();
+        client!(updates)
+            .connect_with(
+                rho::server::acp::agent_in(agent, Arc::default(), web),
+                async |cx: ConnectionTo<_>| {
+                    cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                        .block_task()
+                        .await?;
+                    let unread = async || -> Result<bool, agent_client_protocol::Error> {
+                        let list = cx.send_request(ListSessionsRequest::new());
+                        let meta = list.block_task().await?.sessions[0].meta.clone();
+                        Ok(meta.is_some_and(|m| m["rho"]["unread"] == true))
+                    };
+                    let new = cx.send_request(NewSessionRequest::new(cwd));
+                    let sid = new.block_task().await?.session_id;
+                    for text in ["one", "two"] {
+                        cx.send_request(prompt(&sid, text)).block_task().await?;
+                        assert_eq!(unread().await?, web, "after {text}, web {web}");
+                        let session_id = sid.clone();
+                        cx.send_request(Seen { session_id }).block_task().await?;
+                        assert!(!unread().await?, "seen after {text}, web {web}");
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+    }
+}

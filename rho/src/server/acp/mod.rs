@@ -36,6 +36,7 @@ mod load;
 mod mcp;
 mod message;
 mod queue;
+mod seen;
 mod shell;
 mod stats;
 mod tasks;
@@ -91,6 +92,7 @@ impl State {
             terminal: self.caps.terminal_output.load(Ordering::Relaxed),
             image_refs: self.caps.image_refs.load(Ordering::Relaxed),
             share_key: self.hub.share_key.filter(|_| self.web_limits),
+            web: self.web_limits,
             ready: false,
             held: starts.then(Vec::new),
         }
@@ -133,6 +135,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
     let (queue_state, unqueue_state, image_state) = (state.clone(), state.clone(), state.clone());
     let (stats_state, usage_state) = (state.clone(), state.clone());
     let (tasks_state, stop_task_state) = (state.clone(), state.clone());
+    let seen_state = state.clone();
     let close_state = state;
 
     agent_client_protocol::Agent
@@ -346,7 +349,8 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 tokio::spawn(async move {
                     let mut session = session.lock().await;
                     let usage_before = session.usage;
-                    let result = turn(&agent, &mut session, req.prompt, registration).await;
+                    let result =
+                        turn(&agent, &mut session, &frontend, req.prompt, registration).await;
                     let usage = turn_usage(session.usage - usage_before);
                     drop(session);
                     next_queued(&agent, &hub, &sid, Some(ended_normally(&result)), Some(run));
@@ -514,6 +518,22 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 };
                 let tasks = crate::features::background_task::running(&ctx, true);
                 responder.respond(tasks::TasksResponse { tasks })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: seen::SeenRequest,
+                        responder: Responder<seen::SeenResponse>,
+                        cx: ConnectionTo<Client>| {
+                let Some((_, ctx, _)) = seen_state.hub.session(&req.session_id, seen_state.conn)
+                else {
+                    return responder
+                        .respond_with_error(Error::invalid_params().data("unknown session"));
+                };
+                cx.spawn(async move {
+                    seen::set_unread(&ctx, false).await;
+                    responder.respond(seen::SeenResponse {})
+                })
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -712,6 +732,9 @@ async fn list_sessions(
             if hub.busy(&sid) {
                 rho.insert("running".into(), true.into());
             }
+            if s.unread {
+                rho.insert("unread".into(), true.into());
+            }
             let own = own_tags.remove(&s.id).unwrap_or_default();
             let tags = crate::store::tags(own, s.project.as_deref());
             if !tags.is_empty() {
@@ -776,7 +799,7 @@ pub(super) async fn run_unprompted(
     sid: &SessionId,
     ctx: &Context,
 ) -> bool {
-    let Some((session, _, run, registration)) = hub.start_run(sid, None) else {
+    let Some((session, frontend, run, registration)) = hub.start_run(sid, None) else {
         return false;
     };
     let mut session = session.lock().await;
@@ -794,6 +817,9 @@ pub(super) async fn run_unprompted(
             Some(false)
         }
     };
+    if ended.is_some() {
+        seen::turn_ended(&session, &frontend).await;
+    }
     drop(session);
     // Nothing ran: the queue did not wait for this.
     if ended.is_some() {
@@ -816,6 +842,7 @@ async fn interrupted(session: &mut Session) {
 async fn turn(
     agent: &Agent,
     session: &mut Session,
+    frontend: &AcpFrontend,
     prompt: Vec<ContentBlock>,
     registration: AbortRegistration,
 ) -> Option<anyhow::Result<provider::StopReason>> {
@@ -827,13 +854,15 @@ async fn turn(
         }
         agent.run(session, to_content(prompt.clone())?).await
     };
-    match Abortable::new(turn, registration).await {
+    let result = match Abortable::new(turn, registration).await {
         Ok(result) => Some(result),
         Err(_aborted) => {
             interrupted(session).await;
             None
         }
-    }
+    };
+    seen::turn_ended(session, frontend).await;
+    result
 }
 
 /// For prompts while a run of the API is active, so they cannot change
@@ -905,7 +934,7 @@ fn next_queued(
         let prompt = vec![ContentBlock::Text(TextContent::new(text))];
         echo_prompt(&hub, &sid, &frontend, &prompt, None);
         let mut session = session.lock().await;
-        let result = turn(&agent, &mut session, prompt, registration).await;
+        let result = turn(&agent, &mut session, &frontend, prompt, registration).await;
         // Nobody waits for a response.
         if let Some(Err(e)) = &result {
             session

@@ -793,6 +793,11 @@ the queue as `_meta.rho.queue` in `session_info_update`. The web client
 queues here; Zed keeps its own queue. The queue is in memory only: a daemon
 restart loses it.
 
+A session whose turn ended while nobody watched is unread (ADR 0096):
+`session/list` sends `_meta.rho.unread`, and the web list marks it. The web
+client clears that with `_rho/seen {sessionId}` while the session is open on a
+visible page.
+
 `rho daemon --listen ADDR` also serves ACP on `ws://ADDR/`, for
 clients like [acp-ui](https://github.com/formulahendry/acp-ui) (web, phone).
 Each text frame carries one JSON-RPC message (several, split by newlines,

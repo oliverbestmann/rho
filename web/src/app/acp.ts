@@ -89,6 +89,9 @@ export class Acp {
   /** Sessions with a `session/prompt` from this client still running. */
   readonly prompting = signal<ReadonlySet<string>>(new Set());
 
+  /** Counts the turns that ended in the opened sessions, so lists reload. */
+  readonly turnsEnded = signal(0);
+
   /** Sessions loaded over this connection; rho keeps sending their updates. */
   private readonly opened = new Map<string, Opened>();
   /** Sessions of lost connections to the same server; loading one again sends only what it missed. */
@@ -315,6 +318,11 @@ export class Acp {
     await this.extRequest('_rho/unqueue', { sessionId, id, steer: true });
   }
 
+  /** The user sees the idle session: it is not unread anymore (ADR 0096). */
+  async seen(sessionId: string) {
+    await this.extRequest('_rho/seen', { sessionId });
+  }
+
   /** The session's background tasks with their last output line; none if that failed. */
   async tasks(sessionId: string): Promise<RunningTask[]> {
     try {
@@ -482,8 +490,13 @@ export class Acp {
     } else {
       this.buffers.get(sessionId)?.push(params);
     }
-    if (opened.loading()) opened.replay.push(params);
-    else opened.state.receive(params);
+    if (opened.loading()) {
+      opened.replay.push(params);
+      return;
+    }
+    const ran = opened.state.running();
+    opened.state.receive(params);
+    if (ran && !opened.state.running()) this.turnsEnded.update((n) => n + 1);
   }
 
   /** No connection: rho forgot what we viewed, the next visit loads again. */

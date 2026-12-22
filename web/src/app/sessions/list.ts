@@ -18,6 +18,11 @@ export function isRunning(s: acp.SessionInfo) {
   return rhoRunning(s._meta) === true;
 }
 
+/** A turn ended and the user has not seen it (ADR 0096). */
+export function isUnread(s: acp.SessionInfo) {
+  return rhoMeta(s._meta)?.['unread'] === true;
+}
+
 /** `_meta.rho.tags`: the session's tags (ADR 0083), sorted. */
 export function tagsOf(s: acp.SessionInfo): string[] {
   const tags = rhoMeta(s._meta)?.['tags'];

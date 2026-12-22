@@ -61,6 +61,8 @@ pub(super) struct Viewer {
     /// A browser: shared files get `/share/...` links signed with this key,
     /// see `web_links`.
     pub(super) share_key: Option<[u8; 32]>,
+    /// The web client: it reports what the user sees, see `watched`.
+    pub(super) web: bool,
     /// The client knows the session: it gets confirmations and forms.
     pub(super) ready: bool,
     /// Updates held while the session starts, until `ready`: a client does
@@ -563,6 +565,12 @@ impl AcpFrontend {
 
     pub(super) fn viewing(&self, conn: ConnId) -> bool {
         self.viewers.lock().unwrap().iter().any(|v| v.conn == conn)
+    }
+
+    /// A client that cannot report what the user sees (`_rho/seen`) has the
+    /// session open; that counts as watching.
+    pub(super) fn watched(&self) -> bool {
+        self.viewers.lock().unwrap().iter().any(|v| !v.web)
     }
 
     /// `conn` knows the session now: it gets the held updates (or the busy

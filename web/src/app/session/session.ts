@@ -74,6 +74,7 @@ import { Working } from './working';
     '(window:resize)': 'checkKeyboard()',
     '(document:focusin)': 'checkKeyboard()',
     '(document:focusout)': 'checkKeyboard()',
+    '(document:visibilitychange)': 'checkVisible()',
     '(diagram)': 'openDiagram($any($event).detail)',
   },
 })
@@ -118,6 +119,13 @@ export class Session {
     const o = this.opened();
     return !!o && !o.loading() && !o.error();
   });
+
+  /** The page is shown, not in a hidden tab or behind a locked screen. */
+  private readonly visible = signal(!document.hidden);
+
+  protected checkVisible() {
+    this.visible.set(!document.hidden);
+  }
 
   /** For the switcher; reloaded each time it opens. */
   protected readonly sessions = resource({
@@ -323,6 +331,12 @@ export class Session {
       const [key, draft] = [draftKey(this.id()), this.draft()];
       if (draft) localStorage.setItem(key, draft);
       else localStorage.removeItem(key);
+    });
+    // On opening, at the end of a turn and when the page is shown again (ADR 0096).
+    effect(() => {
+      const id = this.id();
+      if (this.visible() && this.ready() && !this.running())
+        untracked(() => void this.acp.seen(id));
     });
     // The project tag comes from the session list, the directory from the open session.
     effect(() => (document.title = pageTitle(this.tags(), this.cwd())));

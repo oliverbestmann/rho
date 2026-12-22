@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, resource } from '@angular/core';
+import { Component, computed, effect, inject, input, resource, untracked } from '@angular/core';
 import { Params, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatChipListboxChange, MatChipsModule } from '@angular/material/chips';
@@ -11,7 +11,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
 import { ago } from '../time';
-import { allTags, dir, hue, isRunning, matches, tagKind, tagsOf, withTags } from './list';
+import { allTags, dir, hue, isRunning, isUnread, matches, tagKind, tagsOf, withTags } from './list';
 
 @Component({
   selector: 'app-sessions',
@@ -97,10 +97,14 @@ import { allTags, dir, hue, isRunning, matches, tagKind, tagsOf, withTags } from
             <span matListItemAvatar class="avatar" aria-label="Running">
               <mat-spinner diameter="20" />
             </span>
+          } @else if (isUnread(s)) {
+            <span matListItemAvatar class="avatar unread" aria-label="Unread">
+              <mat-icon>mark_chat_unread</mat-icon>
+            </span>
           } @else {
             <span matListItemAvatar class="avatar"><mat-icon>chat_bubble</mat-icon></span>
           }
-          <span matListItemTitle>{{ s.title || 'Untitled' }}</span>
+          <span matListItemTitle [class.unread]="isUnread(s)">{{ s.title || 'Untitled' }}</span>
           <span matListItemLine [title]="s.cwd"
             >{{ dir(s.cwd) }}
             @if (sTags.length) {
@@ -169,6 +173,13 @@ import { allTags, dir, hue, isRunning, matches, tagKind, tagsOf, withTags } from
       --mat-list-list-item-leading-avatar-color: var(--mat-sys-tertiary-container);
       color: var(--mat-sys-on-tertiary-container);
     }
+    .avatar.unread {
+      --mat-list-list-item-leading-avatar-color: var(--mat-sys-primary);
+      color: var(--mat-sys-on-primary);
+    }
+    a .unread {
+      font-weight: 700;
+    }
     .time {
       font: var(--mat-sys-label-medium);
       color: var(--mat-sys-on-surface-variant);
@@ -201,6 +212,7 @@ export class Sessions {
   protected readonly dir = dir;
   protected readonly hue = hue;
   protected readonly isRunning = isRunning;
+  protected readonly isUnread = isUnread;
   protected readonly tagsOf = tagsOf;
   protected readonly tagKind = tagKind;
   protected readonly errorText = errorText;
@@ -209,6 +221,13 @@ export class Sessions {
     params: () => this.acp.agent(),
     loader: ({ params: agent }) => this.acp.listSessions(agent),
   });
+
+  constructor() {
+    // Shows the end of a turn in the open list; does nothing while the list loads.
+    effect(() => {
+      if (this.acp.turnsEnded()) untracked(() => this.sessions.reload());
+    });
+  }
 
   /** The `tag` query parameter: the tags to filter by, kept in the URL. */
   readonly tag = input<string | string[]>();
