@@ -1,0 +1,22 @@
+// One tinted section of the stats page.
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--mat-sys-corner-large);
+  background: var(--mat-sys-surface-container-low);
+}
+h2 {
+  margin: 0;
+  font: var(--mat-sys-title-medium);
+}
+.sub,
+h3 {
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+}
+h3 {
+  margin: 8px 0 0;
+}

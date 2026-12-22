@@ -13,7 +13,8 @@ import {
   weekCosts,
   weekHours,
 } from './charts';
-import { Stats, type StatsResponse } from './stats';
+import { Stats } from './stats';
+import type { StatsResponse } from './usage';
 
 describe('stats helpers', () => {
   it('parses months and falls back to the current one', () => {

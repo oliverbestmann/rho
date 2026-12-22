@@ -7,127 +7,27 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { valueOf } from '../resource';
 import {
-  BarChart,
   Calendar,
-  HOUR,
-  Heatmap,
-  LineChart,
   change,
   compareRange,
   dayBounds,
+  Heatmap,
+  MATRIX_ZONE,
   monthKey,
-  pace,
   parseMonth,
-  type Latest,
-  type Series,
 } from './charts';
-
-interface Totals {
-  cost: number;
-  requests: number;
-  sessions: number;
-  activeHours: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-}
-
-interface WindowStats {
-  peak: number;
-  highMs: number;
-  hourly: (number | null)[];
-  latest: Latest;
-}
-
-interface ProviderStats {
-  provider: string;
-  cost: number;
-  requests: number;
-  days: number[];
-  fiveHour: WindowStats | null;
-  sevenDay: WindowStats | null;
-}
-
-interface ModelStats {
-  provider: string;
-  model: string;
-  requests: number;
-  cost: number;
-  outputTokens: number;
-}
-
-interface ProjectStats {
-  /** Null for API proxy requests and deleted sessions. */
-  path: string | null;
-  requests: number;
-  cost: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  inputCost: number;
-  outputCost: number;
-  cacheReadCost: number;
-  cacheWriteCost: number;
-}
-
-/** Tokens and cost per usage type of a project. */
-export const usageTypes = (p: ProjectStats) => [
-  { label: 'Input', tokens: p.inputTokens, cost: p.inputCost },
-  { label: 'Cache write', tokens: p.cacheWriteTokens, cost: p.cacheWriteCost },
-  { label: 'Cache read', tokens: p.cacheReadTokens, cost: p.cacheReadCost },
-  { label: 'Output', tokens: p.outputTokens, cost: p.outputCost },
-];
-
-/** Cost of requests without a known price per token type. */
-export const unpriced = (p: ProjectStats) =>
-  p.cost - usageTypes(p).reduce((sum, t) => sum + t.cost, 0);
-
-/** The last segment of a path. */
-export const projectName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path;
-
-/** `_rho/stats`: a month's usage, see rho/src/acp/stats.rs. */
-export interface StatsResponse {
-  totals: Totals;
-  previous: Totals;
-  providers: ProviderStats[];
-  models: ModelStats[];
-  /** Cost per hour from the first day on. */
-  hourly: number[];
-  projects: ProjectStats[];
-  first: number | null;
-}
-
-const money = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
-const count = new Intl.NumberFormat();
-const compact = new Intl.NumberFormat(undefined, { notation: 'compact' });
-const percent = new Intl.NumberFormat(undefined, { style: 'percent' });
-const signed = new Intl.NumberFormat(undefined, { style: 'percent', signDisplay: 'exceptZero' });
-const hours = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
-const date = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-const sinceFormat = new Intl.DateTimeFormat(undefined, {
-  day: 'numeric',
-  month: 'short',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-const dateTime = new Intl.DateTimeFormat(undefined, {
-  weekday: 'short',
-  hour: 'numeric',
-  minute: '2-digit',
-});
+import { compact, count, date, hours, money, percent, signed } from './format';
+import { ModelUsage } from './model-usage';
+import { ProjectUsage } from './project-usage';
+import { ProviderUsage } from './provider-usage';
+import type { StatsResponse, Totals } from './usage';
 
 const cacheHit = (t: Totals) => {
   const all = t.inputTokens + t.cacheReadTokens + t.cacheWriteTokens;
   return all ? t.cacheReadTokens / all : 0;
 };
 
-const duration = (ms: number) => {
-  const m = Math.round(ms / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
-};
-
+/** A month's usage: what it cost, when, and by which provider, project and model. */
 @Component({
   selector: 'app-stats',
   imports: [
@@ -136,10 +36,11 @@ const duration = (ms: number) => {
     MatIconModule,
     MatProgressBarModule,
     MatToolbarModule,
-    BarChart,
     Calendar,
     Heatmap,
-    LineChart,
+    ModelUsage,
+    ProjectUsage,
+    ProviderUsage,
   ],
   template: `
     <mat-toolbar>
@@ -193,7 +94,7 @@ const duration = (ms: number) => {
         <div class="pair">
           <section class="account">
             <h2>When you work</h2>
-            <span class="sub">Cost per weekday and hour, Europe/Berlin</span>
+            <span class="sub">Cost per weekday and hour, {{ matrixZone }}</span>
             <app-heatmap [hourly]="s.hourly" [start]="days()[0]" />
           </section>
           <section class="account">
@@ -204,82 +105,15 @@ const duration = (ms: number) => {
         </div>
 
         @for (p of s.providers; track p.provider) {
-          <section class="account">
-            <h2>
-              {{ p.provider }}
-              <span class="sub"
-                >{{ money.format(p.cost) }} · {{ count.format(p.requests) }} requests</span
-              >
-            </h2>
-            <div class="chips">
-              @for (c of chips(p); track c) {
-                <span class="chip">{{ c }}</span>
-              }
-            </div>
-            @if (limits(p); as l) {
-              <h3>
-                Limits, hourly
-                @if (l.since) {
-                  · recorded since {{ l.since }}
-                }
-              </h3>
-              <app-line-chart [series]="l.series" [days]="days()" />
-            }
-            <h3>Cost per day · up to {{ money.format(max(p.days)) }}</h3>
-            <app-bar-chart [values]="p.days" [days]="days()" />
-          </section>
+          <app-provider-usage [provider]="p" [days]="days()" [current]="current()" />
         } @empty {
           <p class="note">No requests this month.</p>
         }
-
         @if (s.projects.length) {
-          <section class="account">
-            <h2>Projects</h2>
-            @for (p of s.projects; track p.path) {
-              <div class="project">
-                <div class="head">
-                  <b [title]="p.path ?? ''">{{ p.path ? projectName(p.path) : 'No session' }}</b>
-                  <span class="sub">{{ count.format(p.requests) }} requests</span>
-                  <b>{{ money.format(p.cost) }}</b>
-                </div>
-                <div class="types">
-                  @for (t of usageTypes(p); track t.label) {
-                    <div>
-                      <span class="sub">{{ t.label }}</span>
-                      <span>{{ compact.format(t.tokens) }} · {{ money.format(t.cost) }}</span>
-                    </div>
-                  }
-                </div>
-                @if (unpriced(p) > 0.005) {
-                  <span class="sub">{{ money.format(unpriced(p)) }} without a breakdown</span>
-                }
-              </div>
-            }
-          </section>
+          <app-project-usage [projects]="s.projects" />
         }
-
         @if (s.models.length) {
-          <section class="account">
-            <h2>Models</h2>
-            <table>
-              <tr>
-                <th>Model</th>
-                <th>Requests</th>
-                <th>Output</th>
-                <th>Cost</th>
-              </tr>
-              @for (m of s.models; track m.provider + m.model) {
-                <tr>
-                  <td>
-                    {{ m.model }}<br /><span class="sub">{{ m.provider }}</span>
-                  </td>
-                  <td>{{ count.format(m.requests) }}</td>
-                  <td>{{ compact.format(m.outputTokens) }}</td>
-                  <td>{{ money.format(m.cost) }}</td>
-                </tr>
-              }
-            </table>
-          </section>
+          <app-model-usage [models]="s.models" />
         }
       }
     </main>
@@ -299,8 +133,7 @@ const duration = (ms: number) => {
     }
     .note,
     .sub,
-    .label,
-    h3 {
+    .label {
       color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-body-small);
     }
@@ -331,81 +164,17 @@ const duration = (ms: number) => {
       margin: 0;
       font: var(--mat-sys-title-medium);
     }
-    h3 {
-      margin: 8px 0 0;
-    }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .chip {
-      padding: 2px 10px;
-      border-radius: 999px;
-      background: var(--mat-sys-secondary-container);
-      color: var(--mat-sys-on-secondary-container);
-      font: var(--mat-sys-label-medium);
-    }
     .pair {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
       gap: 0 16px;
-    }
-    .project {
-      padding: 8px 0;
-      border-top: 1px solid var(--mat-sys-outline-variant);
-    }
-    .project:first-of-type {
-      border-top: none;
-    }
-    .head {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-    }
-    .head .sub {
-      flex: 1;
-    }
-    .types {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-      gap: 4px 12px;
-      margin-top: 4px;
-      font: var(--mat-sys-body-medium);
-    }
-    .types div {
-      display: flex;
-      flex-direction: column;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th,
-    td {
-      padding: 6px 4px;
-      text-align: right;
-      font: var(--mat-sys-body-medium);
-    }
-    th:first-child,
-    td:first-child {
-      text-align: left;
-      overflow-wrap: anywhere;
-    }
-    th {
-      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
 export class Stats {
   protected readonly acp = inject(Acp);
   protected readonly errorText = errorText;
-  protected readonly money = money;
-  protected readonly count = count;
-  protected readonly compact = compact;
-  protected readonly projectName = projectName;
-  protected readonly usageTypes = usageTypes;
-  protected readonly unpriced = unpriced;
+  protected readonly matrixZone = MATRIX_ZONE;
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   protected readonly today = date.format(new Date());
 
@@ -481,40 +250,4 @@ export class Stats {
       },
     ];
   });
-
-  protected readonly max = (values: number[]) => Math.max(0, ...values);
-
-  /** The limit series of a provider, and when its first sample came if after the 1st. */
-  protected limits(p: ProviderStats): { series: Series[]; since: string | null } | null {
-    const windows = [
-      { label: '5 h', w: p.fiveHour },
-      { label: '7 d', w: p.sevenDay },
-    ].filter((x) => x.w);
-    if (!windows.length) return null;
-    const first = Math.min(...windows.map((x) => x.w!.hourly.findIndex((v) => v !== null)));
-    return {
-      series: windows.map((x) => ({ label: x.label, values: x.w!.hourly })),
-      since: first > 0 ? sinceFormat.format(this.days()[0] + first * HOUR) : null,
-    };
-  }
-
-  protected chips(p: ProviderStats): string[] {
-    const out: string[] = [];
-    const window = (name: string, w: WindowStats | null, ms: number) => {
-      if (!w) return;
-      out.push(`${name} peak ${percent.format(w.peak)}`);
-      if (w.highMs > 0) out.push(`${name} at 90%+ for ${duration(w.highMs)}`);
-      if (!this.current() || w.latest.resetsAt < Date.now()) return;
-      const pc = pace(w.latest, ms);
-      if (!pc) return;
-      out.push(
-        pc.full === null
-          ? `${name} pace: ${percent.format(pc.projected)} at reset`
-          : `${name} pace: 100% by ${dateTime.format(pc.full)}`,
-      );
-    };
-    window('5 h', p.fiveHour, 5 * HOUR);
-    window('7 d', p.sevenDay, 7 * 24 * HOUR);
-    return out;
-  }
 }
