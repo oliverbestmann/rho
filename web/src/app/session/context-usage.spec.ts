@@ -1,7 +1,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Acp } from '../acp';
-import { ContextUsage, type SessionUsage } from './context-usage';
+import { ContextUsage } from './context-usage';
+import type { SessionUsage } from './usage-details';
 
 describe('ContextUsage', () => {
   it('fills the ring and shows tokens, cache and all epochs when tapped', async () => {
@@ -48,7 +49,7 @@ describe('ContextUsage', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(request).toHaveBeenCalledWith('_rho/session_usage', { sessionId: 's1' });
-    const details = document.querySelector('.details')!.textContent!.replace(/\s+/g, ' ');
+    const details = document.querySelector('app-usage-details')!.textContent!.replace(/\s+/g, ' ');
     expect(details).toContain('Used30K / 1M · 3%');
     expect(details).toContain('Session$10.23');
     expect(details).toContain('History3.0 MB');
