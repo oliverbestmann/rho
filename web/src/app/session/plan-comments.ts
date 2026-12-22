@@ -5,7 +5,7 @@ import { lexer, Tokens } from 'marked';
 import { MarkdownPipe } from '../markdown';
 import { Comments, written } from '../review/drafts';
 import { Autofocus } from '../autofocus';
-import { HighlightCode } from '../highlight';
+import { Diagram, HighlightCode } from '../highlight';
 
 /** A top-level block of the plan, or one item of a list, nested ones included. */
 export interface Block {
@@ -185,6 +185,12 @@ export function planBlocks(plan: string): Block[] {
     out[out.length - 1].item!.last = true;
   }
   return out;
+}
+
+/** The index of the block of `plan` that holds the diagram, to comment on it; -1 if none does. */
+export function diagramBlock(plan: string, diagram: Diagram) {
+  const source = diagram.source?.trim();
+  return source ? planBlocks(plan).findIndex((b) => b.raw.includes(source)) : -1;
 }
 
 /** The items of `list` as blocks; an item with a nested list keeps only its own text. */

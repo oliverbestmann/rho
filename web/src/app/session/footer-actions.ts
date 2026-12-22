@@ -1,4 +1,14 @@
-import { computed, Injectable, signal, TemplateRef } from '@angular/core';
+import {
+  computed,
+  Directive,
+  effect,
+  inject,
+  Injectable,
+  input,
+  signal,
+  TemplateRef,
+  untracked,
+} from '@angular/core';
 
 interface Claim {
   actions: TemplateRef<unknown>;
@@ -26,5 +36,21 @@ export class FooterActions {
 
   release(actions: TemplateRef<unknown>) {
     this.claims.update((claims) => claims.filter((c) => c.actions !== actions));
+  }
+}
+
+/** Shows its template in the composer's place while it exists; the value is the claim's `close`, if any. */
+@Directive({ selector: 'ng-template[appFooterActions]' })
+export class FooterActionsTemplate {
+  readonly appFooterActions = input<(() => void) | ''>('');
+
+  constructor() {
+    const footer = inject(FooterActions);
+    const actions = inject<TemplateRef<unknown>>(TemplateRef);
+    effect((cleanup) => {
+      const close = this.appFooterActions() || undefined;
+      untracked(() => footer.claim(actions, close));
+      cleanup(() => footer.release(actions));
+    });
   }
 }

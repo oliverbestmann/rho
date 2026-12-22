@@ -45,6 +45,9 @@ export type Ask =
       answer(response: acp.CreateElicitationResponse): void;
     };
 
+export type PermissionAsk = Extract<Ask, { kind: 'permission' }>;
+export type FormAsk = Extract<Ask, { kind: 'form' }>;
+
 type Status = 'offline' | 'connecting' | 'online';
 
 /** Wait after a lost connection before connecting again. */
@@ -357,7 +360,7 @@ export class Acp {
    * Answers a permission request with its reject option and sends `text`
    * once the turn ended: review comments that go with "Request changes".
    */
-  async rejectWith(ask: Extract<Ask, { kind: 'permission' }>, text: string) {
+  async rejectWith(ask: PermissionAsk, text: string) {
     const reject = ask.request.options.find((o) => o.kind.startsWith('reject'));
     ask.answer({
       outcome: reject

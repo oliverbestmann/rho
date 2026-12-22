@@ -1,0 +1,31 @@
+// The line over a plan or questions: an icon and what waits for the user.
+:host {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: var(--mat-sys-body-small);
+  color: var(--mat-sys-on-surface-variant);
+}
+.head b {
+  color: var(--mat-sys-on-surface);
+  font-weight: 600;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+}
+.avatar mat-icon {
+  font-size: 17px;
+  width: 17px;
+  height: 17px;
+}

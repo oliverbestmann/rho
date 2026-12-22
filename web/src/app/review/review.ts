@@ -6,7 +6,7 @@ import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatToolbarModule } from '@angular/material/toolbar';
-import { Acp, Ask } from '../acp';
+import { Acp, PermissionAsk } from '../acp';
 import { Autofocus } from '../autofocus';
 import { loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
@@ -96,7 +96,7 @@ export class Review {
     this.acp
       .asks()
       .find(
-        (a): a is Extract<Ask, { kind: 'permission' }> =>
+        (a): a is PermissionAsk =>
           a.kind === 'permission' && a.request.toolCall.toolCallId === this.callId(),
       ),
   );
