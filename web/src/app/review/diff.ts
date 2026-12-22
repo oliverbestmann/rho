@@ -1,4 +1,5 @@
 import type { HLJSApi } from 'highlight.js';
+import { escapeHtml } from '../text';
 
 export interface DiffLine {
   kind: 'add' | 'del' | 'ctx';
@@ -137,7 +138,7 @@ export function highlightFile(hljs: HLJSApi | undefined, file: DiffFile): string
     const text = lines.map((l) => l.text).join('\n');
     return lang
       ? splitLines(hljs!.highlight(text, { language: lang, ignoreIllegals: true }).value)
-      : lines.map((l) => escape(l.text));
+      : lines.map((l) => escapeHtml(l.text));
   };
   return file.hunks.map((h) => {
     const [oldHtml, newHtml] = [
@@ -175,6 +176,3 @@ export function splitLines(html: string): string[] {
   out.push(line + '</span>'.repeat(open.length));
   return out;
 }
-
-const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
-const escape = (text: string) => text.replace(/[&<>"]/g, (c) => ESCAPES[c]);

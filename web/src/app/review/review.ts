@@ -7,6 +7,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, PermissionAsk } from '../acp';
 import { valueOf } from '../resource';
+import { fence } from '../text';
 import type { DiffFile } from './diff';
 import { diffLink, Diffs, totals } from './diffs';
 import { Comments, drafts, written } from './drafts';
@@ -138,11 +139,4 @@ export function reviewMessage(files: DiffFile[], comments: Comments) {
   const overall = comments[OVERALL]?.trim();
   if (overall) parts.push(overall);
   return `Review comments:\n\n${parts.join('\n\n')}`;
-}
-
-/** `code` in a fence longer than any backtick run in it. */
-function fence(code: string, lang: string) {
-  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((r) => r.length));
-  const f = '`'.repeat(Math.max(3, longest + 1));
-  return `${f}${lang}\n${code}\n${f}`;
 }

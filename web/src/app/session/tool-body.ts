@@ -16,6 +16,7 @@ import {
   siTypescript,
   type SimpleIcon,
 } from 'simple-icons';
+import { fence } from '../text';
 import { agentResult, blockText, imageRefs, rhoMeta, rhoTool } from './session-state';
 
 const KIND_ICONS: Record<string, string> = {
@@ -221,13 +222,6 @@ function ext(path: string) {
   const dot = name.lastIndexOf('.');
   if (dot === 0) return ''; // like .env
   return (dot > 0 ? name.slice(dot + 1) : name).toLowerCase();
-}
-
-/** `text` as a fenced code block, with a fence longer than any backtick run in it. */
-function fence(text: string, lang = '') {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((r) => r.length));
-  const f = '`'.repeat(Math.max(3, longest + 1));
-  return `${f}${lang}\n${text}\n${f}`;
 }
 
 /** The unified diff hunks of an edit, without the file header. */
