@@ -38,7 +38,7 @@ const DIFF_DAYS: i64 = 7;
 const COLUMNS: &str = "id, cwd, additional_dirs, title, model, thinking, input_tokens, \
     output_tokens, cache_read_tokens, cache_write_tokens, last_input_tokens, last_output_tokens, \
     last_cache_read_tokens, last_cache_write_tokens, cost, epoch, profile, features, \
-    extension_state, created_at, updated_at, alias_of, epoch_requests, project, unread";
+    extension_state, created_at, updated_at, alias_of, epoch_requests, project, unread, forked_from";
 
 pub const MASK: &str = "REDACTED";
 
@@ -80,15 +80,23 @@ pub struct SessionInfo {
     pub project: Option<String>,
     /// A turn ended and the user has not seen it, see `Store::set_unread`.
     pub unread: bool,
+    /// The session it is a fork of (ADR 0098).
+    pub forked_from: Option<SessionId>,
 }
 
 /// A title the model set and where its turn starts (ADR 0097).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TitleStart {
     /// `seq` of the first block of the turn; what came before has a smaller
     /// one, also in older epochs.
     pub seq: i64,
     pub title: String,
+    /// When the turn started, Unix milliseconds.
+    pub at: i64,
+    /// Prompts until the next title.
+    pub prompts: i64,
+    /// A `SetSessionTitle` call of the turn, so clients find it in their transcript.
+    pub call: Option<ToolCallId>,
 }
 
 /// Tags rho derives from the session: `project:<name>` from its project,
@@ -972,19 +980,37 @@ impl Store {
     }
 
     /// Copies stored session `id` with all its epochs, diffs, outputs and
-    /// title starts to a new session `to` with `title`, and appends `note` to its history as
-    /// a user block.
+    /// title starts to a new session `to` with `title`, and appends `notes`
+    /// to its history as user blocks. With `before`, the copy ends with the
+    /// last answer before that `seq`: a compaction after it is left out.
     pub(crate) async fn fork(
         &self,
         id: &SessionId,
         to: &SessionId,
         title: &str,
-        note: Content,
+        notes: Vec<Content>,
+        before: Option<i64>,
     ) -> Result<()> {
         let (id, to, title) = (id.clone(), to.clone(), title.to_string());
         self.call(move |c| {
             let now = now_ms();
             let tx = c.transaction()?;
+            // The epoch and time of the last answer to copy.
+            let end: Option<(i64, i64)> = match before {
+                Some(seq) => Some(
+                    tx.query_row(
+                        "SELECT epoch, created_at FROM items
+                         WHERE session_id = ?1 AND seq < ?2 AND role = 'assistant'
+                         ORDER BY seq DESC LIMIT 1",
+                        params![id, seq],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?
+                    .with_context(|| format!("session {id} has no answer before {seq}"))?,
+                ),
+                None => None,
+            };
+            let last_epoch = end.map(|(epoch, _)| epoch);
             // Every column but id, title, the timestamps and what is only about the original.
             let own = [
                 "id",
@@ -993,6 +1019,7 @@ impl Store {
                 "updated_at",
                 "alias_of",
                 "unread",
+                "forked_from",
             ];
             let copied = COLUMNS
                 .split(", ")
@@ -1001,8 +1028,8 @@ impl Store {
                 .join(", ");
             let n = tx.execute(
                 &format!(
-                    "INSERT INTO sessions (id, title, created_at, updated_at, {copied})
-                     SELECT ?2, ?3, ?4, ?4, {copied} FROM sessions WHERE id = ?1"
+                    "INSERT INTO sessions (id, title, created_at, updated_at, forked_from, {copied})
+                     SELECT ?2, ?3, ?4, ?4, ?1, {copied} FROM sessions WHERE id = ?1"
                 ),
                 params![id, to, title, now],
             )?;
@@ -1014,9 +1041,13 @@ impl Store {
                      started_at, display, created_at)
                  SELECT ?2, seq, epoch, role, block, text, tool_call_id, started_at, display,
                      created_at
-                 FROM items WHERE session_id = ?1",
-                params![id, to],
+                 FROM items WHERE session_id = ?1
+                     AND (?3 IS NULL OR seq < ?3 AND epoch <= ?4)",
+                params![id, to, before, last_epoch],
             )?;
+            if let Some((epoch, at)) = end {
+                rewind(&tx, &id, &to, epoch, at)?;
+            }
             tx.execute(
                 "INSERT INTO session_tags (session_id, tag)
                  SELECT ?2, tag FROM session_tags WHERE session_id = ?1",
@@ -1024,26 +1055,30 @@ impl Store {
             )?;
             tx.execute(
                 "INSERT INTO session_titles (session_id, seq, title)
-                 SELECT ?2, seq, title FROM session_titles WHERE session_id = ?1",
-                params![id, to],
+                 SELECT ?2, seq, title FROM session_titles
+                 WHERE session_id = ?1 AND (?3 IS NULL OR seq < ?3)",
+                params![id, to, before],
             )?;
             tx.execute(
                 "INSERT INTO diffs (session_id, tool_use_id, path, old, new, created_at)
                  SELECT ?2, tool_use_id, path, old, new, created_at
-                 FROM diffs WHERE session_id = ?1",
+                 FROM diffs WHERE session_id = ?1 AND tool_use_id IN (
+                     SELECT tool_call_id FROM items WHERE session_id = ?2)",
                 params![id, to],
             )?;
-            tx.execute(
-                "INSERT INTO items (session_id, seq, epoch, role, block, text, created_at)
-                 SELECT ?1, COALESCE(MAX(i.seq) + 1, 0), s.epoch, 'user', ?2, ?3, ?4
-                 FROM sessions s LEFT JOIN items i ON i.session_id = s.id WHERE s.id = ?1",
-                params![
-                    to,
-                    serde_json::to_string(&note)?,
-                    plain_text(std::slice::from_ref(&note)),
-                    now
-                ],
-            )?;
+            for note in &notes {
+                tx.execute(
+                    "INSERT INTO items (session_id, seq, epoch, role, block, text, created_at)
+                     SELECT ?1, COALESCE(MAX(i.seq) + 1, 0), s.epoch, 'user', ?2, ?3, ?4
+                     FROM sessions s LEFT JOIN items i ON i.session_id = s.id WHERE s.id = ?1",
+                    params![
+                        to,
+                        serde_json::to_string(note)?,
+                        plain_text(std::slice::from_ref(note)),
+                        now
+                    ],
+                )?;
+            }
             tx.commit()?;
             Ok(())
         })
@@ -1241,19 +1276,73 @@ impl Store {
     pub async fn title_starts(&self, id: &SessionId) -> Result<Vec<TitleStart>> {
         let id = id.clone();
         self.call(move |c| {
+            // Only prompts are user text, besides the summary after a compaction.
             let mut stmt = c.prepare(
-                "SELECT seq, title FROM session_titles WHERE session_id = ?1 ORDER BY seq",
+                "WITH parts AS (
+                     SELECT seq AS start, title,
+                         lead(seq, 1, 9223372036854775807) OVER (ORDER BY seq) AS end
+                     FROM session_titles WHERE session_id = ?1)
+                 SELECT start, title,
+                     COALESCE((SELECT created_at FROM items
+                         WHERE session_id = ?1 AND seq = start), 0),
+                     (SELECT COUNT(*) FROM items
+                         WHERE session_id = ?1 AND seq >= start AND seq < end
+                             AND role = 'user' AND tool_call_id IS NULL
+                             AND json_extract(block, '$.type') = 'text'
+                             AND substr(text, 1, length(?2)) <> ?2),
+                     (SELECT tool_call_id FROM items
+                         WHERE session_id = ?1 AND seq >= start AND seq < end
+                             AND role = 'assistant' AND tool_call_id IS NOT NULL
+                             AND text LIKE 'SetSessionTitle %'
+                         ORDER BY seq LIMIT 1)
+                 FROM parts ORDER BY start",
             )?;
-            let rows = stmt.query_map([&id], |r| {
+            let summary = crate::engine::compact::SUMMARY_START;
+            let rows = stmt.query_map(params![id, summary], |r| {
                 Ok(TitleStart {
                     seq: r.get(0)?,
                     title: r.get(1)?,
+                    at: r.get(2)?,
+                    prompts: r.get(3)?,
+                    call: r.get(4)?,
                 })
             })?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await
     }
+}
+
+/// Sets the state of `to`, a new copy of session `id`, back to what it was
+/// at `at` in `epoch`, as far as rho knows it: usage and cost come from the
+/// recorded requests. The original may be running a turn; the copy is not.
+fn rewind(c: &Connection, id: &SessionId, to: &SessionId, epoch: i64, at: i64) -> Result<()> {
+    c.execute(
+        "UPDATE sessions SET epoch = ?2,
+             extension_state = json_remove(extension_state, '$.\"' || ?3 || '\"')
+         WHERE id = ?1",
+        params![to, epoch, crate::engine::agent::RUNNING],
+    )?;
+    c.execute(
+        "UPDATE sessions SET (input_tokens, output_tokens, cache_read_tokens,
+                 cache_write_tokens, cost, epoch_requests) = (
+             SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(output_tokens), 0),
+                 COALESCE(SUM(cache_read_tokens), 0), COALESCE(SUM(cache_write_tokens), 0),
+                 COALESCE(SUM(cost), 0.0),
+                 COALESCE(SUM(requests) FILTER (WHERE created_at >= (
+                     SELECT MIN(created_at) FROM items WHERE session_id = ?1 AND epoch = ?3)), 0)
+             FROM requests WHERE session_id = ?2 AND created_at <= ?4),
+         (last_input_tokens, last_output_tokens, last_cache_read_tokens,
+                 last_cache_write_tokens) = (
+             SELECT COALESCE(MAX(input_tokens), 0), COALESCE(MAX(output_tokens), 0),
+                 COALESCE(MAX(cache_read_tokens), 0), COALESCE(MAX(cache_write_tokens), 0)
+             FROM (SELECT * FROM requests
+                 WHERE session_id = ?2 AND created_at <= ?4 AND NOT estimated
+                 ORDER BY id DESC LIMIT 1))
+         WHERE id = ?1",
+        params![to, id, epoch, at],
+    )?;
+    Ok(())
 }
 
 fn read_info(r: &Row) -> rusqlite::Result<Result<SessionInfo>> {
@@ -1292,6 +1381,7 @@ fn read_info(r: &Row) -> rusqlite::Result<Result<SessionInfo>> {
         alias_of: r.get("alias_of")?,
         project: r.get("project")?,
         unread: r.get("unread")?,
+        forked_from: r.get("forked_from")?,
     };
     Ok((|| {
         Ok(SessionInfo {
@@ -1439,7 +1529,7 @@ pub(crate) mod tests {
             .unwrap();
         let to = SessionId::new("f");
         store
-            .fork(&s, &to, "fork", Content::text("n"))
+            .fork(&s, &to, "fork", vec![Content::text("n")], None)
             .await
             .unwrap();
         let all = tags(&["s", "f", "none"]).await;
@@ -1449,6 +1539,7 @@ pub(crate) mod tests {
         );
         let fork = store.session(&to).await.unwrap().unwrap();
         assert_eq!(fork.project.as_deref(), Some("rho"));
+        assert_eq!(fork.forked_from, Some(s));
     }
 
     #[tokio::test]

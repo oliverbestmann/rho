@@ -1975,3 +1975,116 @@ async fn a_turn_makes_a_session_unread_until_a_web_client_saw_it() {
             .unwrap();
     }
 }
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcRequest,
+)]
+#[serde(rename_all = "camelCase")]
+#[request(method = "_rho/titles", response = TitlesResponse)]
+struct Titles {
+    session_id: SessionId,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcResponse,
+)]
+struct TitlesResponse {
+    titles: Vec<rho::store::TitleStart>,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcRequest,
+)]
+#[serde(rename_all = "camelCase")]
+#[request(method = "_rho/fork", response = ForkResponse)]
+struct Fork {
+    session_id: SessionId,
+    seq: i64,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcResponse,
+)]
+#[serde(rename_all = "camelCase")]
+struct ForkResponse {
+    session_id: SessionId,
+}
+
+#[tokio::test]
+async fn a_fork_of_a_title_goes_on_where_its_part_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_path_buf();
+    let retitle = |title: &str| {
+        vec![
+            Event::Block(Content::ToolUse {
+                id: ToolCallId::new(title),
+                name: ToolName::new("SetSessionTitle"),
+                input: serde_json::json!({"title": title}),
+            }),
+            Event::Done(StopReason::ToolUse),
+        ]
+    };
+    let provider = Scripted::new(vec![
+        retitle("One"),
+        answer("First done."),
+        retitle("Two"),
+        answer("Second done."),
+        answer("More done."),
+    ]);
+    let db = dir.path().join("sessions.db");
+    let agent = Arc::new(Agent {
+        extensions: vec![Arc::new(rho::features::session_title::SessionTitle)],
+        sessions_db: Some(Arc::new(move |_| db.clone())),
+        ..Agent::new(provider.clone(), ModelSpec::new("test", "m"))
+    });
+    let updates = Updates::default();
+    client!(updates)
+        .connect_with(
+            rho::server::acp::agent_in(agent, Arc::default(), true),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let new = cx.send_request(NewSessionRequest::new(cwd.clone()));
+                let session_id = new.block_task().await?.session_id;
+                for text in ["first", "second"] {
+                    cx.send_request(prompt(&session_id, text))
+                        .block_task()
+                        .await?;
+                }
+                let titles = cx.send_request(Titles {
+                    session_id: session_id.clone(),
+                });
+                let titles = titles.block_task().await?.titles;
+                let names: Vec<_> = titles.iter().map(|t| t.title.as_str()).collect();
+                assert_eq!(names, ["One", "Two"]);
+
+                let seq = titles[0].seq;
+                let fork = Fork { session_id, seq };
+                let from = fork.session_id.clone();
+                let fork = cx.send_request(fork).block_task().await?.session_id;
+                let list = cx.send_request(ListSessionsRequest::new());
+                let list = list.block_task().await?.sessions;
+                let info = list.iter().find(|s| s.session_id == fork).unwrap();
+                assert_eq!(info.title.as_deref(), Some("One"));
+                assert_eq!(
+                    info.meta.as_ref().unwrap()["rho"]["forkedFrom"],
+                    from.0.to_string()
+                );
+                cx.send_request(LoadSessionRequest::new(fork.clone(), cwd))
+                    .block_task()
+                    .await?;
+                cx.send_request(prompt(&fork, "more")).block_task().await?;
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    let requests = provider.requests.lock().unwrap();
+    let sent = format!("{:?}", requests.last().unwrap().messages);
+    assert!(
+        sent.contains("First done.") && sent.contains("is a fork"),
+        "{sent}"
+    );
+    assert!(!sent.contains("second"), "{sent}");
+}

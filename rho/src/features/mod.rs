@@ -24,7 +24,7 @@ pub(crate) mod review;
 pub(crate) mod ripgrep_find;
 pub(crate) mod secrets;
 pub(crate) mod session_message;
-pub(crate) mod session_title;
+pub mod session_title;
 pub(crate) mod skills;
 pub(crate) mod web_search;
 

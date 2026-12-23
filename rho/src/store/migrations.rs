@@ -255,6 +255,10 @@ CREATE TABLE session_titles (
 ) STRICT, WITHOUT ROWID;
 "#,
     TITLE_STARTS_BACKFILL,
+    r#"
+-- The session this one is a fork of (ADR 0098).
+ALTER TABLE sessions ADD COLUMN forked_from TEXT REFERENCES sessions (id) ON DELETE SET NULL;
+"#,
 ];
 
 pub(crate) const TITLE_STARTS_BACKFILL: &str = r#"

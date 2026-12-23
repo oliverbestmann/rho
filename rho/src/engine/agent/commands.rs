@@ -162,7 +162,7 @@ async fn fork(session: &mut Session) -> Result<()> {
     let note = Content::system_note(format!(
         "This session is a fork of \"{original}\". Once the user's message shows where this fork is going, give the session a new title that fits it."
     ));
-    store.fork(from, &id, &title, note).await?;
+    store.fork(from, &id, &title, vec![note], None).await?;
     // The web client's route; links in notes open in a new tab.
     let text = title.replace('[', "\\[").replace(']', "\\]");
     reply(

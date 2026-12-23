@@ -40,6 +40,7 @@ mod seen;
 mod shell;
 mod stats;
 mod tasks;
+mod titles;
 mod update;
 
 use config::{PROFILE_OPTION, config_options, set_config};
@@ -136,6 +137,8 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
     let (stats_state, usage_state) = (state.clone(), state.clone());
     let (tasks_state, stop_task_state) = (state.clone(), state.clone());
     let seen_state = state.clone();
+    let titles_state = state.clone();
+    let fork_state = state.clone();
     let close_state = state;
 
     agent_client_protocol::Agent
@@ -538,6 +541,36 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
             agent_client_protocol::on_receive_request!(),
         )
         .on_receive_request(
+            async move |req: titles::TitlesRequest,
+                        responder: Responder<titles::TitlesResponse>,
+                        cx: ConnectionTo<Client>| {
+                let state = titles_state.clone();
+                cx.spawn(async move {
+                    match titles::titles(&state.hub, state.conn, req).await {
+                        Ok(r) => responder.respond(r),
+                        Err(e) => responder
+                            .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
+                    }
+                })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            async move |req: titles::ForkRequest,
+                        responder: Responder<titles::ForkResponse>,
+                        cx: ConnectionTo<Client>| {
+                let state = fork_state.clone();
+                cx.spawn(async move {
+                    match titles::fork(&state.hub, state.conn, req).await {
+                        Ok(r) => responder.respond(r),
+                        Err(e) => responder
+                            .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
+                    }
+                })
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
             async move |req: tasks::CancelRequest,
                         responder: Responder<tasks::CancelResponse>,
                         _cx| {
@@ -734,6 +767,9 @@ async fn list_sessions(
             }
             if s.unread {
                 rho.insert("unread".into(), true.into());
+            }
+            if let Some(from) = &s.forked_from {
+                rho.insert("forkedFrom".into(), from.to_string().into());
             }
             let own = own_tags.remove(&s.id).unwrap_or_default();
             let tags = crate::store::tags(own, s.project.as_deref());

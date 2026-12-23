@@ -105,3 +105,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0095](0095-sub-agents.md) | Sub agents | Accepted |
 | [0096](0096-unread-sessions.md) | Unread sessions | Accepted |
 | [0097](0097-record-where-titles-start.md) | Record where each title starts | Accepted |
+| [0098](0098-jump-to-and-fork-titles.md) | Jump to a title and fork the part under it | Accepted |

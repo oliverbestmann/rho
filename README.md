@@ -799,6 +799,11 @@ A session whose turn ended while nobody watched is unread (ADR 0096):
 client clears that with `_rho/seen {sessionId}` while the session is open on a
 visible page.
 
+`_rho/titles {sessionId}` lists the titles the model set in a session, and
+`_rho/fork {sessionId, seq}` makes a new session of the conversation up to the
+end of the part under one of them (ADR 0098). The web client shows both while
+you are scrolled up. Files on disk stay as they are.
+
 `rho daemon --listen ADDR` also serves ACP on `ws://ADDR/`, for
 clients like [acp-ui](https://github.com/formulahendry/acp-ui) (web, phone).
 Each text frame carries one JSON-RPC message (several, split by newlines,
