@@ -99,6 +99,16 @@ pub struct TitleStart {
     pub call: Option<ToolCallId>,
 }
 
+/// A title that is not the session's last one: an earlier task in it (ADR 0099).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct EarlierTitle {
+    /// See `TitleStart`.
+    pub seq: i64,
+    pub title: String,
+    /// When its last answer came, Unix milliseconds.
+    pub ended_at: i64,
+}
+
 /// Tags rho derives from the session: `project:<name>` from its project,
 /// `api`, `user:<name>` and `preset:<name>` from its row in `api_sessions`,
 /// `agent` and `parent:<id>` from its row in `agent_sessions`.
@@ -484,6 +494,26 @@ impl Store {
                  WHERE session_id = ?1 AND seq >= ?2 ORDER BY seq",
             )?;
             let rows = read_blocks(&mut stmt.query(params![id, seq])?, &id)?;
+            Ok(group(rows))
+        })
+        .await
+    }
+
+    /// The messages a fork before `seq` (see `fork`) starts with: those of
+    /// its epoch and the one before.
+    pub(crate) async fn messages_before(
+        &self,
+        id: &SessionId,
+        seq: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let id = id.clone();
+        self.call(move |c| {
+            let (epoch, _) = last_said(c, &id, seq)?;
+            let mut stmt = c.prepare(
+                "SELECT seq, epoch, role, block, created_at FROM items
+                 WHERE session_id = ?1 AND seq < ?2 AND epoch IN (?3 - 1, ?3) ORDER BY seq",
+            )?;
+            let rows = read_blocks(&mut stmt.query(params![id, seq, epoch])?, &id)?;
             Ok(group(rows))
         })
         .await
@@ -981,8 +1011,8 @@ impl Store {
 
     /// Copies stored session `id` with all its epochs, diffs, outputs and
     /// title starts to a new session `to` with `title`, and appends `notes`
-    /// to its history as user blocks. With `before`, the copy ends with the
-    /// last answer before that `seq`: a compaction after it is left out.
+    /// to its history as user blocks. With `before`, the copy ends in the
+    /// epoch of `last_said`: a compaction after it is left out.
     pub(crate) async fn fork(
         &self,
         id: &SessionId,
@@ -995,21 +1025,7 @@ impl Store {
         self.call(move |c| {
             let now = now_ms();
             let tx = c.transaction()?;
-            // The epoch and time of the last answer to copy.
-            let end: Option<(i64, i64)> = match before {
-                Some(seq) => Some(
-                    tx.query_row(
-                        "SELECT epoch, created_at FROM items
-                         WHERE session_id = ?1 AND seq < ?2 AND role = 'assistant'
-                         ORDER BY seq DESC LIMIT 1",
-                        params![id, seq],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .optional()?
-                    .with_context(|| format!("session {id} has no answer before {seq}"))?,
-                ),
-                None => None,
-            };
+            let end = before.map(|seq| last_said(&tx, &id, seq)).transpose()?;
             let last_epoch = end.map(|(epoch, _)| epoch);
             // Every column but id, title, the timestamps and what is only about the original.
             let own = [
@@ -1272,6 +1288,54 @@ impl Store {
         .await
     }
 
+    /// The titles of `ids` before their last ones, oldest first. A fork has
+    /// only the title it goes on with from the original, and a title that
+    /// was forked after its part ended is missing: the fork stands for it.
+    pub(crate) async fn earlier_titles(
+        &self,
+        ids: &[SessionId],
+    ) -> Result<HashMap<SessionId, Vec<EarlierTitle>>> {
+        let ids = serde_json::to_string(ids)?;
+        self.call(move |c| {
+            // Copied items keep their time, so a fork's copied titles are
+            // the ones that start before it was made.
+            let mut stmt = c.prepare(
+                "WITH ids AS (SELECT value FROM json_each(?1)),
+                 starts AS (
+                     SELECT t.session_id, t.seq, t.title, s.forked_from, s.created_at AS made,
+                         COALESCE((SELECT created_at FROM items
+                             WHERE session_id = t.session_id AND seq = t.seq), 0) AS at
+                     FROM session_titles t JOIN sessions s ON s.id = t.session_id
+                     WHERE t.session_id IN ids OR s.forked_from IN ids),
+                 parts AS (
+                     SELECT *, lead(seq) OVER w AS end, lead(at) OVER w AS end_at,
+                         forked_from IS NOT NULL AND at <= made AS copied
+                     FROM starts WINDOW w AS (PARTITION BY session_id ORDER BY seq))
+                 SELECT session_id, seq, title, COALESCE((SELECT created_at FROM items
+                         WHERE session_id = p.session_id AND seq < p.end AND role = 'assistant'
+                         ORDER BY seq DESC LIMIT 1), at)
+                 FROM parts p
+                 WHERE session_id IN ids AND end IS NOT NULL AND NOT (copied AND end_at <= made)
+                     AND NOT EXISTS (SELECT 1 FROM parts f
+                         WHERE f.forked_from = p.session_id AND f.seq = p.seq
+                             AND f.made >= p.end_at
+                             AND f.copied AND (f.end IS NULL OR f.end_at > f.made))
+                 ORDER BY session_id, seq",
+            )?;
+            let mut titles = HashMap::<SessionId, Vec<EarlierTitle>>::new();
+            let mut rows = stmt.query([ids])?;
+            while let Some(r) = rows.next()? {
+                titles.entry(r.get(0)?).or_default().push(EarlierTitle {
+                    seq: r.get(1)?,
+                    title: r.get(2)?,
+                    ended_at: r.get(3)?,
+                });
+            }
+            Ok(titles)
+        })
+        .await
+    }
+
     /// The titles the model set in the session, oldest first.
     pub async fn title_starts(&self, id: &SessionId) -> Result<Vec<TitleStart>> {
         let id = id.clone();
@@ -1311,6 +1375,22 @@ impl Store {
         })
         .await
     }
+}
+
+/// The epoch and time of the last prompt or answer of session `id` before
+/// `seq`: tool results, notes and compaction summaries do not count.
+fn last_said(c: &Connection, id: &SessionId, seq: i64) -> Result<(i64, i64)> {
+    c.query_row(
+        "SELECT epoch, created_at FROM items
+         WHERE session_id = ?1 AND seq < ?2 AND (role = 'assistant'
+             OR json_extract(block, '$.type') IN ('text', 'image')
+                 AND substr(text, 1, length(?3)) <> ?3)
+         ORDER BY seq DESC LIMIT 1",
+        params![id, seq, crate::engine::compact::SUMMARY_START],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()?
+    .with_context(|| format!("nothing was said in session {id} before {seq}"))
 }
 
 /// Sets the state of `to`, a new copy of session `id`, back to what it was

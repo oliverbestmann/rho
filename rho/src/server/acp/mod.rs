@@ -1,7 +1,8 @@
 //! Agent Client Protocol frontend: exposes the agent loop to editors (Zed).
 
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
@@ -78,6 +79,8 @@ struct State {
     caps: ClientCaps,
     /// The web client's connection: new sessions only under `$HOME` or `/tmp`.
     web_limits: bool,
+    /// The earlier tasks the client opened, see `titles::view`.
+    views: Mutex<HashMap<SessionId, Arc<AcpFrontend>>>,
 }
 
 impl State {
@@ -124,6 +127,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
         conn: NEXT_CONN.fetch_add(1, Ordering::Relaxed),
         caps: ClientCaps::default(),
         web_limits,
+        views: Mutex::default(),
     });
     let (init_state, new_state, prompt_state, config_state, cancel_state) = (
         state.clone(),
@@ -255,6 +259,18 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 cx.clone().spawn(async move {
                     let (sid, cwd, dirs) = (req.session_id, req.cwd, req.additional_directories);
                     let replay = Replay::of_load(req.meta.as_ref());
+                    if let Some(part) = titles::parse(&sid)
+                        && let Replay::Since(since) = replay
+                    {
+                        return match titles::view(&state, &cx, &sid, part, &cwd, since).await {
+                            Ok(frontend) => {
+                                responder.respond(LoadSessionResponse::new())?;
+                                frontend.ready(state.conn);
+                                Ok(())
+                            }
+                            Err(e) => responder.respond_with_internal_error(format!("{e:#}")),
+                        };
+                    }
                     let respond = |o| LoadSessionResponse::new().config_options(o);
                     let servers = req.mcp_servers;
                     attach(
@@ -309,6 +325,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         responder: Responder<CloseSessionResponse>,
                         _cx| {
                 close_state.hub.close(&req.session_id, close_state.conn);
+                close_state.views.lock().unwrap().remove(&req.session_id);
                 responder.respond(CloseSessionResponse::new())
             },
             agent_client_protocol::on_receive_request!(),
@@ -494,10 +511,12 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
             async move |req: images::ImageRequest,
                         responder: Responder<images::ImageResponse>,
                         _cx| {
-                let image = image_state
-                    .hub
-                    .session(&req.session_id, image_state.conn)
-                    .and_then(|(_, _, frontend)| frontend.image(&req.uri));
+                let session = image_state.hub.session(&req.session_id, image_state.conn);
+                let frontend = session.map(|(_, _, frontend)| frontend).or_else(|| {
+                    let views = image_state.views.lock().unwrap();
+                    views.get(&req.session_id).cloned()
+                });
+                let image = frontend.and_then(|f| f.image(&req.uri));
                 match image {
                     Some(i) => responder.respond(images::ImageResponse {
                         mime_type: i.mime_type,
@@ -561,7 +580,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         cx: ConnectionTo<Client>| {
                 let state = fork_state.clone();
                 cx.spawn(async move {
-                    match titles::fork(&state.hub, state.conn, req).await {
+                    match titles::fork(&state.agent, &state.hub, req).await {
                         Ok(r) => responder.respond(r),
                         Err(e) => responder
                             .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
@@ -756,6 +775,7 @@ async fn list_sessions(
         .collect();
     let ids: Vec<_> = listed.iter().map(|s| s.id.clone()).collect();
     let mut own_tags = store.tags(&ids).await?;
+    let mut earlier = store.earlier_titles(&ids).await?;
     let sessions = listed
         .into_iter()
         .map(|s| {
@@ -770,6 +790,13 @@ async fn list_sessions(
             }
             if let Some(from) = &s.forked_from {
                 rho.insert("forkedFrom".into(), from.to_string().into());
+            }
+            if let Some(titles) = earlier.remove(&s.id) {
+                let titles = titles.into_iter().map(|t| {
+                    let ended_at = rfc3339(t.ended_at);
+                    serde_json::json!({ "seq": t.seq, "title": t.title, "endedAt": ended_at })
+                });
+                rho.insert("earlier".into(), titles.collect());
             }
             let own = own_tags.remove(&s.id).unwrap_or_default();
             let tags = crate::store::tags(own, s.project.as_deref());

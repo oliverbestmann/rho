@@ -802,8 +802,14 @@ visible page.
 
 `_rho/titles {sessionId}` lists the titles the model set in a session, and
 `_rho/fork {sessionId, seq}` makes a new session of the conversation up to the
-end of the part under one of them (ADR 0098). The web client shows both while
-you are scrolled up. Files on disk stay as they are.
+end of the part under one of them (ADR 0098). The web client shows the titles
+while you are scrolled up. Files on disk stay as they are.
+
+`session/list` sends the titles before a session's last one as
+`_meta.rho.earlier: [{seq, title, endedAt}]`, and the web client lists them as
+earlier tasks (ADR 0099). `session/load` with the id `<session id>~<seq>`
+replays such a task without starting a session. The web client forks it when
+you send the first message there.
 
 `rho daemon --listen ADDR` also serves ACP on `ws://ADDR/`, for
 clients like [acp-ui](https://github.com/formulahendry/acp-ui) (web, phone).

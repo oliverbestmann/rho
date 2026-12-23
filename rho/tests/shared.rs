@@ -2029,6 +2029,7 @@ async fn a_fork_of_a_title_goes_on_where_its_part_ended() {
         answer("First done."),
         retitle("Two"),
         answer("Second done."),
+        retitle("Three"),
         answer("More done."),
     ]);
     let db = dir.path().join("sessions.db");
@@ -2059,7 +2060,38 @@ async fn a_fork_of_a_title_goes_on_where_its_part_ended() {
                 let names: Vec<_> = titles.iter().map(|t| t.title.as_str()).collect();
                 assert_eq!(names, ["One", "Two"]);
 
+                // The part under the first title is an earlier task in the
+                // list. Opening it replays only that part and adds no session.
+                let earlier = async |sid: &SessionId| {
+                    let list = cx.send_request(ListSessionsRequest::new());
+                    let list = list.block_task().await?.sessions;
+                    let info = list.iter().find(|s| s.session_id == *sid).unwrap();
+                    let meta = info.meta.clone().unwrap_or_default();
+                    Ok::<_, agent_client_protocol::Error>((
+                        list.len(),
+                        meta.get("rho").and_then(|m| m.get("earlier")).cloned(),
+                    ))
+                };
                 let seq = titles[0].seq;
+                let (sessions, tasks) = earlier(&session_id).await?;
+                let tasks = tasks.unwrap();
+                assert_eq!((sessions, tasks.as_array().unwrap().len()), (1, 1));
+                assert_eq!(
+                    (&tasks[0]["title"], &tasks[0]["seq"]),
+                    (&"One".into(), &seq.into())
+                );
+                assert!(tasks[0]["endedAt"].as_str().unwrap().ends_with('Z'));
+                let view = SessionId::new(format!("{}~{seq}", session_id.0));
+                updates.lock().unwrap().clear();
+                cx.send_request(LoadSessionRequest::new(view, cwd.clone()))
+                    .block_task()
+                    .await?;
+                assert_eq!(chunks(&updates), ["user: first", "agent: First done."]);
+                assert_eq!(earlier(&session_id).await?.0, 1);
+                let bad = SessionId::new(format!("{}~{}", session_id.0, seq + 1));
+                let bad = cx.send_request(LoadSessionRequest::new(bad, cwd.clone()));
+                assert!(bad.block_task().await.is_err());
+
                 let fork = Fork { session_id, seq };
                 let from = fork.session_id.clone();
                 let fork = cx.send_request(fork).block_task().await?.session_id;
@@ -2071,10 +2103,20 @@ async fn a_fork_of_a_title_goes_on_where_its_part_ended() {
                     info.meta.as_ref().unwrap()["rho"]["forkedFrom"],
                     from.0.to_string()
                 );
+                // The fork stands for the task now.
+                assert_eq!(earlier(&from).await?, (2, None));
+                assert_eq!(earlier(&fork).await?, (2, None));
                 cx.send_request(LoadSessionRequest::new(fork.clone(), cwd))
                     .block_task()
                     .await?;
                 cx.send_request(prompt(&fork, "more")).block_task().await?;
+                // Its next task makes the copied one an earlier task of the fork.
+                let tasks = earlier(&fork).await?.1.unwrap();
+                assert_eq!(
+                    (tasks.as_array().unwrap().len(), &tasks[0]["title"]),
+                    (1, &"One".into())
+                );
+                assert_eq!(earlier(&from).await?.1, None);
                 Ok(())
             },
         )

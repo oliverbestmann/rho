@@ -292,7 +292,10 @@ pub(super) async fn record_stored(
 /// first) shows as a notice, like when it was made. Edits show their diff
 /// while it is in `diffs` (see `Store::save_diffs`), terminal calls their
 /// streamed output while it is in `outputs`.
-fn record_history(
+/// shortcut: without `AcpFrontend::tools` (`titles::view`), a `description`
+/// always is the call's title; pass the original's tools if an MCP tool
+/// looks wrong.
+pub(super) fn record_history(
     frontend: &AcpFrontend,
     messages: &[(i64, provider::Message)],
     diffs: &HashMap<ToolCallId, crate::engine::extension::Diff>,
@@ -372,7 +375,7 @@ fn record_history(
                         input,
                         description: description.as_deref(),
                         kind: tool.map_or_else(tools::ToolKind::default, |t| t.kind()),
-                        titled: tool.is_some_and(|t| t.titled()),
+                        titled: tool.map_or(frontend.tools.get().is_none(), |t| t.titled()),
                     });
                     // The result is in the next message; the output goes
                     // between, as it streamed.

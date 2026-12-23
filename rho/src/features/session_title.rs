@@ -9,7 +9,7 @@ use crate::engine::agent::TURN_START;
 use crate::engine::extension::{Context, Extension, PromptSetup, SessionSetup, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{Content, NoteType, ToolName, ToolSpec};
-use crate::store::{SessionId, Store};
+use crate::store::{SessionId, Store, TitleStart};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -80,17 +80,20 @@ impl Tool for SetSessionTitle {
     }
 }
 
+/// The title that starts at `seq`, and the `seq` its part ends before. Also
+/// the last title gets one, so a compaction at the end is left out.
+pub(crate) fn part(titles: &[TitleStart], seq: i64) -> Result<(&str, i64)> {
+    let i = titles.iter().position(|t| t.seq == seq);
+    let i = i.context("unknown title")?;
+    let end = titles.get(i + 1).map_or(i64::MAX, |next| next.seq);
+    Ok((&titles[i].title, end))
+}
+
 /// Forks session `id` at the end of the part under the title that starts at
 /// `seq` (ADR 0098). Returns the new session, which keeps that title.
 pub(crate) async fn fork_title(store: &Store, id: &SessionId, seq: i64) -> Result<SessionId> {
     let titles = store.title_starts(id).await?;
-    let i = titles
-        .iter()
-        .position(|t| t.seq == seq)
-        .context("unknown title")?;
-    let title = &titles[i].title;
-    // Also for the last title, so a compaction at the end is left out.
-    let before = titles.get(i + 1).map_or(i64::MAX, |next| next.seq);
+    let (title, before) = part(&titles, seq)?;
     let to = SessionId::generate();
     let notes = vec![
         Content::UserNote {
@@ -391,5 +394,26 @@ mod tests {
                 "{text}"
             );
         }
+
+        // A prompt after it counts, also without an answer; a note does not.
+        store
+            .call(|c| {
+                Ok(c.execute_batch(
+                    r#"INSERT INTO items (session_id, seq, epoch, role, block, text, created_at)
+                       SELECT 's', MAX(seq) + 1, 2, 'user',
+                           '{"type":"text","text":"unanswered"}', 'unanswered', MAX(created_at)
+                       FROM items WHERE session_id = 's'"#,
+                )?)
+            })
+            .await
+            .unwrap();
+        let last = fork_title(&store, &id, starts[1].seq).await.unwrap();
+        let loaded = store.load(&last).await.unwrap().unwrap();
+        let text = format!("{:?}", loaded.history);
+        assert_eq!(loaded.info.epoch, 2);
+        assert!(
+            text.contains("SUMMARY 2") && text.contains("unanswered"),
+            "{text}"
+        );
     }
 }
