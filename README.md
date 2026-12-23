@@ -347,7 +347,8 @@ streamed outputs, title starts, model, usage, profile, features and extension
 state. Only the title changes, to "fork of <title>". The fork shows up in
 the session lists; the current session stays open, and the reply links to the
 fork in the web client. The fork's history ends with a system note that goes to the
-model with the next prompt and asks it to give the fork a new title.
+model with the next prompt and asks it to give the fork a new title. If nothing was
+said since a compaction, the fork ends before it and has the full conversation.
 
 `/sessions:list` shows the 10 sessions updated last, with id, title and
 cwd. `/session:join <id>` (or a start of the id that only one session

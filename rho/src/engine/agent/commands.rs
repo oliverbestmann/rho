@@ -3,9 +3,10 @@
 
 use anyhow::{Context as _, Result, bail};
 
+use crate::engine::compact::summary_of;
 use crate::engine::extension::{CommandName, SlashCommand};
 
-use crate::provider::{Content, NoteType};
+use crate::provider::{Content, Message, NoteType};
 
 use super::{Agent, Session};
 
@@ -146,7 +147,8 @@ impl Agent {
 
 /// `/fork`: copies the saved session under a new id, titled "fork of ...".
 /// The reply, with a link for the web client, is only in this session; the
-/// fork tells the model to retitle it with the next prompt.
+/// fork tells the model to retitle it with the next prompt. If nothing was
+/// said since a compaction, the fork ends before it (ADR 0098).
 async fn fork(session: &mut Session) -> Result<()> {
     session.try_save().await?;
     let store = &session
@@ -162,7 +164,8 @@ async fn fork(session: &mut Session) -> Result<()> {
     let note = Content::system_note(format!(
         "This session is a fork of \"{original}\". Once the user's message shows where this fork is going, give the session a new title that fits it."
     ));
-    store.fork(from, &id, &title, vec![note], None).await?;
+    let before = only_summary(&session.history).then_some(i64::MAX);
+    store.fork(from, &id, &title, vec![note], before).await?;
     // The web client's route; links in notes open in a new tab.
     let text = title.replace('[', "\\[").replace(']', "\\]");
     reply(
@@ -171,6 +174,17 @@ async fn fork(session: &mut Session) -> Result<()> {
         &format!("Forked into [{text}](/session/{id})."),
     );
     Ok(())
+}
+
+/// Whether the history is a compaction summary without a prompt or an answer after it.
+fn only_summary(history: &[Message]) -> bool {
+    let [first] = history else { return false };
+    let mut said = first
+        .content
+        .iter()
+        .filter(|c| matches!(c, Content::Text { .. } | Content::Image { .. }));
+    matches!(said.next(), Some(Content::Text { text }) if summary_of(text).is_some())
+        && said.next().is_none()
 }
 
 /// How many sessions `/sessions:list` shows.

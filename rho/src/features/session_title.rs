@@ -89,7 +89,8 @@ pub(crate) async fn fork_title(store: &Store, id: &SessionId, seq: i64) -> Resul
         .position(|t| t.seq == seq)
         .context("unknown title")?;
     let title = &titles[i].title;
-    let before = titles.get(i + 1).map(|next| next.seq);
+    // Also for the last title, so a compaction at the end is left out.
+    let before = titles.get(i + 1).map_or(i64::MAX, |next| next.seq);
     let to = SessionId::generate();
     let notes = vec![
         Content::UserNote {
@@ -102,7 +103,7 @@ pub(crate) async fn fork_title(store: &Store, id: &SessionId, seq: i64) -> Resul
             "This session is a fork: it has another session's conversation up to the end of the task \"{title}\". What that session did later is missing here, but its file changes are not undone, so read files again before you rely on their earlier content."
         )),
     ];
-    store.fork(id, &to, title, notes, before).await?;
+    store.fork(id, &to, title, notes, Some(before)).await?;
     Ok(to)
 }
 
@@ -268,6 +269,10 @@ mod tests {
             ],
             retitle(&["Two", "Three"]),
             done(),
+            vec![
+                Event::TextDelta("SUMMARY 2".into()),
+                Event::Done(StopReason::EndTurn),
+            ],
         ];
         responses.reverse();
         let mut agent = Agent::new(
@@ -359,5 +364,32 @@ mod tests {
         let last = fork_title(&store, &id, starts[1].seq).await.unwrap();
         assert_eq!(store.title_starts(&last).await.unwrap(), starts);
         assert!(fork_title(&store, &id, -1).await.is_err());
+
+        // After a compaction, both forks end before it.
+        agent
+            .slash_command(&mut session, "compact", "")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(store.session(&id).await.unwrap().unwrap().epoch, 2);
+        let last = fork_title(&store, &id, starts[1].seq).await.unwrap();
+        let known = store.list(None, None, 10).await.unwrap().sessions;
+        agent
+            .slash_command(&mut session, "fork", "")
+            .await
+            .unwrap()
+            .unwrap();
+        let page = store.list(None, None, 10).await.unwrap();
+        let is_new = |s: &&crate::store::SessionInfo| known.iter().all(|k| k.id != s.id);
+        let fork = page.sessions.iter().find(is_new).unwrap();
+        for to in [&last, &fork.id] {
+            let loaded = store.load(to).await.unwrap().unwrap();
+            let text = format!("{:?}", loaded.history);
+            assert_eq!(loaded.info.epoch, 1);
+            assert!(
+                text.contains("new task") && !text.contains("SUMMARY 2"),
+                "{text}"
+            );
+        }
     }
 }

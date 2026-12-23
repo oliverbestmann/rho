@@ -23,7 +23,9 @@ and C were chosen.
 - `_rho/fork {sessionId, seq}` copies the session up to the last answer before
   the next title, and the client opens the copy. A compaction or `/clear`
   after that answer is left out: the fork gets the whole conversation of its
-  epoch, not the summary, at the price of a fuller context.
+  epoch, not the summary, at the price of a fuller context. This also holds
+  for the last title, and for `/fork` if nothing was said since a compaction.
+  After a `/clear`, `/fork` still copies the empty conversation.
 - The fork keeps the title. Usage and cost are summed from the recorded
   requests up to that answer. The user sees "Forked here", and the model gets
   a note that files are not reset.
