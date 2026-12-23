@@ -254,7 +254,73 @@ CREATE TABLE session_titles (
     PRIMARY KEY (session_id, seq)
 ) STRICT, WITHOUT ROWID;
 "#,
+    TITLE_STARTS_BACKFILL,
 ];
+
+pub(crate) const TITLE_STARTS_BACKFILL: &str = r#"
+-- Rows for titles set from 2026-12-21 (00:00 CET) until `session_titles`
+-- existed (ADR 0097), from the stored calls. The title is from the result.
+WITH calls AS (
+    SELECT c.session_id, c.seq, c.created_at,
+        substr(json_extract(r.block, '$.content'), length('Title set to: ') + 1) AS title
+    FROM sessions s
+    CROSS JOIN items c ON c.session_id = s.id
+    JOIN items r ON r.session_id = c.session_id AND r.tool_call_id = c.tool_call_id
+        AND r.seq > c.seq
+    WHERE s.updated_at >= 1797807600000
+        AND c.text LIKE 'SetSessionTitle %'
+        AND json_extract(c.block, '$.type') = 'tool_use'
+        AND json_extract(r.block, '$.content') LIKE 'Title set to: _%'
+),
+changes AS (
+    SELECT *, lag(title) OVER (PARTITION BY session_id ORDER BY seq) AS before FROM calls
+),
+-- After the report of the turn before; a cancelled turn has none.
+turns AS (
+    SELECT *, coalesce((
+        SELECT i.seq FROM items i
+        WHERE i.session_id = c.session_id AND i.seq < c.seq
+            AND json_extract(i.block, '$.type') = 'user_note'
+            AND json_extract(i.block, '$.title') LIKE 'Turn: %'
+        ORDER BY i.seq DESC LIMIT 1), -1) AS ended
+    FROM changes c
+    WHERE created_at >= 1797807600000 AND title IS NOT before
+),
+-- The last block of the prompt. Only prompts are user text, besides the
+-- summary after a compaction. A turn without a prompt starts with a note.
+prompts AS (
+    SELECT *, coalesce((
+        SELECT i.seq FROM items i
+        WHERE i.session_id = t.session_id AND i.seq > t.ended AND i.seq < t.seq
+            AND i.role = 'user' AND json_extract(i.block, '$.type') IN ('text', 'image')
+            AND i.text NOT LIKE 'The conversation history before this point was compacted%'
+        ORDER BY i.seq DESC LIMIT 1), (
+        SELECT min(i.seq) FROM items i
+        WHERE i.session_id = t.session_id AND i.seq > t.ended AND i.seq < t.seq
+            AND json_extract(i.block, '$.type') = 'system_note')) AS prompt
+    FROM turns t
+),
+-- Its first block: a prompt can have several, like text and images.
+starts AS (
+    SELECT session_id, seq AS call, title, coalesce((
+        SELECT i.seq + 1 FROM items i
+        WHERE i.session_id = p.session_id AND i.seq < p.prompt
+            AND (i.role <> 'user' OR json_extract(i.block, '$.type') NOT IN ('text', 'image'))
+        ORDER BY i.seq DESC LIMIT 1), 0) AS seq
+    FROM prompts p
+    WHERE prompt IS NOT NULL
+)
+-- The last title of a turn counts (SQLite takes `title` from the max row).
+INSERT INTO session_titles (session_id, seq, title)
+    SELECT session_id, seq, title FROM (
+        SELECT session_id, seq, title, max(call) FROM starts GROUP BY session_id, seq
+    ) n
+    WHERE NOT EXISTS (
+        SELECT 1 FROM session_titles t
+        WHERE t.session_id = n.session_id AND t.title = n.title
+    )
+    ON CONFLICT DO NOTHING;
+"#;
 
 /// The migration that adds `requests`; it is filled from turn notes once.
 pub(super) const REQUESTS_MIGRATION: usize = 12;

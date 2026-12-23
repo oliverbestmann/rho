@@ -25,6 +25,10 @@ old items, so a `seq` is a lasting position in a session.
 - Epoch and time are not in the table: the item with that `seq` has them.
 - `/fork` copies the rows, as the copied items keep their `seq`. `/redact`
   masks their titles.
+- A migration adds the rows for titles set from 2026-12-21 on. It takes the
+  title from the stored result of each `SetSessionTitle` call. The start is the
+  last prompt before the call, or the first system note after the last turn
+  report if the turn had no prompt.
 - Titles set by others are not recorded: `/clear`, `/fork`, the API, sub agents
   and `SendMessage`. No turn of the model led to them.
 
@@ -34,6 +38,5 @@ old items, so a `seq` is a lasting position in a session.
   with a smaller `seq` and take the epoch of the item at `seq`.
 - A new task steered into a running turn gets the start of that turn, not the
   position of the steering message.
-- Titles set before this change have no row. Their turns could be found by the
-  stored `SetSessionTitle` calls and the turn reports before them.
+- Titles set before 2026-12-21 have no row.
 - If the row cannot be saved, the title is still set and the daemon logs it.

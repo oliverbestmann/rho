@@ -291,5 +291,16 @@ mod tests {
         let page = store.list(None, None, 10).await.unwrap();
         let fork = page.sessions.iter().find(|s| s.id != id).unwrap();
         assert_eq!(store.title_starts(&fork.id).await.unwrap(), starts);
+
+        // The backfill finds the same starts in the stored calls.
+        store
+            .call(|c| {
+                c.execute("DELETE FROM session_titles", [])?;
+                Ok(c.execute_batch(crate::store::migrations::TITLE_STARTS_BACKFILL)?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(store.title_starts(&id).await.unwrap(), starts);
+        assert_eq!(store.title_starts(&fork.id).await.unwrap(), starts);
     }
 }
