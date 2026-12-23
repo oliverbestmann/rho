@@ -121,14 +121,11 @@ import {
             >
           }
           <span matListItemTitle [class.unread]="isUnread(s)">{{ s.title || 'Untitled' }}</span>
-          <span matListItemLine [title]="s.cwd">
-            @if (earlier) {
-              Earlier in {{ earlier }}
-            } @else {
-              {{ dir(s.cwd) }}
-              @if (sTags.length) {
-                · {{ sTags.join(', ') }}
-              }
+          <!-- No space before the text: the line would show it. -->
+          <span matListItemLine [title]="s.cwd"
+            >{{ earlier ? 'Earlier in ' + earlier : dir(s.cwd) }}
+            @if (!earlier && sTags.length) {
+              · {{ sTags.join(', ') }}
             }
           </span>
           <span matListItemMeta class="time">{{ ago(s.updatedAt) }}</span>
