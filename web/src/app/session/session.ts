@@ -24,7 +24,15 @@ import { Acp, Ask, Opened } from '../acp';
 import { Diagram, loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
 import { DiagramViewer } from './diagram-viewer';
-import { dir, forkedFrom, pageTitle, recentSessions, tagsOf } from '../sessions/list';
+import {
+  dir,
+  forkedFrom,
+  pageTitle,
+  recentSessions,
+  tagsOf,
+  taskId,
+  taskOf,
+} from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { FollowEnd } from './follow-end';
@@ -73,6 +81,9 @@ export class Session {
   readonly id = input.required<string>();
 
   protected readonly acp = inject(Acp);
+
+  /** The session and title this shows, if it is an earlier task (ADR 0099): read-only in rho. */
+  private readonly task = computed(() => taskOf(this.id()));
 
   /** Kept in localStorage per session, so it survives a reload. */
   protected readonly draft = linkedSignal(() => localStorage.getItem(draftKey(this.id())) ?? '');
@@ -150,8 +161,7 @@ export class Session {
   /** Sends a prompt so the model goes on where the turn stopped. */
   protected continueTurn() {
     if (!this.ready()) return;
-    void this.acp.prompt(this.id(), 'Continue.', []);
-    this.follow().toEnd();
+    this.prompt('Continue.');
   }
 
   /** Running background tasks, shown as a tab on the composer. */
@@ -177,7 +187,8 @@ export class Session {
 
   /** The session's tags; they come from the session list. */
   private readonly tags = computed(() => {
-    const info = valueOf(this.sessions)?.find((s) => s.sessionId === this.id());
+    const id = this.task()?.sessionId ?? this.id();
+    const info = valueOf(this.sessions)?.find((s) => s.sessionId === id);
     return info ? tagsOf(info) : [];
   });
 
@@ -236,19 +247,26 @@ export class Session {
     const id = this.tags()
       .find((t) => t.startsWith('parent:'))
       ?.slice(7);
-    if (!id) return undefined;
-    const info = valueOf(this.sessions)?.find((s) => s.sessionId === id);
-    return { id, title: info?.title || 'another session' };
+    return id && !this.task() ? { id, title: this.titleOf(id) } : undefined;
   });
 
   /** The session this one is a fork of (ADR 0098). */
   protected readonly forkedFrom = computed(() => {
-    const all = valueOf(this.sessions);
-    const info = all?.find((s) => s.sessionId === this.id());
+    const info = valueOf(this.sessions)?.find((s) => s.sessionId === this.id());
     const id = info && forkedFrom(info);
-    if (!id) return undefined;
-    return { id, title: all?.find((s) => s.sessionId === id)?.title || 'another session' };
+    return id ? { id, title: this.titleOf(id) } : undefined;
   });
+
+  /** The session this is an earlier task of (ADR 0099). */
+  protected readonly earlierIn = computed(() => {
+    const id = this.task()?.sessionId;
+    return id ? { id, title: this.titleOf(id) } : undefined;
+  });
+
+  private titleOf(sessionId: string) {
+    const info = valueOf(this.sessions)?.find((s) => s.sessionId === sessionId);
+    return info?.title || 'another session';
+  }
 
   /** The titles the model set, oldest first (ADR 0098). */
   protected readonly titles = linkedSignal<string, Title[]>({
@@ -277,19 +295,41 @@ export class Session {
     this.follow().show(`[data-title="${seq}"]`);
   }
 
-  private forking = false;
   private readonly router = inject(Router);
 
-  /** Copies the session up to the end of the part under a title and opens the copy. */
-  protected async fork(seq: number) {
-    if (this.forking) return;
-    this.forking = true;
-    const id = await this.acp.fork(this.id(), seq);
-    this.forking = false;
-    if (!id) return;
-    this.sessions.reload();
-    void this.router.navigate(['/session', id]);
+  /** Opens the part under a title on its own. */
+  protected openTask(seq: number) {
+    void this.router.navigate(['/session', taskId(this.id(), seq)]);
   }
+
+  /** The earlier task gets its first prompt: a fork is made for it. */
+  protected readonly forking = signal(false);
+
+  /** Sends a prompt to the session; one to an earlier task goes to a new fork, shown instead. */
+  private prompt(text: string, images: Image[] = []) {
+    const task = this.task();
+    if (task) void this.continueTask(task.sessionId, task.seq, text, images);
+    else void this.acp.prompt(this.id(), text, images);
+    this.follow().toEnd();
+  }
+
+  private async continueTask(sessionId: string, seq: number, text: string, images: Image[]) {
+    if (this.forking()) return;
+    this.forking.set(true);
+    const from = this.id();
+    const fork = await this.acp.fork(sessionId, seq, text, images);
+    this.forking.set(false);
+    // The draft is still there to try again.
+    if (!fork) return;
+    localStorage.removeItem(draftKey(from));
+    if (!fork.sent) localStorage.setItem(draftKey(fork.id), text);
+    // The user may have gone elsewhere meanwhile.
+    if (this.destroyed || this.id() !== from) return;
+    this.sessions.reload();
+    void this.router.navigate(['/session', fork.id], { replaceUrl: true });
+  }
+
+  private destroyed = false;
 
   /** A sub agent's first prompt: the brief its parent wrote. */
   protected readonly brief = computed<Brief | undefined>(() => {
@@ -315,10 +355,15 @@ export class Session {
       if (draft) localStorage.setItem(key, draft);
       else localStorage.removeItem(key);
     });
+    // What an earlier task shows may change, and rho keeps it only for this page.
+    effect((onCleanup) => {
+      const id = this.id();
+      if (this.task()) onCleanup(() => this.acp.closeTask(id));
+    });
     // On opening, at the end of a turn and when the page is shown again (ADR 0096).
     effect(() => {
       const id = this.id();
-      if (this.visible() && this.ready() && !this.running())
+      if (!this.task() && this.visible() && this.ready() && !this.running())
         untracked(() => void this.acp.seen(id));
     });
     // On opening, when the model set a title, and at the end of a turn.
@@ -326,7 +371,7 @@ export class Session {
       const id = this.id();
       this.title();
       this.running();
-      if (!this.ready()) return;
+      if (!this.ready() || this.task()) return;
       untracked(async () => {
         const titles = await this.acp.titles(id);
         if (this.id() === id) this.titles.set(titles);
@@ -334,7 +379,10 @@ export class Session {
     });
     // The project tag comes from the session list, the directory from the open session.
     effect(() => (document.title = pageTitle(this.tags(), this.cwd())));
-    destroyRef.onDestroy(() => (document.title = 'rho'));
+    destroyRef.onDestroy(() => {
+      document.title = 'rho';
+      this.destroyed = true;
+    });
     afterNextRender(() => void loadHighlighter()); // in the background, not waited for
   }
 
@@ -344,14 +392,12 @@ export class Session {
     const images = this.images();
     // rho queues text only, so images wait for the turn to end.
     if (!this.ready() || (!text && !images.length) || (images.length && this.running())) return;
-    this.draft.set('');
-    this.images.set([]);
-    if (this.running()) {
-      void this.acp.enqueue(this.id(), text);
-    } else {
-      void this.acp.prompt(this.id(), text, images);
-      this.follow().toEnd();
+    if (!this.task()) {
+      this.draft.set('');
+      this.images.set([]);
     }
+    if (this.running()) void this.acp.enqueue(this.id(), text);
+    else this.prompt(text, images);
   }
 
   protected sendNow(queued: Queued) {

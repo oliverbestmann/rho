@@ -17,7 +17,7 @@ import { blockText, rhoMeta, RunningTask, SessionState } from './session/session
 import type { Title } from './session/titles';
 import { cursorOf, HistoryDb } from './session/history-db';
 import type { Image } from './session/composer';
-import { listSessions } from './sessions/list';
+import { listSessions, taskOf } from './sessions/list';
 import { mock } from './dev/mock';
 
 /** A session loaded over the current connection; its state follows the updates. */
@@ -205,8 +205,19 @@ export class Acp {
     return all;
   }
 
-  /** A session's directory and title, from the list if not known yet. */
-  private async info(agent: acp.ClientContext, sessionId: string) {
+  /**
+   * A session's directory and title, from the list if not known yet. For an earlier task those of
+   * its session, without the title: rho sends the task's.
+   */
+  private async info(
+    agent: acp.ClientContext,
+    sessionId: string,
+  ): Promise<acp.SessionInfo | undefined> {
+    const task = taskOf(sessionId);
+    if (task) {
+      const info = await this.info(agent, task.sessionId);
+      return info && { ...info, title: undefined };
+    }
     if (!this.infos.has(sessionId)) await this.listSessions(agent).catch(() => undefined);
     return this.infos.get(sessionId);
   }
@@ -246,7 +257,8 @@ export class Acp {
     }
     state.cwd.set(info.cwd);
     if (!state.title()) state.title.set(info.title ?? undefined);
-    if (restore) {
+    // rho reads an earlier task anew each time, so no copy of it is kept.
+    if (restore && !taskOf(sessionId)) {
       const kept = await this.history.load(this.key(sessionId), WINDOW);
       if (kept.cursor) {
         state.restore(kept.entries, kept.more);
@@ -339,16 +351,37 @@ export class Acp {
     }
   }
 
-  /** Forks the part under a title; returns the new session, undefined if that failed. */
-  async fork(sessionId: string, seq: number) {
+  /**
+   * Forks the part under a title and sends the fork a prompt. Returns the new
+   * session, loaded, and whether the prompt was sent; undefined if it could
+   * not be made.
+   */
+  async fork(sessionId: string, seq: number, text: string, images: Image[]) {
+    const agent = this.agent();
+    if (!agent) return undefined;
     try {
-      const r = (await this.agent()?.request('_rho/fork', { sessionId, seq })) as
-        { sessionId: string } | undefined;
-      return r?.sessionId;
+      const r = (await agent.request('_rho/fork', { sessionId, seq })) as { sessionId: string };
+      const id = r.sessionId;
+      const opened = this.session(agent, id);
+      await this.until(() => !opened.loading());
+      const sent = !opened.error();
+      if (sent) void this.prompt(id, text, images);
+      return { id, sent };
     } catch (e) {
       this.report(e);
       return undefined;
     }
+  }
+
+  /** Forgets an earlier task (ADR 0099), here and in rho. */
+  closeTask(id: string) {
+    // Still loading: the updates on their way would mix with those of the next load.
+    if (this.opened.get(id)?.loading()) return;
+    this.kept.delete(id);
+    if (!this.opened.delete(id)) return;
+    this.agent()
+      ?.request(acp.methods.agent.session.close, { sessionId: id })
+      .catch(() => undefined);
   }
 
   /** The session's background tasks with their last output line; none if that failed. */
@@ -407,10 +440,14 @@ export class Acp {
   private idle(sessionId: string) {
     const state = this.opened.get(sessionId)?.state;
     // shortcut: waits forever if the connection drops first, the prompt is then lost.
+    return this.until(() => !this.prompting().has(sessionId) && !state?.running());
+  }
+
+  private until(reached: () => boolean) {
     return new Promise<void>((done) => {
       const ref = effect(
         () => {
-          if (this.prompting().has(sessionId) || state?.running()) return;
+          if (!reached()) return;
           ref.destroy();
           done();
         },
@@ -504,7 +541,7 @@ export class Acp {
       if (info) this.infos.set(sessionId, { ...info, cwd });
     }
     const cursor = cursorOf(params);
-    if (cursor) {
+    if (cursor && !taskOf(sessionId)) {
       // The echo of our own prompt: kept as the block it stands for.
       const echo = Object.keys(u).every((k) => k === 'sessionUpdate')
         ? this.echoes.get(sessionId)?.shift()

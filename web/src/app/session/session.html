@@ -2,6 +2,7 @@
   [hidden]="keyboard()"
   [sessionId]="id()"
   [title]="title()"
+  [earlierIn]="earlierIn()"
   [parent]="parent()"
   [forkedFrom]="forkedFrom()"
   [where]="where()"
@@ -26,7 +27,7 @@
       [running]="running()"
       [scroller]="scroller"
       (jumped)="jumpTo($event)"
-      (forked)="fork($event)"
+      (picked)="openTask($event)"
     />
   }
   <div class="scroller" [appFollowEnd]="id()" #follow="followEnd" #scroller>
@@ -58,6 +59,8 @@
         } @else if (shown()?.loading()) {
           <!-- Below the browser's copy while rho sends what is new. -->
           <app-working>Loading…</app-working>
+        } @else if (forking()) {
+          <app-working>Continuing in a new session…</app-working>
         } @else if (running() && !asks().length && !live()) {
           <app-working />
         }
@@ -96,7 +99,7 @@
       [commands]="commands()"
       [sessions]="others()"
       [running]="running()"
-      [ready]="ready()"
+      [ready]="ready() && !forking()"
       [locked]="locked()"
       (send)="send()"
       (cancel)="acp.cancel(id())"

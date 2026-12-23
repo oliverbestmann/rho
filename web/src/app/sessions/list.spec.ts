@@ -1,5 +1,16 @@
 import * as acp from '@agentclientprotocol/sdk';
-import { allTags, matches, pageTitle, recentSessions, tagKind, tagsOf, withTags } from './list';
+import {
+  allTags,
+  earlierIn,
+  matches,
+  pageTitle,
+  recentSessions,
+  tagKind,
+  tagsOf,
+  taskOf,
+  withEarlier,
+  withTags,
+} from './list';
 
 const session = (sessionId: string, tags?: unknown, title?: string): acp.SessionInfo => ({
   sessionId,
@@ -99,5 +110,23 @@ describe('pageTitle', () => {
     expect(pageTitle(['x', 'project:weaseway'], '/w/rho')).toBe('rho (weaseway)');
     expect(pageTitle([], '/w/player-service')).toBe('rho (player-service)');
     expect(pageTitle([], '')).toBe('rho');
+  });
+});
+
+describe('withEarlier', () => {
+  it('adds a row for each earlier task, sorted by when it ended', () => {
+    const task = (seq: number, title: string, endedAt: string) => ({ seq, title, endedAt });
+    const earlier = [task(0, 'One', '2026-01-01'), task(40, 'Two', '2026-01-03')];
+    const rho = { tags: ['web'], running: true, unread: true, earlier };
+    const all = [
+      { sessionId: 'a', cwd: '/w', title: 'Three', updatedAt: '2026-01-04', _meta: { rho } },
+      { sessionId: 'b', cwd: '/w', title: 'Other', updatedAt: '2026-01-02' },
+    ];
+    const rows = withEarlier(all);
+    expect(rows.map((s) => s.sessionId)).toEqual(['a', 'a~40', 'b', 'a~0']);
+    expect(rows.map(earlierIn)).toEqual([undefined, 'Three', undefined, 'Three']);
+    expect(rows[1]._meta).toEqual({ rho: { tags: ['web'], earlierIn: 'Three' } });
+    expect(taskOf('a~40')).toEqual({ sessionId: 'a', seq: 40 });
+    expect(taskOf('a')).toBeUndefined();
   });
 });

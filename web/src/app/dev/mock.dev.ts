@@ -1,4 +1,5 @@
 import type * as acp from '@agentclientprotocol/sdk';
+import { taskOf } from '../sessions/list';
 import type { RunningTask } from '../session/session-state';
 import type { Title } from '../session/titles';
 import { configOptions, Scene, scenes, Script, Step, turnFor } from './scenes';
@@ -65,6 +66,29 @@ class World {
     };
     this.sessions.set(info.sessionId, s);
     return s;
+  }
+
+  /** The session as `session/list` sends it, with its earlier tasks that have no fork. */
+  listed(s: Session): acp.SessionInfo {
+    const id = s.info.sessionId;
+    const forks = [...this.sessions.values()].filter((f) => rhoOf(f.info)['forkedFrom'] === id);
+    const titles = titlesOf(s);
+    const earlier = titles
+      .map((t, i) => ({ ...t, endedAt: new Date(titles[i + 1]?.at ?? 0).toISOString() }))
+      .slice(0, -1)
+      .filter((t) => !rhoOf(s.info)['forkedFrom'] && !forks.some((f) => f.info.title === t.title));
+    return { ...s.info, _meta: { rho: { ...rhoOf(s.info), earlier } } };
+  }
+
+  /** The title at `seq` of `sessionId` and the updates up to the end of its part. */
+  part(params: Json) {
+    const s = this.sessions.get(params['sessionId'] as string);
+    if (!s) throw new Error('Unknown session');
+    const titles = titlesOf(s);
+    const i = titles.findIndex((t) => t.seq === params['seq']);
+    if (i < 0) throw new Error('Unknown title');
+    const end = Math.max(0, titles[i + 1]?.seq ?? s.updates.length);
+    return { title: titles[i].title, updates: s.updates.slice(0, end) };
   }
 
   /** Records an update and sends it to the connections that loaded the session. */
@@ -388,7 +412,7 @@ class Connection {
           authMethods: [],
         };
       case 'session/list':
-        return { sessions: [...w.sessions.values()].map((s) => s.info) };
+        return { sessions: [...w.sessions.values()].map((s) => w.listed(s)) };
       case 'session/new': {
         const id = `mock-${Date.now().toString(36)}`;
         const s = w.add({
@@ -402,6 +426,14 @@ class Connection {
         return { sessionId: id, configOptions: s.options };
       }
       case 'session/load': {
+        const task = taskOf(params['sessionId'] as string);
+        if (task) {
+          const { title, updates } = w.part({ ...params, ...task });
+          const named: acp.SessionUpdate = { sessionUpdate: 'session_info_update', title };
+          for (const update of [...updates, named])
+            this.notify('session/update', { sessionId: params['sessionId'], update });
+          return {};
+        }
         const s = this.session(params);
         this.loaded.add(s.info.sessionId);
         for (const update of s.updates)
@@ -462,6 +494,8 @@ class Connection {
         if (params['steer']) s.steered.push(item.text);
         return {};
       }
+      case 'session/close':
+        return {};
       case '_rho/seen': {
         const s = this.session(params);
         s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), unread: false } } };
@@ -471,16 +505,15 @@ class Connection {
         return { titles: titlesOf(this.session(params)) };
       case '_rho/fork': {
         const s = this.session(params);
-        const titles = titlesOf(s);
-        const i = titles.findIndex((t) => t.seq === params['seq']);
+        const { title, updates } = w.part(params);
         const id = `fork-${Date.now().toString(36)}`;
         const fork = w.add({
           ...s.info,
           sessionId: id,
-          title: titles[i].title,
+          title,
           _meta: { rho: { tags: rhoOf(s.info)['tags'], forkedFrom: s.info.sessionId } },
         });
-        fork.updates = s.updates.slice(0, Math.max(0, titles[i + 1]?.seq ?? s.updates.length));
+        fork.updates = updates;
         const text = 'Files are as they are now.';
         await w.play(fork, [{ kind: 'notice', title: 'Forked here', text }], false);
         return { sessionId: id };

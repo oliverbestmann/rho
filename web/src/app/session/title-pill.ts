@@ -20,7 +20,7 @@ const UNDER_PILL = 64;
 /**
  * Names the title of the messages in view while the user is scrolled up
  * (ADR 0098). A tap opens the list of the session's titles, to jump to one
- * or fork the part under it.
+ * or open the part under it on its own (ADR 0099).
  */
 @Component({
   selector: 'app-title-pill',
@@ -41,11 +41,11 @@ const UNDER_PILL = 64;
       @if (inView(); as t) {
         <button
           matIconButton
-          [attr.aria-label]="'Fork ' + t.title"
-          [disabled]="!forkable(t)"
-          (click)="forked.emit(t.seq)"
+          [attr.aria-label]="'Open only ' + t.title"
+          [disabled]="!ended(t)"
+          (click)="picked.emit(t.seq)"
         >
-          <mat-icon>call_split</mat-icon>
+          <mat-icon>open_in_new</mat-icon>
         </button>
       }
     </div>
@@ -79,17 +79,17 @@ const UNDER_PILL = 64;
               <span class="detail">
                 {{ when(t) }} · {{ t.prompts }} {{ t.prompts === 1 ? 'prompt' : 'prompts' }}
                 @if (!reachable(t)) {
-                  · fork only
+                  · not loaded here
                 }
               </span>
             </button>
             <button
               matIconButton
-              [attr.aria-label]="'Fork ' + t.title"
-              [disabled]="!forkable(t)"
-              (click)="open.set(false); forked.emit(t.seq)"
+              [attr.aria-label]="'Open only ' + t.title"
+              [disabled]="!ended(t)"
+              (click)="open.set(false); picked.emit(t.seq)"
             >
-              <mat-icon>call_split</mat-icon>
+              <mat-icon>open_in_new</mat-icon>
             </button>
           </li>
         }
@@ -225,7 +225,7 @@ export class TitlePill {
   /** The list with the lines (`data-title`). */
   readonly scroller = input.required<HTMLElement>();
   readonly jumped = output<number>();
-  readonly forked = output<number>();
+  readonly picked = output<number>();
 
   protected readonly open = signal(false);
   protected readonly newestFirst = computed(() => [...this.titles()].reverse());
@@ -265,7 +265,7 @@ export class TitlePill {
     return this.placed().has(t.seq) || this.earlier();
   }
 
-  protected forkable(t: Title) {
+  protected ended(t: Title) {
     return !this.running() || t !== this.titles().at(-1);
   }
 

@@ -10,7 +10,44 @@ export async function listSessions(agent: acp.ClientContext) {
     all.push(...page.sessions);
     cursor = page.nextCursor ?? undefined;
   } while (cursor);
-  return all.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+  return byUpdate(all);
+}
+
+function byUpdate(sessions: acp.SessionInfo[]) {
+  return sessions.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+}
+
+/** The id an earlier task of a session is opened with (ADR 0099). */
+export function taskId(sessionId: string, seq: number) {
+  return `${sessionId}~${seq}`;
+}
+
+/** The session and the title's `seq` of a `taskId`, undefined for a session's id. */
+export function taskOf(id: string) {
+  const m = id.match(/^(.+)~(-?\d+)$/);
+  return m ? { sessionId: m[1], seq: Number(m[2]) } : undefined;
+}
+
+/** The current title of the session that `s`, a row from `withEarlier`, is an earlier task of. */
+export function earlierIn(s: acp.SessionInfo) {
+  const title = rhoMeta(s._meta)?.['earlierIn'];
+  return typeof title === 'string' ? title : undefined;
+}
+
+/** The sessions plus a row for each of their earlier tasks (`_meta.rho.earlier`, ADR 0099). */
+export function withEarlier(sessions: acp.SessionInfo[]) {
+  const tasks = sessions.flatMap((s) => {
+    const earlier = rhoMeta(s._meta)?.['earlier'];
+    if (!Array.isArray(earlier)) return [];
+    return (earlier as { seq: number; title: string; endedAt: string }[]).map((t) => ({
+      sessionId: taskId(s.sessionId, t.seq),
+      cwd: s.cwd,
+      title: t.title,
+      updatedAt: t.endedAt,
+      _meta: { rho: { tags: tagsOf(s), earlierIn: s.title || 'Untitled' } },
+    }));
+  });
+  return byUpdate([...sessions, ...tasks]);
 }
 
 /** A turn runs in the session. */

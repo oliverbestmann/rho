@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
@@ -24,11 +24,11 @@ import { SessionSwitcher } from './session-switcher';
         <mat-icon>arrow_back</mat-icon>
       </a>
       <div class="heading">
-        @if (parent() ?? forkedFrom(); as p) {
-          <!-- A sub agent (ADR 0095) or a fork (ADR 0098): back to the session it came from. -->
-          <a class="eyebrow" [routerLink]="['/session', p.id]"
-            ><mat-icon>{{ parent() ? 'smart_toy' : 'call_split' }}</mat-icon
-            ><span>{{ parent() ? 'Agent' : 'Fork' }} of {{ p.title }}</span
+        @if (origin(); as from) {
+          <!-- Back to the session it came from. -->
+          <a class="eyebrow" [routerLink]="['/session', from.id]"
+            ><mat-icon>{{ from.icon }}</mat-icon
+            ><span>{{ from.label }} {{ from.title }}</span
             ><mat-icon>chevron_right</mat-icon></a
           >
         }
@@ -84,7 +84,7 @@ import { SessionSwitcher } from './session-switcher';
       flex-direction: column;
       align-items: flex-start;
     }
-    /* Above the title of a sub agent or a fork: the session it came from. */
+    /* Above the title of a sub agent, a fork or an earlier task: the session it came from. */
     .eyebrow {
       display: flex;
       align-items: center;
@@ -162,10 +162,18 @@ import { SessionSwitcher } from './session-switcher';
 export class SessionToolbar {
   readonly sessionId = input.required<string>();
   readonly title = input.required<string>();
+  /** The session this is an earlier task of (ADR 0099). */
+  readonly earlierIn = input<{ id: string; title: string }>();
   /** The session that started this sub agent (ADR 0095). */
   readonly parent = input<{ id: string; title: string }>();
   /** The session this one is a fork of (ADR 0098). */
   readonly forkedFrom = input<{ id: string; title: string }>();
+  protected readonly origin = computed(() => {
+    const [earlier, parent, fork] = [this.earlierIn(), this.parent(), this.forkedFrom()];
+    if (earlier) return { ...earlier, icon: 'history', label: 'Earlier in' };
+    if (parent) return { ...parent, icon: 'smart_toy', label: 'Agent of' };
+    return fork && { ...fork, icon: 'call_split', label: 'Fork of' };
+  });
   /** The project, else the directory (ADR 0093). */
   readonly where = input('');
   readonly model = input('');

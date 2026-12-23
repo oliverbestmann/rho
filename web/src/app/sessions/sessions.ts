@@ -12,7 +12,19 @@ import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
 import { valueOf } from '../resource';
 import { ago } from '../time';
-import { allTags, dir, hue, isRunning, isUnread, matches, tagKind, tagsOf, withTags } from './list';
+import {
+  allTags,
+  dir,
+  earlierIn,
+  hue,
+  isRunning,
+  isUnread,
+  matches,
+  tagKind,
+  tagsOf,
+  withEarlier,
+  withTags,
+} from './list';
 
 @Component({
   selector: 'app-sessions',
@@ -89,6 +101,7 @@ import { allTags, dir, hue, isRunning, isUnread, matches, tagKind, tagsOf, withT
     <mat-nav-list>
       @for (s of shown(); track s.sessionId) {
         @let sTags = tagsOf(s);
+        @let earlier = earlierIn(s);
         <a mat-list-item [routerLink]="['/session', s.sessionId]" [style.--hue]="hue(s.cwd)">
           @if (waiting().has(s.sessionId)) {
             <span matListItemAvatar class="avatar waiting" aria-label="Waiting for an answer">
@@ -103,13 +116,19 @@ import { allTags, dir, hue, isRunning, isUnread, matches, tagKind, tagsOf, withT
               <mat-icon>mark_chat_unread</mat-icon>
             </span>
           } @else {
-            <span matListItemAvatar class="avatar"><mat-icon>chat_bubble</mat-icon></span>
+            <span matListItemAvatar class="avatar"
+              ><mat-icon>{{ earlier ? 'history' : 'chat_bubble' }}</mat-icon></span
+            >
           }
           <span matListItemTitle [class.unread]="isUnread(s)">{{ s.title || 'Untitled' }}</span>
-          <span matListItemLine [title]="s.cwd"
-            >{{ dir(s.cwd) }}
-            @if (sTags.length) {
-              · {{ sTags.join(', ') }}
+          <span matListItemLine [title]="s.cwd">
+            @if (earlier) {
+              Earlier in {{ earlier }}
+            } @else {
+              {{ dir(s.cwd) }}
+              @if (sTags.length) {
+                · {{ sTags.join(', ') }}
+              }
             }
           </span>
           <span matListItemMeta class="time">{{ ago(s.updatedAt) }}</span>
@@ -211,6 +230,7 @@ export class Sessions {
   private readonly router = inject(Router);
   protected readonly ago = ago;
   protected readonly dir = dir;
+  protected readonly earlierIn = earlierIn;
   protected readonly hue = hue;
   protected readonly isRunning = isRunning;
   protected readonly isUnread = isUnread;
@@ -241,7 +261,7 @@ export class Sessions {
     allTags(valueOf(this.sessions) ?? [], this.selected(), this.q()),
   );
   protected readonly shown = computed(() =>
-    withTags(valueOf(this.sessions) ?? [], this.selected()).filter((s) =>
+    withTags(withEarlier(valueOf(this.sessions) ?? []), this.selected()).filter((s) =>
       matches(s, this.q() ?? ''),
     ),
   );

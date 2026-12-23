@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { Acp } from '../acp';
 import { Autofocus } from '../autofocus';
-import { dir, hidden, tagsOf } from './list';
+import { dir, earlierIn, hidden, tagsOf, withEarlier } from './list';
 
 /** The query's characters appear in this order in `text`, like `q.*u.*e.*r.*y`; spaces are ignored. */
 export function fuzzyMatch(query: string, text: string) {
@@ -30,7 +30,7 @@ export function searchSessions(sessions: acp.SessionInfo[], query: string) {
   );
 }
 
-/** Ctrl-K opens a search over the titles, directories and tags of all sessions; Enter opens the selected one. */
+/** Ctrl-K opens a search over the titles, directories and tags of all sessions and their earlier tasks; Enter opens the selected one. */
 @Component({
   selector: 'app-quick-switch',
   imports: [Autofocus],
@@ -56,7 +56,9 @@ export function searchSessions(sessions: acp.SessionInfo[], query: string) {
               (mousedown)="go(s)"
             >
               <span>{{ s.title || 'Untitled' }}</span>
-              <span class="dir" [title]="s.cwd">{{ dir(s.cwd) }}</span>
+              <span class="dir" [title]="s.cwd"
+                >{{ earlierIn(s) ? 'earlier · ' : '' }}{{ dir(s.cwd) }}</span
+              >
             </li>
           } @empty {
             <li class="empty">{{ sessions() ? 'No match' : 'Loading…' }}</li>
@@ -128,6 +130,7 @@ export class QuickSwitch {
   private readonly acp = inject(Acp);
   private readonly router = inject(Router);
   protected readonly dir = dir;
+  protected readonly earlierIn = earlierIn;
 
   protected readonly open = signal(false);
   protected readonly query = signal('');
@@ -157,7 +160,7 @@ export class QuickSwitch {
     this.sessions.set(undefined);
     this.open.set(true);
     this.acp.listSessions(agent).then(
-      (all) => this.sessions.set(all),
+      (all) => this.sessions.set(withEarlier(all)),
       () => this.sessions.set([]),
     );
   }

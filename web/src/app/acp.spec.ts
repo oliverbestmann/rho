@@ -424,3 +424,54 @@ describe('errorText', () => {
     expect(errorText(new Event('error'))).toBe('Connection lost');
   });
 });
+
+describe('Acp earlier tasks', () => {
+  const { load, list, prompt, close } = acp.methods.agent.session;
+
+  async function setup(answers: Record<string, () => unknown> = {}) {
+    const sessions = ['s', 'f'].map((sessionId) => ({ sessionId, cwd: '/y', title: 'Now' }));
+    const request = vi.fn(async (method: string, _params?: unknown) => {
+      if (answers[method]) return answers[method]();
+      if (method === '_rho/fork') return { sessionId: 'f' };
+      return method === list ? { sessions } : { stopReason: 'end_turn' };
+    });
+    const a = TestBed.inject(Acp);
+    TestBed.tick(); // the connecting effect, which starts with an empty cache
+    const agent = { request } as unknown as acp.ClientContext;
+    a.agent.set(agent);
+    const opened = a.session(agent, 's~3');
+    await vi.waitFor(() => expect(opened.loading()).toBe(false));
+    const params = (method: string) =>
+      request.mock.calls.filter((c) => c[0] === method).map((c) => c[1]);
+    // `fork` waits with an effect.
+    const fork = async () => {
+      const done = a.fork('s', 3, 'go on', []);
+      const tick = setInterval(() => TestBed.tick(), 5);
+      return done.finally(() => clearInterval(tick));
+    };
+    return { a, opened, params, fork };
+  }
+
+  it('opens one with the directory of its session and forgets it when closed', async () => {
+    const { a, opened, params } = await setup();
+    expect(opened.state.cwd()).toBe('/y');
+    expect(opened.state.title()).toBeUndefined();
+    expect(params(load)).toEqual([{ sessionId: 's~3', cwd: '/y', mcpServers: [] }]);
+    a.closeTask('s~3');
+    expect(params(close)).toEqual([{ sessionId: 's~3' }]);
+    expect(a.session(a.agent()!, 's~3')).not.toBe(opened);
+  });
+
+  it('sends the first prompt to a fork once that is loaded', async () => {
+    const { params, fork } = await setup();
+    expect(await fork()).toEqual({ id: 'f', sent: true });
+    expect(params('_rho/fork')).toEqual([{ sessionId: 's', seq: 3 }]);
+    expect(params(prompt)).toEqual([{ sessionId: 'f', prompt: [{ type: 'text', text: 'go on' }] }]);
+  });
+
+  it('sends nothing if the fork was not made', async () => {
+    const { params, fork } = await setup({ '_rho/fork': () => Promise.reject(new Error('no')) });
+    expect(await fork()).toBeUndefined();
+    expect(params(prompt)).toEqual([]);
+  });
+});
