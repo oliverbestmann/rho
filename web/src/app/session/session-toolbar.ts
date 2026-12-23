@@ -24,10 +24,11 @@ import { SessionSwitcher } from './session-switcher';
         <mat-icon>arrow_back</mat-icon>
       </a>
       <div class="heading">
-        @if (parent(); as p) {
-          <!-- A sub agent (ADR 0095): back to the session that started it. -->
+        @if (parent() ?? forkedFrom(); as p) {
+          <!-- A sub agent (ADR 0095) or a fork (ADR 0098): back to the session it came from. -->
           <a class="eyebrow" [routerLink]="['/session', p.id]"
-            ><mat-icon>smart_toy</mat-icon><span>Agent of {{ p.title }}</span
+            ><mat-icon>{{ parent() ? 'smart_toy' : 'call_split' }}</mat-icon
+            ><span>{{ parent() ? 'Agent' : 'Fork' }} of {{ p.title }}</span
             ><mat-icon>chevron_right</mat-icon></a
           >
         }
@@ -72,6 +73,10 @@ import { SessionSwitcher } from './session-switcher';
     mat-toolbar {
       gap: 8px;
     }
+    /* The third line does not fit the usual height. */
+    mat-toolbar:has(.eyebrow) {
+      height: 72px;
+    }
     .heading {
       flex: 1;
       min-width: 0;
@@ -79,7 +84,7 @@ import { SessionSwitcher } from './session-switcher';
       flex-direction: column;
       align-items: flex-start;
     }
-    /* Above a sub agent's title: the session that started it. */
+    /* Above the title of a sub agent or a fork: the session it came from. */
     .eyebrow {
       display: flex;
       align-items: center;
@@ -159,6 +164,8 @@ export class SessionToolbar {
   readonly title = input.required<string>();
   /** The session that started this sub agent (ADR 0095). */
   readonly parent = input<{ id: string; title: string }>();
+  /** The session this one is a fork of (ADR 0098). */
+  readonly forkedFrom = input<{ id: string; title: string }>();
   /** The project, else the directory (ADR 0093). */
   readonly where = input('');
   readonly model = input('');

@@ -1,4 +1,5 @@
 import { Component, computed, input, output } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import type * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -9,6 +10,7 @@ import { Entry, imageRefs, rhoTool } from './session-state';
 import { ShownImages } from './shown-images';
 import type { Item } from './step-groups';
 import { Steps } from './steps';
+import type { Title } from './titles';
 import { ToolCard } from './tool-card';
 
 /** Items per chunk, see `Transcript.chunks`. */
@@ -24,6 +26,7 @@ export interface Brief {
 @Component({
   selector: 'app-transcript',
   imports: [
+    NgTemplateOutlet,
     AgentMessage,
     ChatMessage,
     EventLine,
@@ -34,9 +37,20 @@ export interface Brief {
     ToolCard,
   ],
   template: `
+    <ng-template #titleLine let-t>
+      <h2 class="title-line" [attr.data-title]="t.seq">
+        <mat-icon>title</mat-icon><span>{{ t.title }}</span>
+      </h2>
+    </ng-template>
     @for (chunk of chunks(); track chunk.key) {
-      @defer (on viewport; when chunk.eager) {
+      @defer (on viewport; when chunk.eager || chunk.titles.includes($any(jumpedTo()))) {
         @for (entry of chunk.items; track $index) {
+          @if (titles().get($any(entry)); as t) {
+            <ng-container
+              [ngTemplateOutlet]="titleLine"
+              [ngTemplateOutletContext]="{ $implicit: t }"
+            />
+          }
           @switch (entry.kind) {
             @case ('user') {
               @if (entry === brief()?.entry) {
@@ -83,7 +97,15 @@ export interface Brief {
           }
         }
       } @placeholder {
-        <div class="chunk-placeholder"></div>
+        <div class="chunk-placeholder">
+          <!-- The title pill reads these lines, and a jump goes to them. -->
+          @for (t of chunk.titles; track t.seq) {
+            <ng-container
+              [ngTemplateOutlet]="titleLine"
+              [ngTemplateOutletContext]="{ $implicit: t }"
+            />
+          }
+        </div>
       }
     }
   `,
@@ -99,6 +121,36 @@ export interface Brief {
     .chunk-placeholder {
       height: 500px;
     }
+    /* A new title, above the prompt that led to it (ADR 0098). */
+    .title-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      /* Under the title pill after a jump. */
+      scroll-margin-top: 56px;
+      color: var(--mat-sys-primary);
+      font: var(--mat-sys-label-large);
+      &::before,
+      &::after {
+        content: '';
+        flex: 1 0 16px;
+        height: 1px;
+        background: var(--mat-sys-outline-variant);
+      }
+      mat-icon {
+        flex: none;
+        font-size: 16px;
+        width: 16px;
+        height: 16px;
+      }
+      span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
     /* Under the line of a turn that ended early. */
     .continue {
       align-self: center;
@@ -113,6 +165,10 @@ export class Transcript {
   /** The line of a turn that ended early, which offers Continue. */
   readonly stopped = input<Item>();
   readonly brief = input<Brief>();
+  /** The titles, by the prompt their line goes above. */
+  readonly titles = input<ReadonlyMap<Entry, Title>>(new Map());
+  /** The title the user jumped to: its chunk renders at once. */
+  readonly jumpedTo = input<Title>();
   /** Continue was tapped. */
   readonly continued = output();
 
@@ -124,12 +180,15 @@ export class Transcript {
   protected readonly chunks = computed(() => {
     const items = this.items();
     const id = this.sessionId();
+    const titles = this.titles();
     const chunks = [];
     for (let start = 0; start < items.length; start += CHUNK) {
       const end = start + CHUNK;
+      const part = items.slice(start, end);
       chunks.push({
         key: `${id}:${start}`,
-        items: items.slice(start, end),
+        items: part,
+        titles: part.flatMap((item) => titles.get(item as Entry) ?? []),
         eager: end > items.length - CHUNK,
       });
     }

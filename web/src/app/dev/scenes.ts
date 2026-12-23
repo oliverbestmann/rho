@@ -103,6 +103,13 @@ function bash(command: string, title: string, output: string[], ms = 2000): Step
 
 const prompt = (text: string): Step => ({ kind: 'prompt', text });
 
+/** The turn with the call that sets the session's title, after its prompt. */
+const titled = (title: string, [first, ...rest]: Script): Script => [
+  first,
+  tool('SetSessionTitle', 'other', `Set title: ${title}`, { rawInput: { title } }, 100),
+  ...rest,
+];
+
 const AGENT_ANSWER = `\`finish_api_run\` is called in \`Api::execute\` (runs.rs:356) after each run and in \`cancel\` (runs.rs:247). On start, \`Store::open\` (store.rs:88) marks running runs failed.
 
 Not checked: a daemon killed while \`finish_api_run\` writes.`;
@@ -598,7 +605,11 @@ export function scenes(): Scene[] {
     {
       // Many chunks, to try scrolling up through deferred chunks while a turn streams.
       info: info('long', 'A long session', '/home/oliver/private/rho', 0.15, ['project:rho']),
-      history: Array.from({ length: 8 }, (_, i) => (i % 2 ? themeTurn() : mermaidTurn())),
+      history: Array.from({ length: 8 }, (_, i) => {
+        const turn = i % 2 ? themeTurn() : mermaidTurn();
+        const title = ['Draw mermaid diagrams', '', 'Match the theme', '', '', 'A long session'][i];
+        return title ? titled(title, turn) : turn;
+      }),
       live: { prompt: 'Fix the colours of sequence diagram notes.', script: longTurn() },
     },
     {

@@ -65,6 +65,11 @@ main {
   margin: auto auto 0;
   padding: 16px;
 
+  // Room for the title pill above the first entry (title-pill.ts).
+  &.titled {
+    padding-top: 56px;
+  }
+
   // A new or animating entry does not lay out the others. Not `paint`: it would clip focus rings.
   > * {
     contain: layout;

@@ -1,5 +1,6 @@
 import type * as acp from '@agentclientprotocol/sdk';
 import type { RunningTask } from '../session/session-state';
+import type { Title } from '../session/titles';
 import { configOptions, Scene, scenes, Script, Step, turnFor } from './scenes';
 
 /**
@@ -466,6 +467,24 @@ class Connection {
         s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), unread: false } } };
         return {};
       }
+      case '_rho/titles':
+        return { titles: titlesOf(this.session(params)) };
+      case '_rho/fork': {
+        const s = this.session(params);
+        const titles = titlesOf(s);
+        const i = titles.findIndex((t) => t.seq === params['seq']);
+        const id = `fork-${Date.now().toString(36)}`;
+        const fork = w.add({
+          ...s.info,
+          sessionId: id,
+          title: titles[i].title,
+          _meta: { rho: { tags: rhoOf(s.info)['tags'], forkedFrom: s.info.sessionId } },
+        });
+        fork.updates = s.updates.slice(0, Math.max(0, titles[i + 1]?.seq ?? s.updates.length));
+        const text = 'Files are as they are now.';
+        await w.play(fork, [{ kind: 'notice', title: 'Forked here', text }], false);
+        return { sessionId: id };
+      }
       case '_rho/tasks':
         return { tasks: this.session(params).tasks };
       case '_rho/task/cancel': {
@@ -480,6 +499,29 @@ class Connection {
         throw new Error(`Method not found: ${method}`);
     }
   }
+}
+
+/** The titles set in the session, and one from before the messages rho still sends. */
+function titlesOf(s: Session): Title[] {
+  const titles: Title[] = [];
+  let [prompt, at, prompts] = [0, 0, 0];
+  s.updates.forEach((u, i) => {
+    if (u.sessionUpdate === 'user_message_chunk') {
+      prompt = i;
+      if (titles.length) titles.at(-1)!.prompts = ++prompts;
+    }
+    const dated = rhoOf(u)['at'];
+    if (typeof dated === 'number') at = dated;
+    if (u.sessionUpdate !== 'tool_call' || rhoOf(u)['tool'] !== 'SetSessionTitle') return;
+    // Its own prompt was counted for the title before.
+    if (titles.length) titles.at(-1)!.prompts--;
+    prompts = 1;
+    const { title } = u.rawInput as { title: string };
+    titles.push({ seq: prompt, title, at, prompts, call: u.toolCallId });
+  });
+  if (!titles.length) return [];
+  const old = { seq: -1, title: 'An older task', at: titles[0].at - 86_400_000, prompts: 3 };
+  return [{ ...old, call: null }, ...titles];
 }
 
 /** Tasks as rho pushes them, without the last output line. */
@@ -501,7 +543,7 @@ const COMMANDS: acp.AvailableCommand[] = [
   { name: 'tags:list', description: 'List the session tags' },
 ];
 
-function rhoOf(info: acp.SessionInfo) {
+function rhoOf(info: { _meta?: Json | null }) {
   return (info._meta?.['rho'] ?? {}) as Json;
 }
 

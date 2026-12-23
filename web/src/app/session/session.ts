@@ -13,6 +13,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { Router } from '@angular/router';
 import * as acp from '@agentclientprotocol/sdk';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -23,7 +24,7 @@ import { Acp, Ask, Opened } from '../acp';
 import { Diagram, loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
 import { DiagramViewer } from './diagram-viewer';
-import { dir, pageTitle, recentSessions, tagsOf } from '../sessions/list';
+import { dir, forkedFrom, pageTitle, recentSessions, tagsOf } from '../sessions/list';
 import { AskCard } from './ask-card';
 import { Composer, Image } from './composer';
 import { FollowEnd } from './follow-end';
@@ -35,6 +36,8 @@ import type { Queued } from './session-state';
 import { SessionToolbar } from './session-toolbar';
 import { SettingsSheet } from './settings-sheet';
 import { TaskTab } from './task-tab';
+import { TitlePill } from './title-pill';
+import { placeTitles, Title } from './titles';
 import { Brief, Transcript } from './transcript';
 import { groupSteps } from './step-groups';
 import { endsTurn } from './tool-body';
@@ -54,6 +57,7 @@ import { Working } from './working';
     QueuedList,
     SessionToolbar,
     TaskTab,
+    TitlePill,
     Transcript,
     Working,
   ],
@@ -237,6 +241,56 @@ export class Session {
     return { id, title: info?.title || 'another session' };
   });
 
+  /** The session this one is a fork of (ADR 0098). */
+  protected readonly forkedFrom = computed(() => {
+    const all = valueOf(this.sessions);
+    const info = all?.find((s) => s.sessionId === this.id());
+    const id = info && forkedFrom(info);
+    if (!id) return undefined;
+    return { id, title: all?.find((s) => s.sessionId === id)?.title || 'another session' };
+  });
+
+  /** The titles the model set, oldest first (ADR 0098). */
+  protected readonly titles = linkedSignal<string, Title[]>({
+    source: this.id,
+    computation: () => [],
+  });
+  protected readonly places = computed(() =>
+    placeTitles(this.shown()?.state.entries() ?? [], this.titles()),
+  );
+  /** The titles with a line in the feed. */
+  protected readonly placed = computed(
+    () => new Set([...this.places().values()].map((t) => t.seq)),
+  );
+  protected readonly jumpedTo = signal<Title | undefined>(undefined);
+
+  /** Scrolls to a title's line; loads older messages from the browser's copy until it is there. */
+  protected async jumpTo(seq: number) {
+    const id = this.id();
+    const state = this.shown()?.state;
+    while (!this.placed().has(seq) && state?.earlier()) {
+      const before = state.entries().length;
+      await this.acp.earlier(id);
+      if (this.id() !== id || state.entries().length <= before) return;
+    }
+    this.jumpedTo.set([...this.places().values()].find((t) => t.seq === seq));
+    this.follow().show(`[data-title="${seq}"]`);
+  }
+
+  private forking = false;
+  private readonly router = inject(Router);
+
+  /** Copies the session up to the end of the part under a title and opens the copy. */
+  protected async fork(seq: number) {
+    if (this.forking) return;
+    this.forking = true;
+    const id = await this.acp.fork(this.id(), seq);
+    this.forking = false;
+    if (!id) return;
+    this.sessions.reload();
+    void this.router.navigate(['/session', id]);
+  }
+
   /** A sub agent's first prompt: the brief its parent wrote. */
   protected readonly brief = computed<Brief | undefined>(() => {
     const parent = this.parent();
@@ -266,6 +320,17 @@ export class Session {
       const id = this.id();
       if (this.visible() && this.ready() && !this.running())
         untracked(() => void this.acp.seen(id));
+    });
+    // On opening, when the model set a title, and at the end of a turn.
+    effect(() => {
+      const id = this.id();
+      this.title();
+      this.running();
+      if (!this.ready()) return;
+      untracked(async () => {
+        const titles = await this.acp.titles(id);
+        if (this.id() === id) this.titles.set(titles);
+      });
     });
     // The project tag comes from the session list, the directory from the open session.
     effect(() => (document.title = pageTitle(this.tags(), this.cwd())));

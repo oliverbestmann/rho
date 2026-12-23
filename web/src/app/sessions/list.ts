@@ -23,6 +23,12 @@ export function isUnread(s: acp.SessionInfo) {
   return rhoMeta(s._meta)?.['unread'] === true;
 }
 
+/** The id of the session `s` is a fork of (ADR 0098). */
+export function forkedFrom(s: acp.SessionInfo) {
+  const id = rhoMeta(s._meta)?.['forkedFrom'];
+  return typeof id === 'string' ? id : undefined;
+}
+
 /** `_meta.rho.tags`: the session's tags (ADR 0083), sorted. */
 export function tagsOf(s: acp.SessionInfo): string[] {
   const tags = rhoMeta(s._meta)?.['tags'];

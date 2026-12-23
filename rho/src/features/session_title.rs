@@ -67,7 +67,6 @@ impl Tool for SetSessionTitle {
             bail!("title is empty");
         }
         let changed = ctx.title().as_ref() != Some(&title);
-        ctx.set_title(&title);
         if changed
             && let Some(store) = ctx.store()
             && let Some(seq) = ctx.stored(TURN_START)
@@ -75,6 +74,8 @@ impl Tool for SetSessionTitle {
         {
             eprintln!("rho: start of title {title:?} not saved: {e:#}");
         }
+        // Last: clients ask for the titles when they get it.
+        ctx.set_title(&title);
         Ok(format!("Title set to: {title}").into())
     }
 }

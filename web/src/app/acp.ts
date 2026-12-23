@@ -14,6 +14,7 @@ import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import { Server, Settings } from './settings';
 import { blockText, rhoMeta, RunningTask, SessionState } from './session/session-state';
+import type { Title } from './session/titles';
 import { cursorOf, HistoryDb } from './session/history-db';
 import type { Image } from './session/composer';
 import { listSessions } from './sessions/list';
@@ -324,6 +325,30 @@ export class Acp {
   /** The user sees the idle session: it is not unread anymore (ADR 0096). */
   async seen(sessionId: string) {
     await this.extRequest('_rho/seen', { sessionId });
+  }
+
+  /** The titles the model set in the session, oldest first (ADR 0098); none if that failed. */
+  async titles(sessionId: string): Promise<Title[]> {
+    try {
+      const r = (await this.agent()?.request('_rho/titles', { sessionId })) as
+        { titles: Title[] } | undefined;
+      return r?.titles ?? [];
+    } catch (e) {
+      this.report(e);
+      return [];
+    }
+  }
+
+  /** Forks the part under a title; returns the new session, undefined if that failed. */
+  async fork(sessionId: string, seq: number) {
+    try {
+      const r = (await this.agent()?.request('_rho/fork', { sessionId, seq })) as
+        { sessionId: string } | undefined;
+      return r?.sessionId;
+    } catch (e) {
+      this.report(e);
+      return undefined;
+    }
   }
 
   /** The session's background tasks with their last output line; none if that failed. */

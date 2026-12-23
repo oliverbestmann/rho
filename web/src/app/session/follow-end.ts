@@ -52,6 +52,17 @@ export class FollowEnd {
     });
   }
 
+  /** Scrolls the first element that matches `selector` to the top. */
+  show(selector: string) {
+    this.atEnd.set(false);
+    // A few frames: the entries around it may only render, and grow, once in view.
+    const scroll = (frames: number) => {
+      this.el.querySelector(selector)?.scrollIntoView({ block: 'start' });
+      if (frames) requestAnimationFrame(() => scroll(frames - 1));
+    };
+    scroll(10);
+  }
+
   /** Jumps to the end, which then follows new output by itself. */
   toEnd() {
     this.atEnd.set(true);

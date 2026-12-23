@@ -116,6 +116,7 @@ const NOTICE_ICONS: [RegExp, string][] = [
   [/^Run stopped|^Interrupted/, 'stop_circle'],
   [/^rho stopped/, 'restart_alt'],
   [/^Turn:/, 'receipt_long'],
+  [/^Forked/, 'call_split'],
 ];
 
 /** The file a Read, Write or Edit is about. */

@@ -3,6 +3,7 @@
   [sessionId]="id()"
   [title]="title()"
   [parent]="parent()"
+  [forkedFrom]="forkedFrom()"
   [where]="where()"
   [model]="model()"
   [usage]="usage()"
@@ -17,9 +18,19 @@
     <button class="peek" (click)="closeKeyboard()">
       <mat-icon>arrow_back</mat-icon><span>{{ title() }}</span>
     </button>
+  } @else if (!follow.atEnd() && titles().length > 1) {
+    <app-title-pill
+      [titles]="titles()"
+      [placed]="placed()"
+      [earlier]="!!shown()?.state?.earlier()"
+      [running]="running()"
+      [scroller]="scroller"
+      (jumped)="jumpTo($event)"
+      (forked)="fork($event)"
+    />
   }
-  <div class="scroller" [appFollowEnd]="id()" #follow="followEnd">
-    <main>
+  <div class="scroller" [appFollowEnd]="id()" #follow="followEnd" #scroller>
+    <main [class.titled]="titles().length > 1">
       @if (shown()?.error(); as error) {
         <p class="error">{{ error }}</p>
       }
@@ -37,6 +48,8 @@
           [live]="live()"
           [stopped]="stopped()"
           [brief]="brief()"
+          [titles]="places()"
+          [jumpedTo]="jumpedTo()"
           (continued)="continueTurn()"
         />
         <!-- An open question is what the turn waits for, so it shows instead; steps show their own. -->
