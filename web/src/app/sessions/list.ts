@@ -34,6 +34,11 @@ export function earlierIn(s: acp.SessionInfo) {
   return typeof title === 'string' ? title : undefined;
 }
 
+/** The second line of an earlier task's row. */
+export function earlierLine(s: acp.SessionInfo) {
+  return `${projectOrDir(tagsOf(s), s.cwd)} · previous session`;
+}
+
 /** The sessions plus a row for each of their earlier tasks (`_meta.rho.earlier`, ADR 0099). */
 export function withEarlier(sessions: acp.SessionInfo[]) {
   const tasks = sessions.flatMap((s) => {
@@ -133,9 +138,14 @@ export function recentSessions(sessions: acp.SessionInfo[], current: string) {
   return shown.filter((s, i) => i < 5 || s.sessionId === current);
 }
 
+/** The session's project, else the last part of its cwd. */
+function projectOrDir(tags: string[], cwd: string) {
+  return tags.find((t) => t.startsWith('project:'))?.slice(8) || dir(cwd);
+}
+
 /** The page title of a session: `rho (<project>)`, else `rho (<last part of cwd>)`. */
 export function pageTitle(tags: string[], cwd: string) {
-  const where = tags.find((t) => t.startsWith('project:'))?.slice(8) || (cwd && dir(cwd));
+  const where = projectOrDir(tags, cwd);
   return where ? `rho (${where})` : 'rho';
 }
 

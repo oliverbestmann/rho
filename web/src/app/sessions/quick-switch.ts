@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
 import { Acp } from '../acp';
 import { Autofocus } from '../autofocus';
-import { dir, earlierIn, hidden, tagsOf, withEarlier } from './list';
+import { dir, earlierIn, earlierLine, hidden, tagsOf, withEarlier } from './list';
 
 /** The query's characters appear in this order in `text`, like `q.*u.*e.*r.*y`; spaces are ignored. */
 export function fuzzyMatch(query: string, text: string) {
@@ -56,9 +56,9 @@ export function searchSessions(sessions: acp.SessionInfo[], query: string) {
               (mousedown)="go(s)"
             >
               <span>{{ s.title || 'Untitled' }}</span>
-              <span class="dir" [title]="s.cwd"
-                >{{ earlierIn(s) ? 'earlier · ' : '' }}{{ dir(s.cwd) }}</span
-              >
+              <span class="dir" [title]="s.cwd">{{
+                earlierIn(s) ? earlierLine(s) : dir(s.cwd)
+              }}</span>
             </li>
           } @empty {
             <li class="empty">{{ sessions() ? 'No match' : 'Loading…' }}</li>
@@ -131,6 +131,7 @@ export class QuickSwitch {
   private readonly router = inject(Router);
   protected readonly dir = dir;
   protected readonly earlierIn = earlierIn;
+  protected readonly earlierLine = earlierLine;
 
   protected readonly open = signal(false);
   protected readonly query = signal('');

@@ -2,6 +2,7 @@ import * as acp from '@agentclientprotocol/sdk';
 import {
   allTags,
   earlierIn,
+  earlierLine,
   matches,
   pageTitle,
   recentSessions,
@@ -126,6 +127,10 @@ describe('withEarlier', () => {
     expect(rows.map((s) => s.sessionId)).toEqual(['a', 'a~40', 'b', 'a~0']);
     expect(rows.map(earlierIn)).toEqual([undefined, 'Three', undefined, 'Three']);
     expect(rows[1]._meta).toEqual({ rho: { tags: ['web'], earlierIn: 'Three' } });
+    expect(earlierLine(rows[1])).toBe('w · previous session');
+    expect(earlierLine({ ...rows[1], _meta: { rho: { tags: ['project:rho'] } } })).toBe(
+      'rho · previous session',
+    );
     expect(taskOf('a~40')).toEqual({ sessionId: 'a', seq: 40 });
     expect(taskOf('a')).toBeUndefined();
   });

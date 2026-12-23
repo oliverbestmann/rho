@@ -16,6 +16,7 @@ import {
   allTags,
   dir,
   earlierIn,
+  earlierLine,
   hue,
   isRunning,
   isUnread,
@@ -123,7 +124,7 @@ import {
           <span matListItemTitle [class.unread]="isUnread(s)">{{ s.title || 'Untitled' }}</span>
           <!-- No space before the text: the line would show it. -->
           <span matListItemLine [title]="s.cwd"
-            >{{ earlier ? 'Earlier in ' + earlier : dir(s.cwd) }}
+            >{{ earlier ? earlierLine(s) : dir(s.cwd) }}
             @if (!earlier && sTags.length) {
               · {{ sTags.join(', ') }}
             }
@@ -228,6 +229,7 @@ export class Sessions {
   protected readonly ago = ago;
   protected readonly dir = dir;
   protected readonly earlierIn = earlierIn;
+  protected readonly earlierLine = earlierLine;
   protected readonly hue = hue;
   protected readonly isRunning = isRunning;
   protected readonly isUnread = isUnread;
