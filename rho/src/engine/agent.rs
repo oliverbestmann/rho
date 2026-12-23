@@ -890,6 +890,8 @@ impl Agent {
         // Messages queued while idle go first, then the prompt.
         let mut content = ctx.drain_inbox();
         content.extend(prompt);
+        // Nothing new: a restarted turn that goes on.
+        let new_turn = !content.is_empty();
         // Another session may have changed the project's features, or the
         // user the config.
         crate::engine::feature::load_project_features(&ctx).await;
@@ -907,6 +909,9 @@ impl Agent {
         }
         session.push_notes();
         session.push_size_note(true);
+        if new_turn {
+            ctx.set_stored(TURN_START, session.next_seq());
+        }
         push_user(&mut session.history, setup.content);
         session.save().await;
 
@@ -1262,6 +1267,9 @@ fn open_calls(history: &[Message]) -> Vec<Content> {
 
 /// Stored while `Agent::run` runs, see `STOPPED_IN_TURN`.
 pub(crate) const RUNNING: &str = "rho.running";
+/// The `items.seq` of the first block of the latest turn (ADR 0097). Stored,
+/// so a turn that goes on after a restart keeps its start.
+pub(crate) const TURN_START: &str = "rho.turn_start";
 /// The notice on load when `RUNNING` was still set: rho stopped (a crash or a
 /// restart) during the turn.
 pub(crate) const STOPPED_IN_TURN: &str = "rho stopped during this turn";

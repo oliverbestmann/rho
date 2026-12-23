@@ -1,9 +1,11 @@
 //! Lets the model name the session with the `SetSessionTitle` tool: once at
 //! the start and again when a new task does not fit the title. Compaction
-//! tells the model the current title (see `crate::engine::compact`).
+//! tells the model the current title (see `crate::engine::compact`). Where
+//! the turn of each new title starts is stored (ADR 0097).
 
 use std::sync::Arc;
 
+use crate::engine::agent::TURN_START;
 use crate::engine::extension::{Context, Extension, PromptSetup, SessionSetup, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{Content, ToolName, ToolSpec};
@@ -63,7 +65,15 @@ impl Tool for SetSessionTitle {
         if title.is_empty() {
             bail!("title is empty");
         }
+        let changed = ctx.title().as_ref() != Some(&title);
         ctx.set_title(&title);
+        if changed
+            && let Some(store) = ctx.store()
+            && let Some(seq) = ctx.stored(TURN_START)
+            && let Err(e) = store.add_title_start(ctx.session_id(), seq, &title).await
+        {
+            eprintln!("rho: start of title {title:?} not saved: {e:#}");
+        }
         Ok(format!("Title set to: {title}").into())
     }
 }
@@ -180,5 +190,106 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    /// Answers with the responses, the last one first.
+    struct Scripted(std::sync::Mutex<Vec<Vec<Event>>>);
+
+    impl Provider for Scripted {
+        fn stream(&self, _: Request, _: &dyn Fn(&mut Value)) -> BoxStream<'static, Result<Event>> {
+            let events = self.0.lock().unwrap().pop().expect("unexpected request");
+            stream::iter(events.into_iter().map(Ok)).boxed()
+        }
+    }
+
+    /// A response that calls `SetSessionTitle` with each of `titles`.
+    fn retitle(titles: &[&str]) -> Vec<Event> {
+        let mut events: Vec<_> = titles
+            .iter()
+            .map(|title| {
+                Event::Block(Content::ToolUse {
+                    id: crate::provider::ToolCallId::new(format!("title-{title}")),
+                    name: NAME,
+                    input: json!({"title": title}),
+                })
+            })
+            .collect();
+        events.push(Event::Done(StopReason::ToolUse));
+        events
+    }
+
+    #[tokio::test]
+    async fn title_starts_are_the_first_blocks_of_their_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, cwd) = (dir.path().join("sessions.db"), dir.path().to_path_buf());
+        let done = || {
+            vec![
+                Event::TextDelta("Done.".into()),
+                Event::Done(StopReason::EndTurn),
+            ]
+        };
+        let mut responses = vec![
+            retitle(&["One"]),
+            done(),
+            // The title fits: no new start.
+            retitle(&["One"]),
+            done(),
+            // The summary of `/compact`.
+            vec![
+                Event::TextDelta("summary".into()),
+                Event::Done(StopReason::EndTurn),
+            ],
+            retitle(&["Two", "Three"]),
+            done(),
+        ];
+        responses.reverse();
+        let mut agent = Agent::new(
+            Arc::new(Scripted(responses.into())),
+            ModelSpec::new("test", "m"),
+        );
+        agent.extensions.push(Arc::new(SessionTitle));
+        agent.sessions_db = Some(Arc::new(move |_| db.clone()));
+        let mut session = agent
+            .start_session(SessionId::new("s"), &cwd, vec![], Arc::new(NoFrontend))
+            .await
+            .unwrap();
+        for prompt in ["first", "same task"] {
+            agent
+                .run(&mut session, vec![Content::text(prompt)])
+                .await
+                .unwrap();
+        }
+        agent
+            .slash_command(&mut session, "compact", "")
+            .await
+            .unwrap()
+            .unwrap();
+        agent
+            .run(&mut session, vec![Content::text("new task")])
+            .await
+            .unwrap();
+        agent
+            .slash_command(&mut session, "fork", "")
+            .await
+            .unwrap()
+            .unwrap();
+
+        let store = session.ctx.store().unwrap().clone();
+        let id = SessionId::new("s");
+        let starts = store.title_starts(&id).await.unwrap();
+        let titles: Vec<_> = starts.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(titles, ["One", "Three"]);
+        // Each start is the block of the prompt, in its own epoch.
+        for (start, epoch, prompt) in [(&starts[0], 0, "first"), (&starts[1], 1, "new task")] {
+            let from = store.messages_from(&id, start.seq).await.unwrap();
+            assert_eq!(
+                (from[0].epoch, &from[0].message.content[0]),
+                (epoch, &Content::text(prompt))
+            );
+        }
+
+        let page = store.list(None, None, 10).await.unwrap();
+        let fork = page.sessions.iter().find(|s| s.id != id).unwrap();
+        assert_eq!(store.title_starts(&fork.id).await.unwrap(), starts);
     }
 }

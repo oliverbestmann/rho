@@ -82,6 +82,15 @@ pub struct SessionInfo {
     pub unread: bool,
 }
 
+/// A title the model set and where its turn starts (ADR 0097).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TitleStart {
+    /// `seq` of the first block of the turn; what came before has a smaller
+    /// one, also in older epochs.
+    pub seq: i64,
+    pub title: String,
+}
+
 /// Tags rho derives from the session: `project:<name>` from its project,
 /// `api`, `user:<name>` and `preset:<name>` from its row in `api_sessions`,
 /// `agent` and `parent:<id>` from its row in `agent_sessions`.
@@ -919,6 +928,14 @@ impl Store {
             }
             drop(stmt);
             let mut stmt = tx.prepare(
+                "UPDATE session_titles SET title = replace(title, ?1, ?2)
+                 WHERE instr(title, ?1) > 0 RETURNING session_id",
+            )?;
+            for id in stmt.query_map([phrase.as_str(), MASK], |r| r.get(0))? {
+                sessions.insert(id?);
+            }
+            drop(stmt);
+            let mut stmt = tx.prepare(
                 "UPDATE diffs SET path = replace(path, ?1, ?2), old = replace(old, ?1, ?2),
                      new = replace(new, ?1, ?2)
                  WHERE instr(path, ?1) > 0 OR instr(old, ?1) > 0 OR instr(new, ?1) > 0
@@ -954,8 +971,8 @@ impl Store {
         .await
     }
 
-    /// Copies stored session `id` with all its epochs, diffs and outputs to
-    /// a new session `to` with `title`, and appends `note` to its history as
+    /// Copies stored session `id` with all its epochs, diffs, outputs and
+    /// title starts to a new session `to` with `title`, and appends `note` to its history as
     /// a user block.
     pub(crate) async fn fork(
         &self,
@@ -1003,6 +1020,11 @@ impl Store {
             tx.execute(
                 "INSERT INTO session_tags (session_id, tag)
                  SELECT ?2, tag FROM session_tags WHERE session_id = ?1",
+                params![id, to],
+            )?;
+            tx.execute(
+                "INSERT INTO session_titles (session_id, seq, title)
+                 SELECT ?2, seq, title FROM session_titles WHERE session_id = ?1",
                 params![id, to],
             )?;
             tx.execute(
@@ -1191,6 +1213,44 @@ impl Store {
                 params![id, title],
             )?;
             Ok(())
+        })
+        .await
+    }
+
+    /// Records that the turn starting at `seq` set `title` (ADR 0097); the
+    /// last title of a turn counts.
+    pub(crate) async fn add_title_start(
+        &self,
+        id: &SessionId,
+        seq: i64,
+        title: &str,
+    ) -> Result<()> {
+        let (id, title) = (id.clone(), title.to_string());
+        self.call(move |c| {
+            c.execute(
+                "INSERT INTO session_titles (session_id, seq, title) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (session_id, seq) DO UPDATE SET title = excluded.title",
+                params![id, seq, title],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The titles the model set in the session, oldest first.
+    pub async fn title_starts(&self, id: &SessionId) -> Result<Vec<TitleStart>> {
+        let id = id.clone();
+        self.call(move |c| {
+            let mut stmt = c.prepare(
+                "SELECT seq, title FROM session_titles WHERE session_id = ?1 ORDER BY seq",
+            )?;
+            let rows = stmt.query_map([&id], |r| {
+                Ok(TitleStart {
+                    seq: r.get(0)?,
+                    title: r.get(1)?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
         .await
     }
@@ -1531,6 +1591,7 @@ pub(crate) mod tests {
         let id = SessionId::new("s");
         store.save_state(state("s", "/w")).await.unwrap();
         store.set_title(&id, "about s3cr\"et").await.unwrap();
+        store.add_title_start(&id, 0, "old s3cr\"et").await.unwrap();
         let assistant = Message {
             role: Role::Assistant,
             content: vec![
@@ -1578,6 +1639,8 @@ pub(crate) mod tests {
         assert_eq!(all[0].message, msg(Role::User, &format!("x {MASK} y")));
         let info = store.session(&id).await.unwrap().unwrap();
         assert_eq!(info.title, Some(format!("about {MASK}")));
+        let starts = store.title_starts(&id).await.unwrap();
+        assert_eq!(starts[0].title, format!("old {MASK}"));
         // Still loads: seq is contiguous.
         assert_eq!(store.history(&id).await.unwrap().len(), 2);
         assert_eq!(store.redact("s3cr\"et").await.unwrap(), (0, 0));

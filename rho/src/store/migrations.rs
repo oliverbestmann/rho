@@ -244,6 +244,16 @@ CREATE INDEX sessions_by_project ON sessions (project, updated_at DESC)
 ALTER TABLE sessions ADD COLUMN unread INTEGER NOT NULL DEFAULT 0
     CHECK (unread IN (0, 1));
 "#,
+    r#"
+-- Where each title the model set starts (ADR 0097).
+CREATE TABLE session_titles (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    -- `items.seq` of the first block of the turn that set the title.
+    seq INTEGER NOT NULL CHECK (seq >= 0),
+    title TEXT NOT NULL CHECK (title <> ''),
+    PRIMARY KEY (session_id, seq)
+) STRICT, WITHOUT ROWID;
+"#,
 ];
 
 /// The migration that adds `requests`; it is filled from turn notes once.

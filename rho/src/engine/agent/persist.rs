@@ -68,6 +68,12 @@ impl Session {
         self.persist.as_ref().map_or(0, |p| p.epoch)
     }
 
+    /// The `seq` that the next block added to the history gets when saved.
+    pub(super) fn next_seq(&self) -> i64 {
+        let base = self.persist.as_ref().map_or(0, |p| p.base);
+        base + self.history.iter().map(|m| m.content.len()).sum::<usize>() as i64
+    }
+
     /// User input or model text was saved since the session was created or
     /// loaded.
     pub(crate) fn changed(&self) -> bool {

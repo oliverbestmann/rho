@@ -1152,6 +1152,8 @@ async fn a_read_cut_off_by_a_restart_runs_again() {
     // The answer, then the turn report.
     let n = resumed.history.len();
     assert_eq!(resumed.history[n - 2].content, [Content::text("Seen.")]);
+    // Still the turn that started with the prompt.
+    assert_eq!(resumed.ctx.stored("rho.turn_start"), Some(0));
 }
 
 /// Clears on `/clear`, like the agent crate's extension.

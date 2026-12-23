@@ -104,3 +104,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0094](0094-remove-the-discard-tool.md) | Remove the `Discard` tool | Accepted |
 | [0095](0095-sub-agents.md) | Sub agents | Accepted |
 | [0096](0096-unread-sessions.md) | Unread sessions | Accepted |
+| [0097](0097-record-where-titles-start.md) | Record where each title starts | Accepted |

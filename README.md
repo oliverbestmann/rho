@@ -343,10 +343,10 @@ model only has the system prompt. An extension's command asks for this
 with `Context::request_clear`; the old messages stay for search.
 
 `/fork` saves the session and copies it under a new id: all epochs, diffs,
-streamed outputs, model, usage, profile, features and extension state. Only
-the title changes, to "fork of <title>". The fork shows up in the session
-lists; the current session stays open, and the reply links to the fork in
-the web client. The fork's history ends with a system note that goes to the
+streamed outputs, title starts, model, usage, profile, features and extension
+state. Only the title changes, to "fork of <title>". The fork shows up in
+the session lists; the current session stays open, and the reply links to the
+fork in the web client. The fork's history ends with a system note that goes to the
 model with the next prompt and asks it to give the fork a new title.
 
 `/sessions:list` shows the 10 sessions updated last, with id, title and
@@ -577,7 +577,8 @@ the user's own.
 `SessionTitle` adds `SetSessionTitle`: the system prompt tells the model to
 set a title right away and to check it when a user message starts a new task.
 After the first turn, every input reminds the model while there is no title. A
-compaction summary ends with the current title.
+compaction summary ends with the current title. Each new title is stored with
+the start of its turn (table `session_titles`, ADR 0097).
 
 `SessionMessage` adds `SendMessage` (ADR 0088), daemon only: a session sends
 a message to another one, which the hub opens without a client if it is not
