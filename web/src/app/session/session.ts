@@ -34,7 +34,7 @@ import {
   taskOf,
 } from '../sessions/list';
 import { AskCard } from './ask-card';
-import { Composer, Image, Upload } from './composer';
+import { Composer, Upload } from './composer';
 import { FollowEnd } from './follow-end';
 import { FooterActions } from './footer-actions';
 import { screenKeyboard } from './keyboard';
@@ -87,12 +87,7 @@ export class Session {
 
   /** Kept in localStorage per session, so it survives a reload. */
   protected readonly draft = linkedSignal(() => localStorage.getItem(draftKey(this.id())) ?? '');
-  /** Attached to the draft; not kept over a reload. */
-  protected readonly images = linkedSignal<string, Image[]>({
-    source: this.id,
-    computation: () => [],
-  });
-  /** Like `images`; sent as paths in the text (ADR 0101). */
+  /** Attached to the draft, sent as paths in the text (ADR 0101); not kept over a reload. */
   protected readonly files = linkedSignal<string, Upload[]>({
     source: this.id,
     computation: () => [],
@@ -311,18 +306,18 @@ export class Session {
   protected readonly forking = signal(false);
 
   /** Sends a prompt to the session; one to an earlier task goes to a new fork, shown instead. */
-  private prompt(text: string, images: Image[] = []) {
+  private prompt(text: string) {
     const task = this.task();
-    if (task) void this.continueTask(task.sessionId, task.seq, text, images);
-    else void this.acp.prompt(this.id(), text, images);
+    if (task) void this.continueTask(task.sessionId, task.seq, text);
+    else void this.acp.prompt(this.id(), text);
     this.follow().toEnd();
   }
 
-  private async continueTask(sessionId: string, seq: number, text: string, images: Image[]) {
+  private async continueTask(sessionId: string, seq: number, text: string) {
     if (this.forking()) return;
     this.forking.set(true);
     const from = this.id();
-    const fork = await this.acp.fork(sessionId, seq, text, images);
+    const fork = await this.acp.fork(sessionId, seq, text);
     this.forking.set(false);
     // The draft is still there to try again.
     if (!fork) return;
@@ -394,7 +389,7 @@ export class Session {
   /** Uploads `files` for the draft; one that fails is dropped. */
   protected upload(files: File[]) {
     for (const file of files) {
-      const pending: Upload = { name: file.name };
+      const pending: Upload = { file };
       this.files.update((all) => [...all, pending]);
       void this.acp.upload(file).then((path) => {
         // Not there anymore if it was removed or another session is shown.
@@ -413,16 +408,13 @@ export class Session {
     const text = [this.draft().trim(), paths && `Uploaded files:\n${paths}`]
       .filter(Boolean)
       .join('\n\n');
-    const images = this.images();
-    // rho queues text only, so images wait for the turn to end.
-    if (!this.ready() || (!text && !images.length) || (images.length && this.running())) return;
+    if (!this.ready() || !text) return;
     if (!this.task()) {
       this.draft.set('');
-      this.images.set([]);
       this.files.set([]);
     }
     if (this.running()) void this.acp.enqueue(this.id(), text);
-    else this.prompt(text, images);
+    else this.prompt(text);
   }
 
   protected sendNow(queued: Queued) {

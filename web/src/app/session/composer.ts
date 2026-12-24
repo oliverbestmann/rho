@@ -1,4 +1,14 @@
-import { Component, computed, input, model, output } from '@angular/core';
+import {
+  Component,
+  computed,
+  Directive,
+  effect,
+  ElementRef,
+  inject,
+  input,
+  model,
+  output,
+} from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import { hidden } from '../sessions/list';
 import { TextFieldModule } from '@angular/cdk/text-field';
@@ -13,38 +23,31 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { StopButton } from './stop-button';
 
-/** An image to send, as in an ACP image block. */
-export interface Image {
-  mimeType: string;
-  data: string;
-}
-
-/** Another file to send, by its path in rho's cache (ADR 0101); none while it uploads. */
+/** A file to send, by its path in rho's cache (ADR 0101); none while it uploads. */
 export interface Upload {
-  name: string;
+  file: File;
   path?: string;
 }
 
-/** The images models see in a prompt; other files are uploaded. */
-const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
+/** Shows a local image file. */
+@Directive({ selector: 'img[appFile]' })
+export class FileImage {
+  readonly appFile = input.required<File>();
 
-/** A file as base64; rho scales it down. */
-export function readImage(file: File): Promise<Image> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const url = reader.result as string;
-      resolve({ mimeType: file.type, data: url.slice(url.indexOf(',') + 1) });
-    };
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(file);
-  });
+  constructor() {
+    const img = inject<ElementRef<HTMLImageElement>>(ElementRef).nativeElement;
+    effect((onCleanup) => {
+      img.src = URL.createObjectURL(this.appFile());
+      onCleanup(() => URL.revokeObjectURL(img.src));
+    });
+  }
 }
 
 /** The message field with slash command and `@` session suggestions, send and stop. */
 @Component({
   selector: 'app-composer',
   imports: [
+    FileImage,
     TextFieldModule,
     MatAutocompleteModule,
     MatButtonModule,
@@ -55,25 +58,28 @@ export function readImage(file: File): Promise<Image> {
     StopButton,
   ],
   template: `
-    @if (images().length || files().length) {
-      <ul class="attached" aria-label="Attached files">
-        @for (img of images(); track $index) {
-          <li class="image">
-            <img [src]="'data:' + img.mimeType + ';base64,' + img.data" alt="Attached image" />
-            <button matIconButton aria-label="Remove image" (click)="removeImage($index)">
-              <mat-icon>close</mat-icon>
-            </button>
-          </li>
-        }
+    @if (files().length) {
+      <ul aria-label="Attached files">
         @for (f of files(); track $index) {
-          <li class="file">
-            @if (f.path) {
-              <mat-icon>draft</mat-icon>
-            } @else {
+          <li>
+            @if (!f.path) {
               <mat-spinner diameter="20" aria-label="Uploading" />
             }
-            <span class="name">{{ f.name }}</span>
-            <button matIconButton [attr.aria-label]="'Remove ' + f.name" (click)="removeFile(f)">
+            @if (isImage(f.file)) {
+              <img [appFile]="f.file" [alt]="f.file.name" />
+            } @else {
+              @if (f.path) {
+                <mat-icon>draft</mat-icon>
+              }
+              <!-- A long name is cut before its extension. -->
+              @let dot = extension(f.file.name);
+              <span class="name">
+                <span class="stem">{{ f.file.name.slice(0, dot) }}</span>{{
+                  f.file.name.slice(dot)
+                }}
+              </span>
+            }
+            <button matIconButton [attr.aria-label]="'Remove ' + f.file.name" (click)="remove(f)">
               <mat-icon>close</mat-icon>
             </button>
           </li>
@@ -121,7 +127,7 @@ export function readImage(file: File): Promise<Image> {
       type="file"
       multiple
       hidden
-      (change)="attach($any($event.target).files); file.value = ''"
+      (change)="upload.emit([...$any($event.target).files]); file.value = ''"
     />
     @if (running()) {
       <app-stop-button (stop)="cancel.emit()" />
@@ -155,53 +161,50 @@ export function readImage(file: File): Promise<Image> {
       align-items: flex-end;
       gap: 4px;
     }
-    .attached {
+    /* One row that scrolls, so many files leave room for the conversation. */
+    ul {
       flex-basis: 100%;
       min-width: 0;
       display: flex;
-      flex-wrap: wrap;
       gap: 8px;
       margin: 0;
       padding: 0 0 4px;
+      overflow-x: auto;
+      scrollbar-width: thin;
       list-style: none;
     }
-    .image {
-      position: relative;
-    }
-    .image img {
-      display: block;
-      height: 64px;
-      max-width: 128px;
-      object-fit: cover;
-      border-radius: var(--mat-sys-corner-small);
-    }
-    .image button {
-      position: absolute;
-      top: -8px;
-      right: -8px;
-      transform: scale(0.75);
-      background: var(--mat-sys-surface-container-high);
-    }
-    .file {
+    li {
+      flex: none;
       display: flex;
       align-items: center;
       gap: 8px;
-      min-width: 0;
-      max-width: 100%;
-      box-sizing: border-box;
-      padding-left: 12px;
+      max-width: 220px;
+      height: 40px;
+      overflow: hidden;
       border-radius: var(--mat-sys-corner-small);
       background: var(--mat-sys-surface-container-high);
       font: var(--mat-sys-body-medium);
     }
-    .file mat-icon,
-    .file mat-spinner {
+    li > :first-child:not(img) {
+      margin-left: 12px;
+    }
+    li > * {
       flex: none;
     }
-    .name {
+    li img {
+      width: 56px;
+      height: 100%;
+      object-fit: cover;
+    }
+    li .name {
+      flex: 0 1 auto;
+      min-width: 0;
+      display: flex;
+      white-space: pre;
+    }
+    .stem {
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
     }
     .field {
       flex: 1;
@@ -238,9 +241,7 @@ export class Composer {
   readonly ready = input(false);
   /** Why the session takes no prompts now, shown in the disabled field. */
   readonly locked = input<string>();
-  /** Images sent with the draft. */
-  readonly images = model<Image[]>([]);
-  /** Other files sent with the draft. */
+  /** Files sent with the draft. */
   readonly files = model<Upload[]>([]);
   /** Files to upload and put into `files`. */
   readonly upload = output<File[]>();
@@ -273,36 +274,34 @@ export class Composer {
 
   protected readonly hasText = computed(() => !!this.draft().trim());
 
-  /** rho queues text only, which has the paths of files, so images wait until the turn ended. */
   protected readonly canSend = computed(
     () =>
       this.ready() &&
       !this.locked() &&
       this.files().every((f) => f.path) &&
-      (this.images().length ? !this.running() : this.hasText() || !!this.files().length),
+      (this.hasText() || !!this.files().length),
   );
 
   protected onPaste(e: ClipboardEvent) {
     const files = [...(e.clipboardData?.files ?? [])];
     if (!files.length) return;
     e.preventDefault();
-    void this.attach(files);
+    this.upload.emit(files);
   }
 
-  protected async attach(list: Iterable<File>) {
-    const files = [...list];
-    const others = files.filter((f) => !IMAGE.test(f.type));
-    if (others.length) this.upload.emit(others);
-    const images = await Promise.all(files.filter((f) => IMAGE.test(f.type)).map(readImage));
-    this.images.update((i) => [...i, ...images]);
-  }
-
-  protected removeImage(index: number) {
-    this.images.update((i) => i.filter((_, j) => j !== index));
-  }
-
-  protected removeFile(file: Upload) {
+  protected remove(file: Upload) {
     this.files.update((files) => files.filter((f) => f !== file));
+  }
+
+  /** Browsers show these; not every one shows a HEIC. */
+  protected isImage(file: File) {
+    return /^image\/(png|jpeg|gif|webp)$/.test(file.type);
+  }
+
+  /** Where the extension of `name` starts; its end if it has none. */
+  protected extension(name: string) {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 && name.length - dot <= 6 ? dot : name.length;
   }
 
   protected onKey(e: KeyboardEvent) {

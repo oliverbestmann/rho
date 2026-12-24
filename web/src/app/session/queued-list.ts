@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { shortUploads } from '../markdown';
 import type { Queued } from './session-state';
 
 /** Messages waiting for the turn to end, one line each, cut off at the end. */
@@ -12,7 +13,7 @@ import type { Queued } from './session-state';
     <ul aria-label="Queued messages">
       @for (q of items(); track q.id) {
         <li>
-          <span class="text">{{ q.text }}</span>
+          <span class="text">{{ shortUploads(q.text) }}</span>
           <button matIconButton aria-label="Steer into the running turn" (click)="steer.emit(q)">
             <mat-icon>call_merge</mat-icon>
           </button>
@@ -65,6 +66,7 @@ import type { Queued } from './session-state';
   `,
 })
 export class QueuedList {
+  protected readonly shortUploads = shortUploads;
   readonly items = input.required<Queued[]>();
   /** The message to drop. */
   readonly remove = output<Queued>();

@@ -321,18 +321,13 @@ describe('Acp prompts', () => {
     ]);
   });
 
-  it('sends images after the text and shows them', async () => {
-    const { a, request, opened } = await setup();
-    void a.prompt('s', 'look', [{ mimeType: 'image/png', data: 'AA' }]);
-    expect(request).toHaveBeenCalledWith(acp.methods.agent.session.prompt, {
-      sessionId: 's',
-      prompt: [
-        { type: 'text', text: 'look' },
-        { type: 'image', mimeType: 'image/png', data: 'AA' },
-      ],
-    });
+  it('shows the image that rho adds to a sent prompt with its text', async () => {
+    const { a, opened } = await setup();
+    void a.prompt('s', 'look');
+    const image = { type: 'image' as const, mimeType: 'image/png', data: 'AA' };
+    opened.state.apply({ sessionUpdate: 'user_message_chunk', content: image });
     const user = opened.state.entries().at(-1)!;
-    expect(user.kind === 'user' && user.text()).toContain('data:image/png;base64,AA');
+    expect(user.kind === 'user' && user.text()).toMatch(/^look\s+!\[image\]\(data:image/);
   });
 
   it('uploads a file and returns its path', async () => {
@@ -459,7 +454,7 @@ describe('Acp earlier tasks', () => {
       request.mock.calls.filter((c) => c[0] === method).map((c) => c[1]);
     // `fork` waits with an effect.
     const fork = async () => {
-      const done = a.fork('s', 3, 'go on', []);
+      const done = a.fork('s', 3, 'go on');
       const tick = setInterval(() => TestBed.tick(), 5);
       return done.finally(() => clearInterval(tick));
     };

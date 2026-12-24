@@ -1,8 +1,7 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Acp } from '../acp';
-import type { Image } from './composer';
-import { LazyImage } from './lazy-image';
+import { Image, LazyImage } from './lazy-image';
 
 describe('LazyImage', () => {
   it('keeps the image space with a spinner until it arrives', async () => {

@@ -13,10 +13,10 @@ import * as acp from '@agentclientprotocol/sdk';
 import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import { Server, Settings } from './settings';
-import { blockText, rhoMeta, RunningTask, SessionState } from './session/session-state';
+import { rhoMeta, RunningTask, SessionState } from './session/session-state';
 import type { Title } from './session/titles';
 import { cursorOf, HistoryDb } from './session/history-db';
-import type { Image } from './session/composer';
+import type { Image } from './session/lazy-image';
 import { listSessions, taskOf } from './sessions/list';
 import { mock } from './dev/mock';
 
@@ -356,7 +356,7 @@ export class Acp {
    * session, loaded, and whether the prompt was sent; undefined if it could
    * not be made.
    */
-  async fork(sessionId: string, seq: number, text: string, images: Image[]) {
+  async fork(sessionId: string, seq: number, text: string) {
     const agent = this.agent();
     if (!agent) return undefined;
     try {
@@ -365,7 +365,7 @@ export class Acp {
       const opened = this.session(agent, id);
       await this.until(() => !opened.loading());
       const sent = !opened.error();
-      if (sent) void this.prompt(id, text, images);
+      if (sent) void this.prompt(id, text);
       return { id, sent };
     } catch (e) {
       this.report(e);
@@ -498,8 +498,8 @@ export class Acp {
     }
   }
 
-  /** Sends a prompt, with images after the text, to an opened session. */
-  async prompt(sessionId: string, text: string, images: Image[] = []) {
+  /** Sends a prompt to an opened session; rho adds the images among the uploads it names (ADR 0101). */
+  async prompt(sessionId: string, text: string) {
     const agent = this.agent();
     const opened = this.opened.get(sessionId);
     if (!agent || !opened) return;
@@ -512,12 +512,9 @@ export class Acp {
       });
     // A command shows only as the note it replies with, like rho shows it to other clients.
     const name = text.trim().match(/^\/(\S+)/)?.[1];
-    const prompt: acp.ContentBlock[] = [
-      ...(text ? [{ type: 'text' as const, text }] : []),
-      ...images.map((i) => ({ type: 'image' as const, ...i })),
-    ];
+    const prompt: acp.ContentBlock[] = [{ type: 'text', text }];
     if (!opened.state.commands().some((c) => c.name === name)) {
-      opened.state.addUser(prompt.map(blockText).join(''));
+      opened.state.addUser(text);
       this.echoes.set(sessionId, [...prompt]);
     }
     prompting(true);

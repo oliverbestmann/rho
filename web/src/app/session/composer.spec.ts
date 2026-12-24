@@ -41,20 +41,10 @@ describe('Composer', () => {
     expect(el.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.disabled).toBe(true);
   });
 
-  it('attaches a pasted image and sends it without text', async () => {
-    const { el, sendButton } = await render('');
-    // jsdom has no DataTransfer.
-    const paste = Object.assign(new Event('paste', { cancelable: true }), {
-      clipboardData: { files: [new File(['png'], 'a.png', { type: 'image/png' })] },
-    });
-    el.querySelector('textarea')!.dispatchEvent(paste);
-    expect(paste.defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(el.querySelectorAll('.image img').length).toBe(1));
-    expect(el.querySelector('img')!.src).toBe('data:image/png;base64,cG5n');
-    expect(sendButton.disabled).toBe(false);
-  });
-
-  it('hands other files over for upload and waits for their path', async () => {
+  it('hands files over for upload and waits for their path', async () => {
+    // jsdom has neither.
+    URL.createObjectURL = vi.fn(() => 'blob:a');
+    URL.revokeObjectURL = vi.fn();
     const fixture = TestBed.createComponent(Composer);
     fixture.componentRef.setInput('draft', '');
     fixture.componentRef.setInput('ready', true);
@@ -63,33 +53,33 @@ describe('Composer', () => {
     fixture.componentInstance.upload.subscribe(upload);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    const files = [new File(['<svg>'], 'b.svg', { type: 'image/svg+xml' }), new File(['x'], 'c')];
-    const paste = Object.assign(new Event('paste'), { clipboardData: { files } });
+    const png = new File(['png'], 'a.png', { type: 'image/png' });
+    const pdf = new File(['x'], 'c.pdf');
+    // jsdom has no DataTransfer.
+    const paste = Object.assign(new Event('paste', { cancelable: true }), {
+      clipboardData: { files: [png, pdf] },
+    });
     el.querySelector('textarea')!.dispatchEvent(paste);
-    expect(upload).toHaveBeenCalledWith(files);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(upload).toHaveBeenCalledWith([png, pdf]);
 
+    // Images can be queued like other files.
     const queue = () => el.querySelector<HTMLButtonElement>('button[aria-label="Queue"]')!;
-    fixture.componentRef.setInput('files', [{ name: 'c' }]);
+    fixture.componentRef.setInput('files', [{ file: png, path: '/up/a.png' }, { file: pdf }]);
     await fixture.whenStable();
     expect(queue().disabled).toBe(true);
-    fixture.componentRef.setInput('files', [{ name: 'c', path: '/up/c' }]);
+    expect(el.querySelector('img')!.src).toBe('blob:a');
+    expect(el.querySelector('.name')!.textContent!.trim()).toBe('c.pdf');
+    fixture.componentRef.setInput('files', [
+      { file: png, path: '/up/a.png' },
+      { file: pdf, path: '/up/c.pdf' },
+    ]);
     await fixture.whenStable();
     expect(queue().disabled).toBe(false);
-    el.querySelector<HTMLButtonElement>('button[aria-label="Remove c"]')!.click();
-    expect(fixture.componentInstance.files()).toEqual([]);
-  });
-
-  it('cannot queue images while a turn runs', async () => {
-    const fixture = TestBed.createComponent(Composer);
-    fixture.componentRef.setInput('draft', 'hi');
-    fixture.componentRef.setInput('ready', true);
-    fixture.componentRef.setInput('running', true);
-    fixture.componentRef.setInput('images', [{ mimeType: 'image/png', data: 'AA' }]);
+    el.querySelector<HTMLButtonElement>('button[aria-label="Remove a.png"]')!.click();
     await fixture.whenStable();
-    const queue = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      'button[aria-label="Queue"]',
-    )!;
-    expect(queue.disabled).toBe(true);
+    expect(fixture.componentInstance.files().map((f) => f.file)).toEqual([pdf]);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:a');
   });
 
   it('shows stop while a turn runs, and queue instead of attach once there is text', async () => {

@@ -12,6 +12,12 @@ import { Acp } from '../acp';
 import type { Diagram } from '../highlight';
 import type { ImageRef } from './session-state';
 
+/** An image as rho sends it. */
+export interface Image {
+  mimeType: string;
+  data: string;
+}
+
 /**
  * A tool call image that rho sent as a `rho-image:` uri: fetched when shown,
  * a box of the image's size with a spinner until then. With `zoom`, a tap opens it
