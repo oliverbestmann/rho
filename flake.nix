@@ -128,7 +128,9 @@
               onnxruntime
               # web/ (Angular ACP client)
               nodejs_26
-            ];
+            ] ++ lib.optional stdenv.hostPlatform.isLinux mold;
+            # GNU ld adds about 5 s to every rebuild (ADR 0100).
+            RUSTFLAGS = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-Clink-arg=-fuse-ld=mold";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             ORT_LIB_LOCATION = "${pkgs.onnxruntime}/lib";
             ORT_PREFER_DYNAMIC_LINK = "1";
