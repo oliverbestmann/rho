@@ -108,3 +108,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0098](0098-jump-to-and-fork-titles.md) | Jump to a title and fork the part under it | Accepted |
 | [0099](0099-earlier-tasks-in-the-overview.md) | Earlier tasks in the session overview | Accepted |
 | [0100](0100-faster-debug-builds.md) | Faster debug builds: mold and line tables | Accepted |
+| [0101](0101-upload-any-file.md) | Upload any file to a session | Accepted |

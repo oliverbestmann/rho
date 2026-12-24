@@ -5,6 +5,10 @@
     "changeOrigin": true,
     "pathRewrite": { "^/dev/acp/?": "/" }
   },
+  "/upload": {
+    "target": "http://localhost:8766",
+    "changeOrigin": true
+  },
   "/share": {
     "target": "http://localhost:8766",
     "changeOrigin": true

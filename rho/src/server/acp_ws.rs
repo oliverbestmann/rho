@@ -19,6 +19,9 @@
 //! session's sandbox.
 //!
 //! `POST /tts` reads its body aloud (`crate::server::tts`), with the token.
+//!
+//! `POST /upload/<name>` stores its body for a prompt (`crate::server::uploads`),
+//! with the token.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -38,7 +41,7 @@ use axum::routing::{get, post};
 use axum::serve::Listener;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use futures::{SinkExt, StreamExt, future, stream};
+use futures::{SinkExt, StreamExt, TryStreamExt, future, stream};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_tungstenite::tungstenite;
@@ -92,7 +95,8 @@ where
     let mut app = Router::new()
         .route("/", get(upgrade))
         .route("/share/{sid}/{mac}/{*path}", get(shared_file))
-        .route("/tts", post(tts));
+        .route("/tts", post(tts))
+        .route("/upload/{name}", post(upload));
     if agent.api.enabled {
         app = app.merge(api_router(agent.clone(), token.as_deref()));
     }
@@ -174,7 +178,7 @@ pub fn bind_daemon(dir: &Path) -> Result<Option<(std::fs::File, tokio::net::Unix
 }
 
 /// Only the user may enter: the socket has no token.
-fn private_dir(dir: &Path) -> Result<()> {
+pub(super) fn private_dir(dir: &Path) -> Result<()> {
     use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -391,6 +395,29 @@ async fn tts(State(server): State<Arc<Server>>, headers: HeaderMap, text: String
         Err(e) => {
             eprintln!("rho tts: {e:#}");
             (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response()
+        }
+    }
+}
+
+/// Stores the body as a file for a later prompt and answers with its path.
+async fn upload(
+    State(server): State<Arc<Server>>,
+    headers: HeaderMap,
+    UrlPath(name): UrlPath<String>,
+    body: axum::body::Body,
+) -> Response {
+    use crate::server::uploads;
+    if let Some(token) = &server.token
+        && !authorized(&headers, token)
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let body = body.into_data_stream().map_err(io::Error::other);
+    match uploads::save(&uploads::dir(), &name, body).await {
+        Ok(path) => path.display().to_string().into_response(),
+        Err(e) => {
+            eprintln!("rho upload: {e:#}");
+            (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")).into_response()
         }
     }
 }

@@ -43,7 +43,7 @@ A small ACP-native coding agent in Rust. Prototype.
 - Compaction is not automatic: `/compact`, or the model calls `Compact`. A run has no request limit; the user
   cancels a runaway run.
 - Prompt files apply to new sessions only. A session is bound to its cwd;
-  sandbox grants are not saved, edit diffs only for 7 days. The session
+  sandbox grants are not saved (except for uploads), edit diffs only for 7 days. The session
   database only grows.
 - Builds need `nix develop` (onnxruntime). The first `Memory` or `History`
   use downloads the embedding model.
@@ -308,7 +308,7 @@ Clients can list them (`session/list`, filtered by cwd), continue them
 (`session/load` replays the current and the previous epoch, each compaction
 summary as a "Compacted" notice, or only what came after the client's
 `_meta.rho.since` cursor, ADR 0064; `session/resume` replays nothing) and
-`session/close` them. Sandbox grants are not saved: a continued session
+`session/close` them. Sandbox grants are not saved, except for uploads: a continued session
 starts from the `"sandbox"` config again. Edit diffs and the streamed output of
 terminal calls are stored for 7 days and replayed with the call; older
 calls show only their output for the model (ADR 0041, 0060).
@@ -745,6 +745,11 @@ get a `resource_link` to the local `file://` path. The web client gets a
 `/share/<session>/<mac>/<path>` link instead; the daemon checks the mac (keyed
 with the token) and serves the file under the open session's sandbox, with
 `Content-Security-Policy: sandbox` (ADR 0073).
+
+Files of any other type can be attached in the web client too (ADR 0101).
+`POST /upload/<name>` stores one below `~/.cache/rho/uploads` and answers with
+its path. A prompt that names the path lets its session read the file from then
+on, also after a restart. Uploads are never deleted.
 
 The web client sets `clientCapabilities._meta.rho.imageRefs`. It then gets
 tool call images without data, with a `rho-image:<hash>` uri, and fetches each

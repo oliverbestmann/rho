@@ -23,6 +23,7 @@ use futures::future::{AbortHandle, AbortRegistration, Abortable};
 use crate::engine::agent::{Agent, Session};
 use crate::engine::extension::{Context, ProfileId};
 use crate::provider::{self, Content, ImageSource, NoteType};
+use crate::server::uploads;
 use crate::store::{self, Store};
 
 mod api;
@@ -909,6 +910,11 @@ async fn turn(
     prompt: Vec<ContentBlock>,
     registration: AbortRegistration,
 ) -> Option<anyhow::Result<provider::StopReason>> {
+    for block in &prompt {
+        if let ContentBlock::Text(t) = block {
+            uploads::grant_named(&session.ctx, &uploads::dir(), &t.text);
+        }
+    }
     let turn = async {
         if let Some((name, args)) = slash_command(&prompt)
             && let Some(done) = agent.slash_command(session, name, &args).await
@@ -951,6 +957,7 @@ fn steer(hub: &Hub, sid: &SessionId, conn: ConnId, text: String) -> bool {
         SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
         None,
     );
+    uploads::grant_named(&ctx, &uploads::dir(), &text);
     ctx.send(text, true);
     true
 }

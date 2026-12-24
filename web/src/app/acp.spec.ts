@@ -335,6 +335,20 @@ describe('Acp prompts', () => {
     expect(user.kind === 'user' && user.text()).toContain('data:image/png;base64,AA');
   });
 
+  it('uploads a file and returns its path', async () => {
+    const { a } = await setup();
+    TestBed.inject(Settings).server.set({ url: 'ws://rho/', token: 't' });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('/up/a b'));
+    const file = new File(['x'], 'a b/ü.txt');
+    expect(await a.upload(file)).toBe('/up/a b');
+    const [url, init] = fetch.mock.calls[0];
+    expect(String(url)).toBe('http://rho/upload/a%20b%2F%C3%BC.txt');
+    expect(init).toEqual({ method: 'POST', headers: { Authorization: 'Bearer t' }, body: file });
+    fetch.mockResolvedValueOnce(new Response('disk full', { status: 500 }));
+    expect(await a.upload(file)).toBeUndefined();
+    fetch.mockRestore();
+  });
+
   it('follows a session that moved to another directory', async () => {
     const { a, opened } = await setup();
     const inner = a as unknown as {

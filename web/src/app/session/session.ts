@@ -34,7 +34,7 @@ import {
   taskOf,
 } from '../sessions/list';
 import { AskCard } from './ask-card';
-import { Composer, Image } from './composer';
+import { Composer, Image, Upload } from './composer';
 import { FollowEnd } from './follow-end';
 import { FooterActions } from './footer-actions';
 import { screenKeyboard } from './keyboard';
@@ -89,6 +89,11 @@ export class Session {
   protected readonly draft = linkedSignal(() => localStorage.getItem(draftKey(this.id())) ?? '');
   /** Attached to the draft; not kept over a reload. */
   protected readonly images = linkedSignal<string, Image[]>({
+    source: this.id,
+    computation: () => [],
+  });
+  /** Like `images`; sent as paths in the text (ADR 0101). */
+  protected readonly files = linkedSignal<string, Upload[]>({
     source: this.id,
     computation: () => [],
   });
@@ -386,15 +391,35 @@ export class Session {
     afterNextRender(() => void loadHighlighter()); // in the background, not waited for
   }
 
+  /** Uploads `files` for the draft; one that fails is dropped. */
+  protected upload(files: File[]) {
+    for (const file of files) {
+      const pending: Upload = { name: file.name };
+      this.files.update((all) => [...all, pending]);
+      void this.acp.upload(file).then((path) => {
+        // Not there anymore if it was removed or another session is shown.
+        this.files.update((all) =>
+          all.flatMap((f) => (f !== pending ? [f] : path ? [{ ...f, path }] : [])),
+        );
+      });
+    }
+  }
+
   /** Sends the draft, or queues it while a turn runs. */
   protected send() {
-    const text = this.draft().trim();
+    const files = this.files();
+    if (files.some((f) => !f.path)) return;
+    const paths = files.map((f) => `- \`${f.path}\``).join('\n');
+    const text = [this.draft().trim(), paths && `Uploaded files:\n${paths}`]
+      .filter(Boolean)
+      .join('\n\n');
     const images = this.images();
     // rho queues text only, so images wait for the turn to end.
     if (!this.ready() || (!text && !images.length) || (images.length && this.running())) return;
     if (!this.task()) {
       this.draft.set('');
       this.images.set([]);
+      this.files.set([]);
     }
     if (this.running()) void this.acp.enqueue(this.id(), text);
     else this.prompt(text, images);

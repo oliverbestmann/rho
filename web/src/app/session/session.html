@@ -96,6 +96,8 @@
     <app-composer
       [(draft)]="draft"
       [(images)]="images"
+      [(files)]="files"
+      (upload)="upload($event)"
       [commands]="commands()"
       [sessions]="others()"
       [running]="running()"

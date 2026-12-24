@@ -50,6 +50,11 @@ export function linkSessions(text: string, title: (id: string) => string | undef
   );
 }
 
+/** Shows uploads (ADR 0101) by their name instead of their path in rho's cache. */
+export function shortUploads(text: string): string {
+  return text.replace(/`\/[^`\n]*\/rho\/uploads\/[0-9a-f]{32}\/([^`/\n]+)`/g, '`$1`');
+}
+
 /** Markdown to HTML; Angular's [innerHTML] sanitizer strips anything unsafe. */
 @Pipe({ name: 'markdown' })
 export class MarkdownPipe implements PipeTransform {

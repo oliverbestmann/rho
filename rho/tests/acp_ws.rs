@@ -47,6 +47,9 @@ async fn needs_the_token() {
         let err = tokio_tungstenite::connect_async(request).await.unwrap_err();
         assert!(err.to_string().contains("401"), "{err}");
     }
+    let upload = format!("{}upload/a.txt", url.replacen("ws", "http", 1));
+    let r = reqwest::Client::new().post(upload).body("a").send().await;
+    assert_eq!(r.unwrap().status(), 401);
 
     let mut header = url.as_str().into_client_request().unwrap();
     header

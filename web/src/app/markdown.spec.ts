@@ -1,7 +1,16 @@
 import { SecurityContext } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DomSanitizer } from '@angular/platform-browser';
-import { MarkdownPipe } from './markdown';
+import { MarkdownPipe, shortUploads } from './markdown';
+
+describe('shortUploads', () => {
+  it('shows only the name of an upload', () => {
+    const dir = `/home/me/.cache/rho/uploads/${'0a'.repeat(16)}`;
+    const text = (path: string) => `Uploaded files:\n- \`${path}\`\n- \`/etc/hosts\``;
+    expect(shortUploads(text(`${dir}/a.pdf`))).toBe(text('a.pdf'));
+    expect(shortUploads(text(dir))).toBe(text(dir));
+  });
+});
 
 describe('MarkdownPipe', () => {
   const md = new MarkdownPipe();

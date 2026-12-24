@@ -470,6 +470,26 @@ export class Acp {
     return image;
   }
 
+  /** Stores a file in rho's cache for a prompt and returns its path; undefined if that failed. */
+  async upload(file: File): Promise<string | undefined> {
+    const server = this.settings.server();
+    if (!server) return undefined;
+    try {
+      const url = new URL(
+        `/upload/${encodeURIComponent(file.name)}`,
+        server.url.replace(/^ws/, 'http'),
+      );
+      const headers = { Authorization: `Bearer ${server.token}` };
+      const res = await fetch(url, { method: 'POST', headers, body: file });
+      const text = await res.text();
+      if (!res.ok) throw new Error(text || res.statusText || `HTTP ${res.status}`);
+      return text;
+    } catch (e) {
+      this.snackBar.open(`${file.name} not uploaded: ${errorText(e)}`, 'OK');
+      return undefined;
+    }
+  }
+
   private async extRequest(method: string, params: Record<string, unknown>) {
     try {
       await this.agent()?.request(method, params);

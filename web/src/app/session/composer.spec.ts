@@ -49,9 +49,34 @@ describe('Composer', () => {
     });
     el.querySelector('textarea')!.dispatchEvent(paste);
     expect(paste.defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(el.querySelectorAll('.images img').length).toBe(1));
+    await vi.waitFor(() => expect(el.querySelectorAll('.image img').length).toBe(1));
     expect(el.querySelector('img')!.src).toBe('data:image/png;base64,cG5n');
     expect(sendButton.disabled).toBe(false);
+  });
+
+  it('hands other files over for upload and waits for their path', async () => {
+    const fixture = TestBed.createComponent(Composer);
+    fixture.componentRef.setInput('draft', '');
+    fixture.componentRef.setInput('ready', true);
+    fixture.componentRef.setInput('running', true);
+    const upload = vi.fn();
+    fixture.componentInstance.upload.subscribe(upload);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    const files = [new File(['<svg>'], 'b.svg', { type: 'image/svg+xml' }), new File(['x'], 'c')];
+    const paste = Object.assign(new Event('paste'), { clipboardData: { files } });
+    el.querySelector('textarea')!.dispatchEvent(paste);
+    expect(upload).toHaveBeenCalledWith(files);
+
+    const queue = () => el.querySelector<HTMLButtonElement>('button[aria-label="Queue"]')!;
+    fixture.componentRef.setInput('files', [{ name: 'c' }]);
+    await fixture.whenStable();
+    expect(queue().disabled).toBe(true);
+    fixture.componentRef.setInput('files', [{ name: 'c', path: '/up/c' }]);
+    await fixture.whenStable();
+    expect(queue().disabled).toBe(false);
+    el.querySelector<HTMLButtonElement>('button[aria-label="Remove c"]')!.click();
+    expect(fixture.componentInstance.files()).toEqual([]);
   });
 
   it('cannot queue images while a turn runs', async () => {
@@ -76,13 +101,13 @@ describe('Composer', () => {
     const el = fixture.nativeElement as HTMLElement;
     const labels = () =>
       [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-    expect(labels()).toEqual(['Attach image', 'Stop']);
+    expect(labels()).toEqual(['Attach files', 'Stop']);
     fixture.componentRef.setInput('draft', 'more');
     await fixture.whenStable();
     expect(labels()).toEqual(['Stop', 'Queue']);
     fixture.componentRef.setInput('running', false);
     await fixture.whenStable();
-    expect(labels()).toEqual(['Attach image', 'Send']);
+    expect(labels()).toEqual(['Attach files', 'Send']);
   });
 
   it('stops only when held, or from the keyboard', async () => {

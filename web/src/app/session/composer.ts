@@ -10,6 +10,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { StopButton } from './stop-button';
 
 /** An image to send, as in an ACP image block. */
@@ -17,6 +18,15 @@ export interface Image {
   mimeType: string;
   data: string;
 }
+
+/** Another file to send, by its path in rho's cache (ADR 0101); none while it uploads. */
+export interface Upload {
+  name: string;
+  path?: string;
+}
+
+/** The images models see in a prompt; other files are uploaded. */
+const IMAGE = /^image\/(png|jpeg|gif|webp)$/;
 
 /** A file as base64; rho scales it down. */
 export function readImage(file: File): Promise<Image> {
@@ -41,15 +51,29 @@ export function readImage(file: File): Promise<Image> {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatProgressSpinnerModule,
     StopButton,
   ],
   template: `
-    @if (images().length) {
-      <ul class="images" aria-label="Attached images">
+    @if (images().length || files().length) {
+      <ul class="attached" aria-label="Attached files">
         @for (img of images(); track $index) {
-          <li>
+          <li class="image">
             <img [src]="'data:' + img.mimeType + ';base64,' + img.data" alt="Attached image" />
             <button matIconButton aria-label="Remove image" (click)="removeImage($index)">
+              <mat-icon>close</mat-icon>
+            </button>
+          </li>
+        }
+        @for (f of files(); track $index) {
+          <li class="file">
+            @if (f.path) {
+              <mat-icon>draft</mat-icon>
+            } @else {
+              <mat-spinner diameter="20" aria-label="Uploading" />
+            }
+            <span class="name">{{ f.name }}</span>
+            <button matIconButton [attr.aria-label]="'Remove ' + f.name" (click)="removeFile(f)">
               <mat-icon>close</mat-icon>
             </button>
           </li>
@@ -57,8 +81,8 @@ export function readImage(file: File): Promise<Image> {
       </ul>
     }
     @if (!(running() && hasText())) {
-      <button matIconButton aria-label="Attach image" (click)="file.click()">
-        <mat-icon>add_photo_alternate</mat-icon>
+      <button matIconButton aria-label="Attach files" (click)="file.click()">
+        <mat-icon>attach_file</mat-icon>
       </button>
     }
     <mat-form-field subscriptSizing="dynamic" class="field">
@@ -95,14 +119,13 @@ export function readImage(file: File): Promise<Image> {
     <input
       #file
       type="file"
-      accept="image/*"
       multiple
       hidden
       (change)="attach($any($event.target).files); file.value = ''"
     />
     @if (running()) {
       <app-stop-button (stop)="cancel.emit()" />
-      @if (hasText()) {
+      @if (hasText() || files().length) {
         <button
           matIconButton
           class="fill"
@@ -132,8 +155,9 @@ export function readImage(file: File): Promise<Image> {
       align-items: flex-end;
       gap: 4px;
     }
-    .images {
+    .attached {
       flex-basis: 100%;
+      min-width: 0;
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
@@ -141,22 +165,43 @@ export function readImage(file: File): Promise<Image> {
       padding: 0 0 4px;
       list-style: none;
     }
-    .images li {
+    .image {
       position: relative;
     }
-    .images img {
+    .image img {
       display: block;
       height: 64px;
       max-width: 128px;
       object-fit: cover;
       border-radius: var(--mat-sys-corner-small);
     }
-    .images button {
+    .image button {
       position: absolute;
       top: -8px;
       right: -8px;
       transform: scale(0.75);
       background: var(--mat-sys-surface-container-high);
+    }
+    .file {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding-left: 12px;
+      border-radius: var(--mat-sys-corner-small);
+      background: var(--mat-sys-surface-container-high);
+      font: var(--mat-sys-body-medium);
+    }
+    .file mat-icon,
+    .file mat-spinner {
+      flex: none;
+    }
+    .name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .field {
       flex: 1;
@@ -195,6 +240,10 @@ export class Composer {
   readonly locked = input<string>();
   /** Images sent with the draft. */
   readonly images = model<Image[]>([]);
+  /** Other files sent with the draft. */
+  readonly files = model<Upload[]>([]);
+  /** Files to upload and put into `files`. */
+  readonly upload = output<File[]>();
   readonly send = output();
   readonly cancel = output();
 
@@ -224,28 +273,36 @@ export class Composer {
 
   protected readonly hasText = computed(() => !!this.draft().trim());
 
-  /** rho queues text only, so images wait until the turn ended. */
+  /** rho queues text only, which has the paths of files, so images wait until the turn ended. */
   protected readonly canSend = computed(
     () =>
-      this.ready() && !this.locked() && (this.images().length ? !this.running() : this.hasText()),
+      this.ready() &&
+      !this.locked() &&
+      this.files().every((f) => f.path) &&
+      (this.images().length ? !this.running() : this.hasText() || !!this.files().length),
   );
 
   protected onPaste(e: ClipboardEvent) {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files ?? [])];
     if (!files.length) return;
     e.preventDefault();
     void this.attach(files);
   }
 
-  protected async attach(files: Iterable<File>) {
-    const images = await Promise.all(
-      [...files].filter((f) => f.type.startsWith('image/')).map(readImage),
-    );
+  protected async attach(list: Iterable<File>) {
+    const files = [...list];
+    const others = files.filter((f) => !IMAGE.test(f.type));
+    if (others.length) this.upload.emit(others);
+    const images = await Promise.all(files.filter((f) => IMAGE.test(f.type)).map(readImage));
     this.images.update((i) => [...i, ...images]);
   }
 
   protected removeImage(index: number) {
     this.images.update((i) => i.filter((_, j) => j !== index));
+  }
+
+  protected removeFile(file: Upload) {
+    this.files.update((files) => files.filter((f) => f !== file));
   }
 
   protected onKey(e: KeyboardEvent) {

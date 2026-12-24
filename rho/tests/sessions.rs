@@ -153,6 +153,7 @@ async fn sessions_are_saved_and_resumed() {
     session.ctx.set_title("A title");
     session.thinking = rho::provider::Thinking::Low;
     session.ctx.set_stored("test.flag", true);
+    session.ctx.grant_read_saved("/uploaded".into());
     session.save().await;
     let history = session.history.clone();
     // Prompt, tool call, results, answer, then the turn report note.
@@ -168,6 +169,8 @@ async fn sessions_are_saved_and_resumed() {
     assert_eq!(resumed.thinking, rho::provider::Thinking::Low);
     assert_eq!(resumed.ctx.title().as_deref(), Some("A title"));
     assert_eq!(resumed.ctx.stored::<bool>("test.flag"), Some(true));
+    let rules = resumed.ctx.sandbox().unwrap().rules;
+    assert!(rules.iter().any(|r| r.path == Path::new("/uploaded")));
 
     agent
         .run(&mut resumed, vec![Content::text("more")])

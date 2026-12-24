@@ -30,6 +30,9 @@ use crate::provider::{
 };
 use crate::store::{SessionId, Store};
 
+/// The stored paths of `Context::grant_read_saved`.
+const SAVED_GRANTS: &str = "sandbox.read";
+
 /// What a session runs with and has used so far, see `Context::session_info`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SessionInfo {
@@ -912,6 +915,10 @@ impl Context {
 
     pub(crate) fn restore_stored(&self, values: serde_json::Map<String, Value>) {
         *self.0.stored.lock().unwrap() = values;
+        let saved: Vec<PathBuf> = self.stored(SAVED_GRANTS).unwrap_or_default();
+        for path in saved {
+            self.grant(path, Access::Read);
+        }
     }
 
     /// From now on, notices are kept for the history (see `take_notes`).
@@ -990,11 +997,22 @@ impl Context {
         }
     }
 
-    /// Allow `path` (relative to the cwd) for the rest of the session.
+    /// Allow `path` (relative to the cwd) until the session is unloaded.
     pub fn grant(&self, path: impl AsRef<Path>, access: Access) {
         if let Some(policy) = self.0.sandbox.lock().unwrap().as_mut() {
             policy.allow(self.0.cwd.join(path), access);
         }
+    }
+
+    /// Read access to `path` that is saved with the session, unlike `grant`.
+    pub fn grant_read_saved(&self, path: PathBuf) {
+        let mut saved: Vec<PathBuf> = self.stored(SAVED_GRANTS).unwrap_or_default();
+        if saved.contains(&path) {
+            return;
+        }
+        self.grant(&path, Access::Read);
+        saved.push(path);
+        self.set_stored(SAVED_GRANTS, saved);
     }
 
     /// The providers and models the session may use.
