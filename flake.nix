@@ -126,11 +126,19 @@
               rustfmt
               rust-analyzer
               onnxruntime
+              # Linked instead of compiled, as in the package above.
+              pkg-config
+              aws-lc
+              oniguruma
+              sqlite
               # web/ (Angular ACP client)
               nodejs_26
             ] ++ lib.optional stdenv.hostPlatform.isLinux mold;
             # GNU ld adds about 5 s to every rebuild (ADR 0100).
             RUSTFLAGS = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "-Clink-arg=-fuse-ld=mold";
+            AWS_LC_SYS_USE_SYSTEM = "1";
+            LIBSQLITE3_SYS_USE_PKG_CONFIG = "1";
+            RUSTONIG_SYSTEM_LIBONIG = "1";
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             ORT_LIB_LOCATION = "${pkgs.onnxruntime}/lib";
             ORT_PREFER_DYNAMIC_LINK = "1";
