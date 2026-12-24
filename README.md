@@ -726,6 +726,7 @@ longer than 1568 px (Anthropic scales them down to that anyway) or over 2 MB
 are re-encoded as JPEG (quality 90). Smaller PNGs become JPEG too, if the
 JPEG is smaller. GIFs and images with transparent pixels
 stay as they are, or become PNG when they have to be scaled down.
+Photos with an EXIF orientation, as phones store it, are turned upright.
 Images are saved with the session and replayed by `session/load`; compaction
 and search see them as `[image]`.
 

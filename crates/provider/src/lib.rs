@@ -172,34 +172,42 @@ impl ImageSource {
     }
 }
 
-/// `bytes` scaled down to fit `ImageSource::MAX_SIDE`, as (media type,
-/// bytes); `None` if it fits and is a PNG or at most `REENCODE_BYTES`
+/// `bytes` scaled down to fit `ImageSource::MAX_SIDE`, and turned upright
+/// if its EXIF data says so (phone photos; the result has no EXIF data), as
+/// (media type, bytes); `None` if it is upright, fits and is a PNG or at most `REENCODE_BYTES`
 /// where nothing smaller comes out. JPEG, except GIFs and images with
 /// transparent pixels, which JPEG cannot hold: those become PNG, and only
 /// when scaled.
 fn shrink(bytes: &[u8]) -> Result<Option<(&'static str, Vec<u8>)>> {
-    use image::ImageReader;
+    use image::metadata::Orientation;
+    use image::{ImageDecoder, ImageReader};
     let reader = || ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
     let (width, height) = reader()?
         .into_dimensions()
         .context("cannot read the image")?;
     let max = ImageSource::MAX_SIDE;
     let resize = width.max(height) > max;
+    let orientation = reader()?
+        .into_decoder()
+        .and_then(|mut d| d.orientation())
+        .unwrap_or(Orientation::NoTransforms);
+    let change = resize || orientation != Orientation::NoTransforms;
     let format = reader()?.format();
     let gif = format == Some(image::ImageFormat::Gif);
     // PNGs are often screenshots and photos that JPEG holds in less.
     let png = format == Some(image::ImageFormat::Png);
-    if !resize && (gif || (!png && bytes.len() <= REENCODE_BYTES)) {
+    if !change && (gif || (!png && bytes.len() <= REENCODE_BYTES)) {
         return Ok(None);
     }
     let mut img = reader()?.decode().context("cannot read the image")?;
     let transparent = img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p.0[3] < 255);
-    if !resize && transparent {
+    if !change && transparent {
         return Ok(None);
     }
     if resize {
         img = img.resize(max, max, image::imageops::FilterType::Triangle);
     }
+    img.apply_orientation(orientation);
     let mut out = vec![];
     if gif || transparent {
         img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)?;
@@ -210,7 +218,7 @@ fn shrink(bytes: &[u8]) -> Result<Option<(&'static str, Vec<u8>)>> {
             &mut out,
             JPEG_QUALITY,
         ))?;
-    Ok((resize || out.len() < bytes.len()).then_some(("image/jpeg", out)))
+    Ok((change || out.len() < bytes.len()).then_some(("image/jpeg", out)))
 }
 
 /// Images above this are sent as JPEG even when they fit `MAX_SIDE`,
@@ -976,6 +984,44 @@ mod tests {
             s.fit().unwrap();
             let ImageSource::Base64 { media_type, .. } = &s;
             assert_eq!(media_type, "image/png", "{from}");
+        }
+    }
+
+    #[test]
+    fn photos_are_turned_upright() {
+        use base64::Engine;
+        use image::ImageEncoder;
+        let b64 = &base64::engine::general_purpose::STANDARD;
+        // EXIF with one entry: orientation (0x112) 6, turn 90 degrees clockwise.
+        let exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        for (size, turned) in [((40, 20), (20, 40)), ((3136, 100), (50, 1568))] {
+            // Red on the left, which is the top once turned.
+            let img = image::RgbImage::from_fn(size.0, size.1, |x, _| {
+                image::Rgb(if x < size.0 / 2 {
+                    [255, 0, 0]
+                } else {
+                    [0, 0, 255]
+                })
+            });
+            let mut photo = vec![];
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new(&mut photo);
+            encoder.set_exif_metadata(exif.to_vec()).unwrap();
+            img.write_with_encoder(encoder).unwrap();
+            let mut s = ImageSource::Base64 {
+                media_type: "image/jpeg".into(),
+                data: b64.encode(photo).into(),
+            };
+            s.fit().unwrap();
+            let once = s.clone();
+            s.fit().unwrap();
+            assert_eq!(s, once, "turned only once");
+            let ImageSource::Base64 { data, .. } = &s;
+            let img = image::load_from_memory(&b64.decode(&**data).unwrap())
+                .unwrap()
+                .to_rgb8();
+            assert_eq!(img.dimensions(), turned);
+            let top = img.get_pixel(5, 5);
+            assert!(top[0] > 200 && top[2] < 50, "{top:?}");
         }
     }
 
