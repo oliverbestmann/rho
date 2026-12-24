@@ -28,6 +28,7 @@ use crate::provider::ToolSpec;
 pub use bash::{BASH, Bash};
 pub use edit::{EDIT, Edit};
 pub use read::{READ, Read};
+pub(crate) use read_image::read_file as read_image_file;
 pub use read_image::{READ_IMAGE, ReadImage, SHOW_IMAGE, ShowImage, load as load_image};
 pub use request_access::{REQUEST_ACCESS, RequestAccess};
 pub use share_file::{SHARE_FILE, ShareFile};

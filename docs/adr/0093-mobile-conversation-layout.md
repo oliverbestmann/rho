@@ -72,10 +72,11 @@ The design was worked out as static mockups, kept in
   height or a flick; a shorter drag springs back. The drag moves the sheet
   with the CSS `translate` property, which Material's `transform`
   animations leave alone, so the close animation goes on from there.
-- **Composer.** Attach image is the left button. While a turn runs, stop
+- **Composer.** Attach files is the left button. While a turn runs, stop
   shows; once there is text, a queue button joins it and attach hides, so
-  the field keeps its width. rho queues text only, so images still wait
-  until the turn ends. Queued messages sit in a list above the field; each
+  the field keeps its width. Attached files sit in one row above the field
+  that scrolls sideways, so many of them leave room for the conversation.
+  Queued messages sit in a list above the field; each
   keeps its three actions (steer into the turn, stop and send now, remove).
   The footer has the page's surface colour with a line on top, and the field
   the container colour.

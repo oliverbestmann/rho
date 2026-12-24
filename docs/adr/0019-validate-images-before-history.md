@@ -19,7 +19,8 @@ every later request of the session (and it would be stored, ADR 0014).
   decoded) runs **before** a prompt is added to the history. A bad image
   fails the prompt instead.
 - `ReadImage` reads files sandboxed like `Read`, checks the size before
-  reading, and detects the type from the magic bytes, not the extension.
+  reading (at most 20 MB, as images are scaled down since), and detects the
+  type from the magic bytes, not the extension.
 - Tools can return images (`ToolOutput::images`); the provider sends such
   results as `[text, image]` blocks, and ACP shows them in the tool call.
   The agent checks them after the `tool_result` hooks; a result with a bad

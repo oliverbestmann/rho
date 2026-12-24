@@ -1,6 +1,7 @@
 //! Agent Client Protocol frontend: exposes the agent loop to editors (Zed).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -51,7 +52,7 @@ use hub::Entry;
 pub use hub::Hub;
 use load::{Replay, attach};
 pub(crate) use message::{Message, daemon, deliver};
-use update::{meta, to_stop, turn_usage};
+use update::{image_block, meta, to_stop, turn_usage};
 
 type SharedSession = Arc<tokio::sync::Mutex<Session>>;
 
@@ -471,7 +472,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                     return responder.respond_with_error(api_run_error());
                 }
                 if req.steer {
-                    if !steer(hub, sid, queue_state.conn, req.text) {
+                    if !steer(hub, sid, queue_state.conn, req.text).await {
                         return responder
                             .respond_with_error(Error::invalid_params().data("unknown session"));
                     }
@@ -502,7 +503,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 if req.steer
                     && let Some(text) = text
                 {
-                    steer(hub, sid, conn, text);
+                    steer(hub, sid, conn, text).await;
                 }
                 responder.respond(queue::QueueResponse {})
             },
@@ -910,9 +911,10 @@ async fn turn(
     prompt: Vec<ContentBlock>,
     registration: AbortRegistration,
 ) -> Option<anyhow::Result<provider::StopReason>> {
+    let mut named = vec![];
     for block in &prompt {
         if let ContentBlock::Text(t) = block {
-            uploads::grant_named(&session.ctx, &uploads::dir(), &t.text);
+            named.extend(uploads::grant_named(&session.ctx, &uploads::dir(), &t.text));
         }
     }
     let turn = async {
@@ -921,7 +923,9 @@ async fn turn(
         {
             return done.map(|()| provider::StopReason::EndTurn);
         }
-        agent.run(session, to_content(prompt.clone())?).await
+        let mut content = to_content(prompt.clone())?;
+        content.extend(uploaded_images(frontend, named).await);
+        agent.run(session, content).await
     };
     let result = match Abortable::new(turn, registration).await {
         Ok(result) => Some(result),
@@ -945,10 +949,24 @@ fn ended_normally(result: &Option<anyhow::Result<provider::StopReason>>) -> bool
     matches!(result, Some(Ok(provider::StopReason::EndTurn)))
 }
 
+/// The images among the uploads in `dirs` for the model. Every viewer sees
+/// them after the prompt that names them, its sender too.
+async fn uploaded_images(frontend: &AcpFrontend, dirs: Vec<PathBuf>) -> Vec<Content> {
+    let images = uploads::images(dirs).await;
+    for source in &images {
+        let chunk = ContentChunk::new(image_block(source));
+        frontend.echo(SessionUpdate::UserMessageChunk(chunk), None);
+    }
+    images
+        .into_iter()
+        .map(|source| Content::Image { source })
+        .collect()
+}
+
 /// Gives `text` to the model with the next tool results, or starts a turn
 /// if idle. Every viewer sees it as a user message right away; false if
 /// `conn` did not open the session.
-fn steer(hub: &Hub, sid: &SessionId, conn: ConnId, text: String) -> bool {
+async fn steer(hub: &Hub, sid: &SessionId, conn: ConnId, text: String) -> bool {
     let Some((_, ctx, frontend)) = hub.session(sid, conn) else {
         return false;
     };
@@ -957,8 +975,10 @@ fn steer(hub: &Hub, sid: &SessionId, conn: ConnId, text: String) -> bool {
         SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
         None,
     );
-    uploads::grant_named(&ctx, &uploads::dir(), &text);
-    ctx.send(text, true);
+    let named = uploads::grant_named(&ctx, &uploads::dir(), &text);
+    let mut content = vec![Content::text(text)];
+    content.extend(uploaded_images(&frontend, named).await);
+    ctx.send_user(content);
     true
 }
 

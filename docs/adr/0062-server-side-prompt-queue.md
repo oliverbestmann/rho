@@ -47,4 +47,5 @@ A slash command cannot add to a queue: while a turn runs, every
   only). Saving them with the session would also need a way to restart the
   queue when nobody opens the session.
 - Zed and other clients keep their own queues, which rho does not see.
-- Queued prompts are text only.
+- Queued prompts are text only. Files and images are paths in the text
+  (ADR 0101).

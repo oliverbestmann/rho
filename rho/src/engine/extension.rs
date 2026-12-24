@@ -516,8 +516,8 @@ struct Inner {
     frontend: Arc<dyn Frontend>,
     /// Changes with the `models` config, see `Agent::run`.
     registry: Mutex<Registry>,
-    /// Messages for the model: (text, trigger_turn).
-    inbox: Mutex<Vec<(String, bool)>>,
+    /// Messages for the model: (content, trigger_turn).
+    inbox: Mutex<Vec<(Vec<Content>, bool)>>,
     /// Set by `Context::stop`, read by the agent loop.
     stop: Mutex<Option<String>>,
     /// Set by the `Compact` tool (its focus and verbatim text), read by the agent loop.
@@ -1088,11 +1088,17 @@ impl Context {
     /// result boundary. When idle it waits for the next prompt, or starts a
     /// run right away if `trigger_turn` is set.
     pub fn send(&self, text: impl Into<String>, trigger_turn: bool) {
-        self.0
-            .inbox
-            .lock()
-            .unwrap()
-            .push((text.into(), trigger_turn));
+        self.push_inbox(vec![Content::system_note(text)], trigger_turn);
+    }
+
+    /// Like `send`, for a message the user wrote: it shows in the replayed
+    /// session. Starts a run when idle.
+    pub(crate) fn send_user(&self, content: Vec<Content>) {
+        self.push_inbox(content, true);
+    }
+
+    fn push_inbox(&self, content: Vec<Content>, trigger_turn: bool) {
+        self.0.inbox.lock().unwrap().push((content, trigger_turn));
         self.0.wake.notify_one();
     }
 
@@ -1207,9 +1213,7 @@ impl Context {
 
     pub(crate) fn drain_inbox(&self) -> Vec<Content> {
         let msgs = std::mem::take(&mut *self.0.inbox.lock().unwrap());
-        msgs.into_iter()
-            .map(|(t, _)| Content::system_note(t))
-            .collect()
+        msgs.into_iter().flat_map(|(content, _)| content).collect()
     }
 
     pub(crate) fn drain_if_triggered(&self) -> Vec<Content> {

@@ -57,7 +57,7 @@ A small ACP-native coding agent in Rust. Prototype.
   shared token. A connection that loads a session while a turn runs misses
   the chunks already streamed of the message in progress. A daemon restart ends all
   running turns; clients continue with `session/load`.
-- Images: JPEG, PNG, GIF and WebP up to 5 MB.
+- Images: JPEG, PNG, GIF and WebP up to 5 MB after scaling; image files up to 20 MB.
 
 The reasons behind these are in [docs/adr](docs/adr/README.md).
 
@@ -730,8 +730,8 @@ Images are saved with the session and replayed by `session/load`; compaction
 and search see them as `[image]`.
 
 The `ReadImage` tool lets the model look at image files. It reads them
-sandboxed like `Read`, detects the type from the file's bytes, and applies the
-same type and 5 MB limits. The image goes back in the `tool_result` (as
+sandboxed like `Read`, detects the type from the file's bytes, and scales files
+of up to 20 MB down to the same limits. The image goes back in the `tool_result` (as
 `[text, image]` content blocks) and is shown in the client's tool call card.
 Tools can return images too: set `ToolOutput::images`.
 
@@ -746,10 +746,13 @@ get a `resource_link` to the local `file://` path. The web client gets a
 with the token) and serves the file under the open session's sandbox, with
 `Content-Security-Policy: sandbox` (ADR 0073).
 
-Files of any other type can be attached in the web client too (ADR 0101).
+The web client can attach files of any type, images too (ADR 0101).
 `POST /upload/<name>` stores one below `~/.cache/rho/uploads` and answers with
-its path. A prompt that names the path lets its session read the file from then
-on, also after a restart. Uploads are never deleted.
+its path. A prompt that names the path, also a queued or steered one, lets its
+session read the file from then on, also after a restart. rho adds PNG, JPEG,
+GIF and WebP uploads to the prompt as images, so the model sees them and has
+their path. One it cannot read or that is too large stays a path only. Uploads
+are never deleted.
 
 The web client sets `clientCapabilities._meta.rho.imageRefs`. It then gets
 tool call images without data, with a `rho-image:<hash>` uri, and fetches each

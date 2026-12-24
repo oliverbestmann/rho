@@ -1,6 +1,8 @@
 //! `ReadImage`: an image file for the model to look at; `ShowImage`: one
 //! for the user only.
 
+use std::path::Path;
+
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -40,7 +42,7 @@ impl Tool for ReadImage {
         ToolSpec {
             name: READ_IMAGE,
             description:
-                "Look at an image file (PNG, JPEG, GIF or WebP, at most 5 MB). Relative paths are resolved against the working directory. Sandboxed like Read."
+                "Look at an image file (PNG, JPEG, GIF or WebP, at most 20 MB). Relative paths are resolved against the working directory. Sandboxed like Read."
                     .into(),
             input_schema: input_schema::<ReadImageInput>(),
         }
@@ -72,7 +74,7 @@ impl Tool for ShowImage {
         ToolSpec {
             name: SHOW_IMAGE,
             description:
-                "Show the user an image file (PNG, JPEG, GIF or WebP, at most 5 MB), for example a chart or screenshot you made. You do not see the image; use ReadImage to look at it yourself. Sandboxed like Read."
+                "Show the user an image file (PNG, JPEG, GIF or WebP, at most 20 MB), for example a chart or screenshot you made. You do not see the image; use ReadImage to look at it yourself. Sandboxed like Read."
                     .into(),
             input_schema: input_schema::<ReadImageInput>(),
         }
@@ -89,29 +91,37 @@ impl Tool for ShowImage {
     }
 }
 
+/// Largest image file read. Models take less (`ImageSource::MAX_BYTES`), but
+/// images are scaled down for them, see `ImageSource::fit`.
+const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
+
 /// Reads the image at `path` and describes it as "path (type, size)".
 pub async fn load(ctx: &Context, path: &str) -> Result<(ImageSource, String)> {
-    use base64::Engine;
     let resolved = resolve(ctx.cwd(), path);
-    // The size first, so a huge file is not read for nothing.
-    let bytes = ctx
-        .run_sandboxed(move || {
-            let len = std::fs::metadata(&resolved)?.len();
-            if len > ImageSource::MAX_BYTES as u64 {
-                return Err(std::io::Error::other(format!(
-                    "{:.1} MB is too large, the limit is {} MB; make a smaller copy first",
-                    len as f64 / (1024.0 * 1024.0),
-                    ImageSource::MAX_BYTES / (1024 * 1024)
-                )));
-            }
-            std::fs::read(&resolved)
-        })
+    let (source, info) = ctx
+        .run_sandboxed(move || read_file(&resolved))
         .await?
         .with_context(|| format!("reading {path}"))?;
+    Ok((source, format!("{path} ({info})")))
+}
+
+/// Reads an image file, not scaled yet, and describes it as "type, size".
+pub(crate) fn read_file(path: &Path) -> Result<(ImageSource, String)> {
+    use base64::Engine;
+    // The size first, so a huge file is not read for nothing.
+    let len = std::fs::metadata(path)?.len();
+    if len > MAX_FILE_BYTES {
+        bail!(
+            "{:.1} MB is too large, the limit is {} MB; make a smaller copy first",
+            len as f64 / (1024.0 * 1024.0),
+            MAX_FILE_BYTES / (1024 * 1024)
+        );
+    }
+    let bytes = std::fs::read(path)?;
     let Some(media_type) = image_type(&bytes) else {
-        bail!("{path} is not a PNG, JPEG, GIF or WebP image");
+        bail!("not a PNG, JPEG, GIF or WebP image");
     };
-    let info = format!("{path} ({media_type}, {} KB)", bytes.len().div_ceil(1024));
+    let info = format!("{media_type}, {} KB", bytes.len().div_ceil(1024));
     let source = ImageSource::Base64 {
         media_type: media_type.into(),
         data: base64::engine::general_purpose::STANDARD
@@ -192,7 +202,7 @@ mod tests {
         assert!(err("notes.png").await.contains("not a PNG"));
         assert!(err("missing.png").await.contains("reading missing.png"));
         let big = std::fs::File::create(dir.path().join("big.png")).unwrap();
-        big.set_len(ImageSource::MAX_BYTES as u64 + 1).unwrap();
+        big.set_len(MAX_FILE_BYTES + 1).unwrap();
         assert!(err("big.png").await.contains("too large"));
     }
 
