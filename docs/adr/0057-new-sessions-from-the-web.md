@@ -1,6 +1,6 @@
 # 57. New sessions from the web client, under ~ or /tmp
 
-- Status: Accepted
+- Status: Accepted (web client part amended by [ADR 0102](0102-new-session-sheet.md))
 - Date: 2026-10-18
 
 ## Context

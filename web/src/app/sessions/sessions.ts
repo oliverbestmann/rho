@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, resource, untracked } from '@angular/core';
 import { Params, Router, RouterLink } from '@angular/router';
+import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
 import { MatChipListboxChange, MatChipsModule } from '@angular/material/chips';
 import { MatIconModule } from '@angular/material/icon';
@@ -26,6 +27,7 @@ import {
   withEarlier,
   withTags,
 } from './list';
+import { NewSessionSheet } from './new-session-sheet';
 
 @Component({
   selector: 'app-sessions',
@@ -44,7 +46,9 @@ import {
   template: `
     <mat-toolbar>
       <span class="title">Sessions</span>
-      <a matIconButton routerLink="/new" aria-label="New session"><mat-icon>add</mat-icon></a>
+      <button matIconButton aria-label="New session" (click)="openNew()">
+        <mat-icon>add</mat-icon>
+      </button>
       <a matIconButton routerLink="/stats" aria-label="Stats"><mat-icon>bar_chart</mat-icon></a>
       <button matIconButton aria-label="Refresh" (click)="sessions.reload()">
         <mat-icon>refresh</mat-icon>
@@ -226,6 +230,7 @@ import {
 export class Sessions {
   protected readonly acp = inject(Acp);
   private readonly router = inject(Router);
+  private readonly sheet = inject(MatBottomSheet);
   protected readonly ago = ago;
   protected readonly dir = dir;
   protected readonly earlierIn = earlierIn;
@@ -264,6 +269,12 @@ export class Sessions {
       matches(s, this.q() ?? ''),
     ),
   );
+
+  protected openNew() {
+    this.sheet.open(NewSessionSheet, {
+      data: computed(() => valueOf(this.sessions) ?? []),
+    });
+  }
 
   protected filter(change: MatChipListboxChange) {
     const tag = change.value as string[];

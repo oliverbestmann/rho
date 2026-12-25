@@ -160,3 +160,41 @@ export function hue(cwd: string) {
 export function dir(cwd: string) {
   return cwd.split('/').filter(Boolean).at(-1) ?? cwd;
 }
+
+/** `path` with `~` for the home directory. */
+export function tilde(path: string, home?: string) {
+  return home && isIn(path, home) ? `~${path.slice(home.length)}` : path;
+}
+
+/** `path` with the home directory for `~`. */
+export function absolute(path: string, home?: string) {
+  return home && isIn(path, '~') ? home + path.slice(1) : path;
+}
+
+/** The level above `path`; `~` and `/` are their own. */
+export function parentOf(path: string) {
+  return path.slice(0, path.lastIndexOf('/')) || (path.startsWith('/') ? '/' : '~');
+}
+
+/** `path` is `folder` or below it. */
+function isIn(path: string, folder: string) {
+  return path === folder || path.startsWith(`${folder}/`);
+}
+
+/** The sessions in `folder` and below it, an absolute path, without the hidden ones. */
+export function sessionsIn(sessions: acp.SessionInfo[], folder: string) {
+  return sessions.filter((s) => !hidden(s) && isIn(s.cwd, folder));
+}
+
+/**
+ * The last session of each of the four last used folders. Leaves out `/tmp`, which has its own
+ * button, and folders the web client may not start sessions in (ADR 0057).
+ */
+export function recentFolders(sessions: acp.SessionInfo[], home?: string) {
+  const last = new Map<string, acp.SessionInfo>();
+  for (const s of sessions) {
+    const allowed = !home || isIn(s.cwd, home) || isIn(s.cwd, '/tmp');
+    if (allowed && s.cwd !== '/tmp' && !hidden(s) && !last.has(s.cwd)) last.set(s.cwd, s);
+  }
+  return [...last.values()].slice(0, 4);
+}

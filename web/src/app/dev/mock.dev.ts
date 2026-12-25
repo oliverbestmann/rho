@@ -39,6 +39,8 @@ interface Session {
 class World {
   readonly sessions = new Map<string, Session>();
   readonly connections = new Set<Connection>();
+  /** The folders under `~`, `/tmp` and their parents. */
+  readonly folders = new Set(FOLDERS);
   private seq = 0;
 
   constructor() {
@@ -518,6 +520,25 @@ class Connection {
         await w.play(fork, [{ kind: 'notice', title: 'Forked here', text }], false);
         return { sessionId: id };
       }
+      case '_rho/dirs': {
+        const path = (params['path'] as string).replace(/^~/, HOME);
+        const [parent, prefix] = [
+          path.slice(0, path.lastIndexOf('/') + 1),
+          path.split('/').at(-1)!,
+        ];
+        const all = [...w.folders];
+        const below = all.filter((f) => f.startsWith(parent)).map((f) => f.slice(parent.length));
+        const entries = [...new Set(below.map((f) => f.split('/')[0]))].filter(
+          (n) => n && n.startsWith(prefix) && n.startsWith('.') === prefix.startsWith('.'),
+        );
+        const dir = path.replace(/\/\.?$/, '');
+        return { entries: entries.sort(), dir: w.folders.has(dir) ? dir : null };
+      }
+      case '_rho/mkdir': {
+        const dir = (params['path'] as string).replace(/^~/, HOME);
+        w.folders.add(dir);
+        return { dir };
+      }
       case '_rho/tasks':
         return { tasks: this.session(params).tasks };
       case '_rho/task/cancel': {
@@ -533,6 +554,19 @@ class Connection {
     }
   }
 }
+
+const HOME = '/home/oliver';
+const FOLDERS = [
+  HOME,
+  ...['.config', '.dotfiles', 'Documents', 'Downloads', 'github', 'github/player-api', 'private']
+    .concat(
+      ['blog', 'keyboard', 'notes', 'old-scripts', 'rho', 'scanpipe'].map((n) => `private/${n}`),
+    )
+    .concat(Array.from({ length: 12 }, (_, i) => `private/project-${i + 1}`))
+    .map((n) => `${HOME}/${n}`),
+  '/tmp',
+  '/tmp/api',
+];
 
 /** The titles set in the session, and one from before the messages rho still sends. */
 function titlesOf(s: Session): Title[] {

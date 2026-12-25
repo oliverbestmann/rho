@@ -36,7 +36,8 @@ pub(super) struct MkdirResponse {
     pub dir: PathBuf,
 }
 
-const MAX_ENTRIES: usize = 50;
+/// Large, as the web client filters a whole level itself (ADR 0102).
+const MAX_ENTRIES: usize = 1000;
 
 /// Canonical `$HOME` and `/tmp`, the ones that exist.
 pub(super) fn roots() -> Vec<PathBuf> {

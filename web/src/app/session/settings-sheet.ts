@@ -83,39 +83,8 @@ const rank = (o: SelectOption) => {
       }
     }
   `,
+  styleUrl: './sheet.scss',
   styles: `
-    :host {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding: 0 2px 16px;
-      font: var(--mat-sys-body-medium);
-    }
-    header {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      /* The whole top of the sheet, up to its edges, is the grip. */
-      margin: -8px -18px 0;
-      padding: 8px 18px 4px;
-      touch-action: none;
-      cursor: grab;
-      user-select: none;
-    }
-    .handle {
-      width: 32px;
-      height: 4px;
-      margin: 6px auto 8px;
-      border-radius: 2px;
-      background: var(--mat-sys-on-surface-variant);
-      opacity: 0.4;
-    }
-    .title {
-      margin: 0;
-      font: var(--mat-sys-title-medium);
-      font-size: 18px;
-      font-weight: 600;
-    }
     .where {
       display: flex;
       align-items: center;
@@ -140,14 +109,6 @@ const rank = (o: SelectOption) => {
       border-radius: 999px;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
-    }
-    h3 {
-      margin: 8px 0 0;
-      color: var(--mat-sys-on-surface-variant);
-      font: var(--mat-sys-label-medium);
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
     }
     button {
       border: none;
