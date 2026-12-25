@@ -44,15 +44,15 @@ import { Question, recommended, Value } from './form-fields';
       </button>
     }
     @if (q.text; as t) {
-      @if (writing()) {
+      @if (writing() || text()) {
         <textarea
           class="own-input"
           cdkTextareaAutosize
-          appAutofocus
+          [appAutofocus]="writing()"
           placeholder="Own answer or a note"
           [attr.aria-label]="t.title"
           [value]="text() ?? ''"
-          (input)="text.set($any($event.target).value)"
+          (input)="writing.set(true); text.set($any($event.target).value)"
         ></textarea>
       } @else {
         <button type="button" class="own" (click)="writing.set(true)">
@@ -176,7 +176,7 @@ export class AskQuestion {
   readonly value = model<Value>();
   /** The own answer. */
   readonly text = model<Value>();
-  /** The own answer's field is open. */
+  /** The user opened the own answer's field; it is also open with a kept answer. */
   protected readonly writing = signal(false);
   protected readonly recommended = recommended;
 

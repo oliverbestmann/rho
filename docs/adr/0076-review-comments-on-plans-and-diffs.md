@@ -51,6 +51,8 @@ comments with a permission answer.
   to still exist. Old reviews may no longer load.
 - The web client keeps comment drafts in localStorage per tool call, and
   per response text. Two identical responses in a session share drafts.
+- Answers to a form are kept the same way until they are sent, per session
+  and by the questions, as a form gets a new id after a reconnect.
 
 Code: `agent/src/review.rs`, `rho/src/acp/update.rs`,
 `web/src/app/review/`, `web/src/app/session/plan-comments.ts`,

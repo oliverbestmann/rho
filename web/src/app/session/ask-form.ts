@@ -1,4 +1,4 @@
-import { Component, computed, ElementRef, input, signal, viewChildren } from '@angular/core';
+import { Component, computed, ElementRef, input, viewChildren } from '@angular/core';
 import type * as acp from '@agentclientprotocol/sdk';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,6 +8,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import type { FormAsk } from '../acp';
 import { MarkdownPipe } from '../markdown';
+import { drafts } from '../review/drafts';
 import { AskQuestion } from './ask-question';
 import { FooterActionsTemplate } from './footer-actions';
 import { formFields, Question, splitQuestions, Value } from './form-fields';
@@ -106,7 +107,7 @@ import { formFields, Question, splitQuestions, Value } from './form-fields';
       </div>
     }
     <ng-template appFooterActions>
-      <button matButton (click)="ask().answer({ action: 'decline' })">Decline</button>
+      <button matButton (click)="answer({ action: 'decline' })">Decline</button>
       @let open = qs.length - answered();
       <button matButton="filled" [disabled]="!valid() || open > 0" (click)="submit()">
         <mat-icon>send</mat-icon>Submit{{
@@ -159,10 +160,12 @@ import { formFields, Question, splitQuestions, Value } from './form-fields';
 })
 export class AskForm {
   readonly ask = input.required<FormAsk>();
-  protected readonly values = signal<Record<string, Value | undefined>>({});
   private readonly questions = viewChildren(AskQuestion, { read: ElementRef<HTMLElement> });
-
   private readonly fields = computed(() => formFields(this.ask().request));
+  /** By the questions: the same request has another id after a reconnect. */
+  protected readonly values = drafts<Value | undefined>(
+    () => `rho.answers.${this.ask().sessionId}.${JSON.stringify(this.fields())}`,
+  );
 
   protected readonly form = computed(() => {
     const { message } = this.ask().request;
@@ -210,6 +213,11 @@ export class AskForm {
       // An empty or partial number input has the value ''.
       else if (v !== '') content[f.key] = Number(v);
     }
-    this.ask().answer({ action: 'accept', content });
+    this.answer({ action: 'accept', content });
+  }
+
+  protected answer(response: acp.CreateElicitationResponse) {
+    this.values.set({});
+    this.ask().answer(response);
   }
 }

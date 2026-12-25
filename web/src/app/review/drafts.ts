@@ -1,25 +1,32 @@
-import { effect, linkedSignal } from '@angular/core';
+import { DestroyRef, effect, inject, linkedSignal } from '@angular/core';
 
 /** Comment text by what it is about. */
 export type Comments = Record<string, string>;
 
 /**
- * Comments kept in localStorage under `key()`, so a reload on the phone
- * does not lose them. Call in an injection context.
+ * Comments or other input kept in localStorage under `key()`, so a reload on
+ * the phone does not lose them. Call in an injection context.
  */
-export function drafts(key: () => string) {
-  const comments = linkedSignal<Comments>(() => load(key()));
-  effect(() => {
-    const [k, c] = [key(), comments()];
-    if (Object.values(c).some((t) => t.trim())) localStorage.setItem(k, JSON.stringify(c));
+export function drafts<T = string>(key: () => string) {
+  const values = linkedSignal<Record<string, T>>(() => load(key()));
+  let saved = '';
+  const save = () => {
+    const [k, v] = [key(), values()];
+    // Unchanged: another tab may have changed or sent them.
+    if (saved === (saved = k + JSON.stringify(v))) return;
+    const filled = Object.values(v).some((t) => (typeof t === 'string' ? t.trim() : t));
+    if (filled) localStorage.setItem(k, JSON.stringify(v));
     else localStorage.removeItem(k);
-  });
-  return comments;
+  };
+  effect(save);
+  // Values cleared with the answer: the component goes before its effect runs.
+  inject(DestroyRef).onDestroy(save);
+  return values;
 }
 
-function load(key: string): Comments {
+function load<T>(key: string): Record<string, T> {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? '{}') as Comments;
+    return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, T>;
   } catch {
     return {};
   }
