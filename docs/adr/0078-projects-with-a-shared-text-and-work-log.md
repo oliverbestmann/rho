@@ -74,3 +74,19 @@ index instead of parsing JSON.
 - The column has no foreign key to `projects`: joining with `/project`
   creates the project before the session saves, and projects are never
   deleted.
+
+## Amendment: a question instead of the hint (2026-12-25)
+
+The hint note was easy to overlook, and joining took a typed command. A new
+session whose directory last had a project now asks "Join project rho?" with
+"Join" and "Not now", through the client's permission request.
+
+- `session_start` hooks cannot ask, as clients only take questions after the
+  answer to `session/new`. The question runs in its own task, so the session is
+  usable while it is open. An answer during a turn counts from the next prompt.
+- The task ends with the session, and `/project <name>` takes an open question
+  back.
+- "Not now" is not remembered: the next new session asks again.
+- API sessions and sub agents are not asked. Resumed sessions and `/cwd:change`
+  do not ask either.
+- rho sends no `NoteType::Hint` any more; it stays for the notes in old sessions.

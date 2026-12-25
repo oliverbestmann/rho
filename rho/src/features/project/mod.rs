@@ -19,7 +19,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
 use store::{LogEntry, LogKind, Project};
+use tokio::task::AbortHandle;
 
+use crate::features::api::preset::Active;
 use crate::features::git_gate::{SHELL_TOOLS, runs_git};
 
 const NAME: ToolName = ToolName::from_static("Project");
@@ -62,6 +64,29 @@ impl Seen {
     }
 }
 
+/// The task that asks to join the directory's project. It holds the context,
+/// so it must end with the session.
+#[derive(Default)]
+struct Offer(Mutex<Option<AbortHandle>>);
+
+impl Offer {
+    /// Takes the question back if it is still open.
+    fn withdraw(ctx: &Context) {
+        if let Some(task) = ctx.state::<Self>().0.lock().unwrap().take() {
+            task.abort();
+        }
+    }
+}
+
+/// Asks the user to join `name`, the last project of the session's directory.
+async fn offer(ctx: Context, name: String) {
+    let question = format!("Join project {name}?\nIt was the last project in this directory.");
+    if ctx.confirm_with(None, &question, "Join", "Not now").await {
+        let text = join(&ctx, &name).await.unwrap_or_else(|e| format!("{e:#}"));
+        ctx.notify(NoteType::Text, "", &text, false);
+    }
+}
+
 impl Extension for Projects {
     async fn session_start(&self, session: &mut SessionSetup) {
         session.system += SYSTEM;
@@ -77,22 +102,27 @@ impl Extension for Projects {
             hint: None,
         });
         let ctx = &session.ctx;
-        if session.resumed || ctx.project().is_some() {
+        // Nobody answers in API sessions and sub agents.
+        if session.resumed || ctx.project().is_some() || Active::of(ctx).is_some() {
             return;
         }
         let Some(store) = ctx.store() else { return };
         if let Ok(Some(name)) = store.last_project(ctx.cwd()).await {
-            ctx.notify(
-                NoteType::Hint,
-                "",
-                &format!("Last project here: {name}. Run `/project {name}` to join it."),
-                false,
-            );
+            // Clients can only be asked once the session has started.
+            let task = tokio::spawn(offer(ctx.clone(), name));
+            *ctx.state::<Offer>().0.lock().unwrap() = Some(task.abort_handle());
         }
+    }
+
+    fn session_end(&self, ctx: &Context) {
+        Offer::withdraw(ctx);
     }
 
     async fn command(&self, ctx: &Context, name: &CommandName, args: &str) -> Option<String> {
         let reply = if *name == JOIN {
+            if !args.trim().is_empty() {
+                Offer::withdraw(ctx);
+            }
             join(ctx, args.trim()).await
         } else if *name == LOG {
             request_log(ctx)
@@ -455,12 +485,16 @@ fn replace(text: &str, old: &str, new: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::agent::AgentEvent;
     use crate::engine::agent::{Agent, Session};
-    use crate::engine::extension::NoFrontend;
-    use crate::provider::{Event, ModelSpec, Provider, Request, Role, StopReason};
+    use crate::engine::extension::{Frontend, NoFrontend};
+    use crate::provider::{Event, ModelSpec, Provider, Request, Role, StopReason, ToolCallId};
     use crate::store::SessionId;
+    use futures::future::BoxFuture;
     use futures::stream::{self, BoxStream, StreamExt};
     use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     struct Echo;
 
@@ -642,6 +676,87 @@ mod tests {
         join(&s.ctx, "rho").await.unwrap();
         Projects.tool_result(&s.ctx, &commit, &mut out).await;
         assert!(out.output.contains(FINISHED));
+    }
+
+    /// Counts the questions and answers them when there is an `answer`.
+    #[derive(Default)]
+    struct Asked {
+        answer: Option<bool>,
+        questions: AtomicUsize,
+    }
+
+    impl Frontend for Asked {
+        fn event(&self, _: AgentEvent<'_>) {}
+
+        fn confirm<'a>(&'a self, _: Option<&'a ToolCallId>, title: &'a str) -> BoxFuture<'a, bool> {
+            assert!(title.starts_with("Join project rho?"), "{title}");
+            self.questions.fetch_add(1, Ordering::Relaxed);
+            match self.answer {
+                Some(answer) => Box::pin(async move { answer }),
+                None => Box::pin(std::future::pending()),
+            }
+        }
+    }
+
+    /// Polls until `done`; the question runs in its own task.
+    async fn until(done: impl Fn() -> bool) {
+        let wait = async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), wait)
+            .await
+            .expect("timed out");
+    }
+
+    #[tokio::test]
+    async fn a_new_session_asks_to_join_the_directorys_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = agent(dir.path().join("sessions.db"));
+        let open = async |id: &str, answer| {
+            let frontend = Arc::new(Asked {
+                answer,
+                ..Default::default()
+            });
+            let session = agent
+                .start_session(SessionId::new(id), dir.path(), vec![], frontend.clone())
+                .await
+                .unwrap();
+            (session, frontend)
+        };
+        let asked = |f: &Asked| f.questions.load(Ordering::Relaxed);
+
+        // No session had a project here yet.
+        let (mut s, first) = open("first", Some(true)).await;
+        assert!(s.ctx.state::<Offer>().0.lock().unwrap().is_none());
+        agent.slash_command(&mut s, "project", "rho").await;
+        assert_eq!(asked(&first), 0);
+
+        let (mut s, _) = open("yes", Some(true)).await;
+        until(|| s.ctx.project().as_deref() == Some("rho")).await;
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert!(reminders(&s).contains("belongs to project rho"));
+
+        let (s, no) = open("no", Some(false)).await;
+        until(|| asked(&no) == 1).await;
+        assert_eq!(s.ctx.project(), None);
+
+        // `/project` and the session's end take an open question back: its
+        // task no longer holds the context, and with it the frontend.
+        let (mut s, open_question) = open("command", None).await;
+        until(|| asked(&open_question) == 1).await;
+        agent.slash_command(&mut s, "project", "other").await;
+        assert!(s.ctx.state::<Offer>().0.lock().unwrap().is_none());
+        assert_eq!(s.ctx.project().as_deref(), Some("other"));
+        agent.slash_command(&mut s, "project", "rho").await;
+        drop(s);
+        until(|| Arc::strong_count(&open_question) == 1).await;
+
+        let (s, open_question) = open("closed", None).await;
+        until(|| asked(&open_question) == 1).await;
+        drop(s);
+        until(|| Arc::strong_count(&open_question) == 1).await;
     }
 
     #[test]

@@ -18,7 +18,7 @@ pub(crate) mod mcp;
 pub(crate) mod memory;
 pub(crate) mod plan;
 pub(crate) mod ponytail;
-pub(crate) mod project;
+pub mod project;
 pub(crate) mod project_context;
 pub(crate) mod review;
 pub(crate) mod ripgrep_find;

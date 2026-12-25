@@ -644,7 +644,7 @@ Ports of the other pi extensions:
   keeps a shared text and a work log in `sessions.db`. The model gets the
   text and the last 50 log titles as a reminder after joining, a resume, a
   compaction or `/clear`, and changes it with the `Project` tool. A new
-  session gets a hint with the last project used in its directory (ADR 0078).
+  session asks whether to join the last project used in its directory (ADR 0078).
 - `Mcp` adds the tools of MCP servers over Streamable HTTP or stdio as
   `mcp__<server>__<tool>`. Servers are entries as in Claude's `mcpServers`
   (`url` and `headers`, or `command`, `args` and `env`; `${VAR}` from the

@@ -299,3 +299,81 @@ async fn shared_files_get_signed_links_for_the_browser() {
         assert_eq!(r.status(), 404, "{bad}");
     }
 }
+
+#[tokio::test]
+async fn a_new_session_in_a_projects_directory_asks_to_join() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let mut agent = agent();
+    agent.sessions_db = Some(Arc::new(move |_| db.clone()));
+    agent
+        .extensions
+        .push(Arc::new(rho::features::project::Projects));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/", listener.local_addr().unwrap());
+    tokio::spawn(rho::server::acp_ws::serve(
+        Arc::new(agent),
+        Arc::default(),
+        listener,
+        None,
+        None,
+    ));
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let request = |id: u64, method: &str, params: Value| {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        Message::text(request.to_string())
+    };
+    let new = json!({"cwd": dir.path(), "mcpServers": []});
+
+    let talk = async {
+        // The next message that `fits`.
+        let next = async |ws: &mut tokio_tungstenite::WebSocketStream<_>,
+                          fits: &dyn Fn(&Value) -> bool| {
+            loop {
+                let Message::Text(text) = ws.next().await.unwrap().unwrap() else {
+                    continue;
+                };
+                let msg: Value = serde_json::from_str(&text).unwrap();
+                if fits(&msg) {
+                    return msg;
+                }
+            }
+        };
+        ws.send(Message::text(initialize(1))).await.unwrap();
+        next(&mut ws, &|m| m["id"] == 1).await;
+        ws.send(request(2, "session/new", new.clone()))
+            .await
+            .unwrap();
+        let first = next(&mut ws, &|m| m["id"] == 2).await;
+        let prompt = json!({"sessionId": first["result"]["sessionId"],
+            "prompt": [{"type": "text", "text": "/project rho"}]});
+        ws.send(request(3, "session/prompt", prompt)).await.unwrap();
+        next(&mut ws, &|m| m["id"] == 3).await;
+
+        ws.send(request(4, "session/new", new)).await.unwrap();
+        // The question comes after the response: clients know the session then.
+        let second = next(&mut ws, &|m| {
+            m["id"] == 4 || m["method"] == "session/request_permission"
+        })
+        .await;
+        let sid = &second["result"]["sessionId"];
+        assert!(sid.is_string(), "{second}");
+        let ask = next(&mut ws, &|m| m["method"] == "session/request_permission").await;
+        assert_eq!(&ask["params"]["sessionId"], sid);
+        assert_eq!(ask["params"]["toolCall"]["title"], "Join project rho?");
+        let answer = json!({"jsonrpc": "2.0", "id": ask["id"],
+            "result": {"outcome": {"outcome": "selected", "optionId": "allow"}}});
+        ws.send(Message::text(answer.to_string())).await.unwrap();
+        next(&mut ws, &|m| {
+            let update = &m["params"]["update"];
+            &m["params"]["sessionId"] == sid
+                && update["content"]["text"]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("Joined the new project rho."))
+        })
+        .await;
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), talk)
+        .await
+        .expect("timed out");
+}
