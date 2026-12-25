@@ -69,17 +69,28 @@ async fn open_joined(
         .session(sid, state.conn)
         .context("unknown session")?;
     if !state.hub.idle(sid) {
-        bail!("wait until the turn and the queued prompts are done");
+        bail!(super::NOT_IDLE);
     }
-    let info = {
+    let (info, joined) = {
         let mut session = session.lock().await;
         session.save().await;
         let store = session.ctx.store().context("sessions are not saved")?;
-        store.join(session.ctx.session_id(), target).await?
+        // Nobody loads it from the store before the join is saved.
+        let _opening = state.hub.opening.lock().await;
+        // A prompt may have come while this waited.
+        let (id, entry) = state.hub.remove_idle(sid).context(super::NOT_IDLE)?;
+        let info = match store.join(session.ctx.session_id(), target).await {
+            Ok(info) => info,
+            Err(e) => {
+                state.hub.restore(id, entry);
+                return Err(e);
+            }
+        };
+        let joined = SessionId::new(info.id.as_str());
+        state.hub.alias(sid, &joined);
+        (info, joined)
     };
-    let joined = SessionId::new(info.id.as_str());
-    // The last references: the session ends here.
-    drop(state.hub.alias(sid, &joined));
+    // The last reference: the session ends here.
     drop(session);
     // A client that keeps a cursor (the web client) starts over.
     let replay = Replay::Since(Some(Cursor::default()));

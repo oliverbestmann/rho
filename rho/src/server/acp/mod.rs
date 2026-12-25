@@ -54,6 +54,9 @@ use load::{Replay, attach};
 pub(crate) use message::{Message, daemon, deliver};
 use update::{image_block, meta, to_stop, turn_usage};
 
+/// The answer to a command that ends or changes a session with work left.
+const NOT_IDLE: &str = "wait until the turn and the queued prompts are done";
+
 type SharedSession = Arc<tokio::sync::Mutex<Session>>;
 
 /// One ACP connection, unique in the process.
@@ -470,6 +473,16 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 let (hub, sid) = (&queue_state.hub, &req.session_id);
                 if hub.api_run(sid) {
                     return responder.respond_with_error(api_run_error());
+                }
+                // They answer the connection that sent them with another
+                // session, which a queued one cannot.
+                let block = [ContentBlock::from(req.text.as_str())];
+                if let Some((name @ (join::COMMAND | cwd::CHANGE | cwd::ADD), _)) =
+                    slash_command(&block)
+                {
+                    return responder.respond_with_error(Error::invalid_params().data(format!(
+                        "/{name} cannot wait in the queue; send it when the turn is done"
+                    )));
                 }
                 if req.steer {
                     if !steer(hub, sid, queue_state.conn, req.text).await {

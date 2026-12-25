@@ -2039,6 +2039,8 @@ async fn cwd_commands_wait_for_the_turn() {
                 for command in ["/cwd:add /tmp", "/cwd:change /tmp"] {
                     let refused = cx.send_request(prompt(&sid, command)).block_task().await;
                     assert!(refused.is_err(), "{command} ran during a turn");
+                    let refused = cx.send_request(queue(&sid, command)).block_task().await;
+                    assert!(refused.is_err(), "{command} was queued");
                 }
                 go.notify_one();
                 pending.block_task().await?;

@@ -95,7 +95,7 @@ fn idle_session(state: &State, sid: &SessionId) -> anyhow::Result<super::SharedS
         .session(sid, state.conn)
         .context("unknown session")?;
     if !state.hub.idle(sid) {
-        bail!("wait until the turn and the queued prompts are done");
+        bail!(super::NOT_IDLE);
     }
     Ok(session)
 }
@@ -135,9 +135,14 @@ async fn change(
         }
         session.save().await;
         let store = session.ctx.store().context("sessions are not saved")?;
-        store.set_cwd(session.ctx.session_id(), &new).await?;
-        // Under the lock, so no prompt starts on the session that ends.
-        let (target, entry) = state.hub.remove(sid).context("unknown session")?;
+        // Nobody loads it from the store before the move is saved.
+        let _opening = state.hub.opening.lock().await;
+        // A prompt may have come while this waited.
+        let (target, entry) = state.hub.remove_idle(sid).context(super::NOT_IDLE)?;
+        if let Err(e) = store.set_cwd(session.ctx.session_id(), &new).await {
+            state.hub.restore(target, entry);
+            return Err(e);
+        }
         drop(entry);
         let client_mcps = session
             .ctx

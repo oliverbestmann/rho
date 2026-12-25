@@ -35,12 +35,13 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    fn idle(&self) -> bool {
+        self.running.is_empty() && self.queue.is_empty()
+    }
+
     /// Nobody looks at it, nothing runs and nothing waits: it can go.
     fn unused(&self) -> bool {
-        self.running.is_empty()
-            && self.queue.is_empty()
-            && !self.ctx.kept_alive()
-            && self.frontend.viewers.lock().unwrap().is_empty()
+        self.idle() && !self.ctx.kept_alive() && self.frontend.viewers.lock().unwrap().is_empty()
     }
 
     fn publish_queue(&self) {
@@ -155,12 +156,24 @@ impl Hub {
         entry
     }
 
-    /// Takes the open session `sid` stands for out of the hub, with its id;
-    /// it ends (`session_end`) when the entry is dropped, outside the lock.
-    pub(super) fn remove(&self, sid: &SessionId) -> Option<(SessionId, Entry)> {
+    /// Takes the open session `sid` stands for out of the hub, with its id,
+    /// if nothing runs or waits in its queue: a prompt that comes later
+    /// finds no session, instead of running in one that ends. It ends
+    /// (`session_end`) when the entry is dropped, outside the lock.
+    pub(super) fn remove_idle(&self, sid: &SessionId) -> Option<(SessionId, Entry)> {
         let sid = self.resolve(sid);
-        let entry = self.sessions.lock().unwrap().remove(&sid)?;
+        let mut sessions = self.sessions.lock().unwrap();
+        let entry = sessions.remove(&sid)?;
+        if !entry.idle() {
+            sessions.insert(sid, entry);
+            return None;
+        }
         Some((sid, entry))
+    }
+
+    /// Puts an entry of `remove_idle` back.
+    pub(super) fn restore(&self, sid: SessionId, entry: Entry) {
+        self.sessions.lock().unwrap().insert(sid, entry);
     }
 
     /// The session, if `conn` opened it.
@@ -302,9 +315,7 @@ impl Hub {
     pub(super) fn idle(&self, sid: &SessionId) -> bool {
         let sid = &self.resolve(sid);
         let sessions = self.sessions.lock().unwrap();
-        sessions
-            .get(sid)
-            .is_some_and(|e| e.running.is_empty() && e.queue.is_empty())
+        sessions.get(sid).is_some_and(Entry::idle)
     }
 
     /// Aborts the session's runs, if `conn` opened it.
