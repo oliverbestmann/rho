@@ -4,6 +4,7 @@
 //! network.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::engine::extension::{Context, Extension, SessionSetup, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
@@ -14,6 +15,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 const DEFAULT_MAX_LENGTH: usize = 64_000;
+/// For the whole request, with its body.
+const TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_BODY: usize = 20 * 1024 * 1024;
 
 pub struct FetchUrl;
 
@@ -69,10 +73,11 @@ impl Tool for Fetch {
 
     async fn run(&self, input: Value, _ctx: &Context) -> Result<ToolOutput> {
         let i: Input = parse(input)?;
-        let res = self
+        let mut res = self
             .http
             .get(&i.url)
             .header(reqwest::header::USER_AGENT, "rho")
+            .timeout(TIMEOUT)
             .send()
             .await?;
         let status = res.status();
@@ -85,7 +90,14 @@ impl Tool for Fetch {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        let body = res.text().await?;
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await? {
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_BODY {
+                bail!("the response is larger than 20 MB, download it with Bash");
+            }
+        }
+        let body = String::from_utf8_lossy(&body);
         let text = if !i.raw && content_type.contains("html") {
             to_markdown(&body)?
         } else {
@@ -147,6 +159,14 @@ mod tests {
             )
             .route("/plain", axum::routing::get(|| async { "  <b>not html</b>\n" }))
             .route(
+                "/endless",
+                axum::routing::get(|| async {
+                    axum::body::Body::from_stream(futures::stream::repeat_with(|| {
+                        Ok::<_, std::io::Error>(vec![b'x'; 1 << 20])
+                    }))
+                }),
+            )
+            .route(
                 "/missing",
                 axum::routing::get(|| async { axum::http::StatusCode::NOT_FOUND }),
             );
@@ -194,5 +214,8 @@ mod tests {
 
         let err = get("/missing", json!({})).await.unwrap_err();
         assert_eq!(err.to_string(), "fetch failed: 404 Not Found");
+
+        let err = get("/endless", json!({})).await.unwrap_err();
+        assert!(err.to_string().contains("larger than 20 MB"), "{err}");
     }
 }
