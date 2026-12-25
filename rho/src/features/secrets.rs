@@ -62,12 +62,17 @@ impl Secrets {
 
     /// Replaces the secrets in `text` with `REDACTED`; returns their rule ids.
     fn redact(&self, text: &mut String) -> Vec<String> {
-        // As one line, like gitleaks: some rules span lines (private keys).
-        let result = SCANNER.redact_line(text, None);
-        if result.redaction_count > 0 {
-            *text = result.content;
+        // As one line, as some rules span lines (private keys). Then line by
+        // line: one allowed line (an import) turns a rule off for its text.
+        let mut found = vec![];
+        for redact in [Scanner::redact_line, Scanner::redact_text] {
+            let result = redact(&SCANNER, text, None);
+            if result.redaction_count > 0 {
+                *text = result.content;
+            }
+            found.extend(result.findings.into_iter().map(|f| f.rule_id));
         }
-        result.findings.into_iter().map(|f| f.rule_id).collect()
+        found
     }
 
     /// `redact` on every string in `value`, except in `OPAQUE` blocks. Adds
@@ -163,6 +168,14 @@ impl Extension for Secrets {
 
     async fn tool_result(&self, _ctx: &Context, _call: &ToolCall, result: &mut ToolOutput) {
         self.redact(&mut result.output);
+        if let Some(diff) = &mut result.diff {
+            self.redact(&mut diff.old);
+            self.redact(&mut diff.new);
+        }
+    }
+
+    fn mask(&self, text: &mut String) {
+        self.redact(text);
     }
 
     fn before_send(&self, ctx: &Context, body: &mut Value) {
@@ -309,6 +322,23 @@ mod tests {
         s.tool_result(&ctx, &call(crate::engine::tools::BASH, json!({})), &mut out)
             .await;
         assert_eq!(out.output, "line\ntoken: REDACTED\nend");
+    }
+
+    #[test]
+    fn an_import_does_not_turn_off_masking() {
+        let s = Secrets::new();
+        let key: String = ["xK9mQ2vL", "8pR4wT6y", "Z1nB3cD5"].concat();
+        let mut text = format!("import {{ a }} from 'b'\nconst api_key = \"{key}\"");
+        s.redact(&mut text);
+        assert!(!text.contains(&key), "{text}");
+    }
+
+    #[test]
+    fn messages_are_masked_when_they_enter_the_history() {
+        let ctx = ctx(std::path::Path::new("/"));
+        ctx.set_extensions(vec![Arc::new(Secrets::new())]);
+        ctx.send_user(vec![Content::text(format!("t={TOKEN}"))]);
+        assert_eq!(ctx.drain_inbox(), [Content::text("t=REDACTED")]);
     }
 
     #[test]

@@ -108,6 +108,10 @@ pub trait Extension: Send + Sync {
         async {}
     }
 
+    /// Mask secrets in a text that enters the history or the store without
+    /// `before_prompt` or `tool_result`: messages, streamed tool output.
+    fn mask(&self, _text: &mut String) {}
+
     /// The JSON body of a model request, right before it is posted. Runs for
     /// every request: the agent loop, compaction and `Context::complete`.
     fn before_send(&self, _ctx: &Context, _body: &mut Value) {}
@@ -195,6 +199,7 @@ pub trait DynExtension: Send + Sync {
         ctx: &'a Context,
         request: &'a mut Request,
     ) -> BoxFuture<'a, ()>;
+    fn mask(&self, text: &mut String);
     fn before_send(&self, ctx: &Context, body: &mut Value);
     fn tool_call<'a>(&'a self, ctx: &'a Context, call: &'a mut ToolCall)
     -> BoxFuture<'a, Decision>;
@@ -244,6 +249,9 @@ impl<T: Extension> DynExtension for T {
         request: &'a mut Request,
     ) -> BoxFuture<'a, ()> {
         Box::pin(Extension::before_request(self, ctx, request))
+    }
+    fn mask(&self, text: &mut String) {
+        Extension::mask(self, text)
     }
     fn before_send(&self, ctx: &Context, body: &mut Value) {
         Extension::before_send(self, ctx, body)
@@ -1232,7 +1240,20 @@ impl Context {
 
     pub(crate) fn drain_inbox(&self) -> Vec<Content> {
         let msgs = std::mem::take(&mut *self.0.inbox.lock().unwrap());
-        msgs.into_iter().flat_map(|(content, _)| content).collect()
+        let mut content: Vec<_> = msgs.into_iter().flat_map(|(content, _)| content).collect();
+        for block in &mut content {
+            if let Content::Text { text } | Content::SystemNote { text } = block {
+                self.mask(text);
+            }
+        }
+        content
+    }
+
+    /// The extensions' `mask` hooks.
+    pub(crate) fn mask(&self, text: &mut String) {
+        for ext in self.0.extensions.get().into_iter().flatten() {
+            ext.mask(text);
+        }
     }
 
     pub(crate) fn drain_if_triggered(&self) -> Vec<Content> {

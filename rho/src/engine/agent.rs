@@ -1019,7 +1019,8 @@ impl Agent {
             };
             let mut more = Vec::new();
             for ext in exts {
-                if let Some(text) = ext.before_settle(&ctx, &settle).await {
+                if let Some(mut text) = ext.before_settle(&ctx, &settle).await {
+                    ctx.mask(&mut text);
                     more.push(Content::system_note(text));
                 }
             }
@@ -1069,7 +1070,8 @@ impl Agent {
                 if let Some(diff) = out.diff {
                     p.diffs.push((call.id.clone(), diff));
                 }
-                if let Some(shown) = shown {
+                if let Some(mut shown) = shown {
+                    session.ctx.mask(&mut shown);
                     p.outputs.push((call.id.clone(), shown));
                 }
             }
