@@ -21,7 +21,7 @@ use agent_client_protocol::v1::schema::{
 use agent_client_protocol::{Client, ConnectTo, Error, v1::ConnectionTo, v1::Responder};
 use futures::future::{AbortHandle, AbortRegistration, Abortable};
 
-use crate::engine::agent::{Agent, Session};
+use crate::engine::agent::{Agent, Session, push_user};
 use crate::engine::extension::{Context, ProfileId};
 use crate::provider::{self, Content, ImageSource, NoteType};
 use crate::server::uploads;
@@ -897,6 +897,11 @@ pub(super) async fn run_unprompted(
 /// calls interrupted.
 async fn interrupted(session: &mut Session) {
     crate::engine::agent::close_open_calls(&mut session.history, crate::engine::agent::CANCELLED);
+    // The model still learns what the user wrote, as in a turn that got further.
+    let unsent = std::mem::take(&mut session.unsent);
+    if !unsent.is_empty() {
+        push_user(&mut session.history, unsent);
+    }
     // The dropped run did not clear it; a load would report a crash.
     session.ctx.remove_stored(crate::engine::agent::RUNNING);
     session.ctx.notify(NoteType::Info, INTERRUPTED, "", false);
@@ -917,19 +922,30 @@ async fn turn(
             named.extend(uploads::grant_named(&session.ctx, &uploads::dir(), &t.text));
         }
     }
+    let command = slash_command(&prompt);
+    let mut unsent = match command {
+        Some(_) => vec![],
+        None => to_content(prompt.clone()).unwrap_or_default(),
+    };
     let turn = async {
-        if let Some((name, args)) = slash_command(&prompt)
-            && let Some(done) = agent.slash_command(session, name, &args).await
+        if let Some((name, args)) = &command
+            && let Some(done) = agent.slash_command(session, name, args).await
         {
             return done.map(|()| provider::StopReason::EndTurn);
         }
-        let mut content = to_content(prompt.clone())?;
-        content.extend(uploaded_images(frontend, named).await);
+        // An unknown command, or it failed above.
+        if unsent.is_empty() {
+            unsent = to_content(prompt.clone())?;
+        }
+        let images = uploaded_images(frontend, named).await;
+        let content = [std::mem::take(&mut unsent), images].concat();
         agent.run(session, content).await
     };
     let result = match Abortable::new(turn, registration).await {
         Ok(result) => Some(result),
         Err(_aborted) => {
+            // Cancelled before it ran, e.g. while it waited for another run.
+            session.unsent.extend(unsent);
             interrupted(session).await;
             None
         }

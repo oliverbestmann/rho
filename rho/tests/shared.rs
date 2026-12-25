@@ -16,7 +16,7 @@ use agent_client_protocol::{Client, v1::ConnectionTo, v1::Responder};
 use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use rho::engine::agent::Agent;
-use rho::engine::extension::{Context, Decision, Extension, ToolCall as ExtToolCall};
+use rho::engine::extension::{Context, Decision, Extension, PromptSetup, ToolCall as ExtToolCall};
 use rho::provider::{
     Content, Event, ModelSpec, Provider, Request, StopReason, ToolCallId, ToolName,
 };
@@ -1294,6 +1294,67 @@ async fn a_stop_holds_the_queue_until_a_turn_ends() {
     .unwrap()
     .unwrap();
     assert_eq!(prompts(&inner), ["one", "three", "two"]);
+}
+
+/// Waits in the first `before_prompt`, like one that connects somewhere.
+struct SlowStart(Notify, std::sync::atomic::AtomicBool);
+
+impl Extension for SlowStart {
+    async fn before_prompt(&self, _: &Context, _: &mut PromptSetup) {
+        if !self.1.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.0.notify_one();
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_cancelled_before_its_request_stays_in_the_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_path_buf();
+    let provider = Scripted::new(vec![answer("Both.")]);
+    let slow = Arc::new(SlowStart(Notify::new(), Default::default()));
+    let mut agent = Agent::new(provider.clone(), ModelSpec::new("test", "m"));
+    agent.extensions = vec![slow.clone()];
+    let hub = Arc::new(Hub::default());
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        Client.v1().connect_with(
+            rho::server::acp::agent_in(Arc::new(agent), hub.clone(), false),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let sid = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?
+                    .session_id;
+                hub.context(&sid.0).unwrap().send("a message", false);
+                let one = cx.send_request(prompt(&sid, "one"));
+                slow.0.notified().await;
+                // Waits for the first one's lock when both are cancelled.
+                let two = cx.send_request(prompt(&sid, "two"));
+                cx.send_request(ListSessionsRequest::new())
+                    .block_task()
+                    .await
+                    .ok();
+                cx.send_notification(CancelNotification::new(sid.clone()))?;
+                one.block_task().await?;
+                two.block_task().await?;
+                cx.send_request(prompt(&sid, "three")).block_task().await?;
+                Ok(())
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let requests = provider.requests.lock().unwrap();
+    let sent = format!("{:?}", requests[0].messages);
+    for text in ["a message", "one", "two", "three"] {
+        assert!(sent.contains(text), "{text}: {sent}");
+    }
 }
 
 /// Fails the first request.

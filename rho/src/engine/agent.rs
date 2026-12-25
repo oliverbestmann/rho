@@ -210,6 +210,9 @@ pub struct Session {
     /// Stored with open tool calls that run again on the next run, see
     /// `resume_session`.
     resume: bool,
+    /// The prompt and messages of a run that is still preparing, or was
+    /// cancelled then, see `interrupted`.
+    pub(crate) unsent: Vec<Content>,
 }
 
 /// The rules of `current` beyond the starting policy `start`: those
@@ -701,6 +704,7 @@ impl Agent {
             extensions: self.extensions.clone(),
             persist: store.map(Persist::new),
             resume: false,
+            unsent: vec![],
         };
         session.publish_info();
         Ok(session)
@@ -907,9 +911,11 @@ impl Agent {
         }
         close_open_calls(&mut session.history, CANCELLED);
 
-        // Messages queued while idle go first, then the prompt.
-        let mut content = ctx.drain_inbox();
-        content.extend(prompt);
+        // Messages queued while idle go first, then the prompt. Kept in the
+        // session, as a cancel can drop this future at any await below.
+        session.unsent.extend(ctx.drain_inbox());
+        session.unsent.extend(prompt);
+        let content = session.unsent.clone();
         // Nothing new: a restarted turn that goes on.
         let new_turn = !content.is_empty();
         // Another session may have changed the project's features, or the
@@ -924,6 +930,7 @@ impl Agent {
             ext.before_prompt(&ctx, &mut setup).await;
         }
         session.run_system = setup.system;
+        session.unsent.clear();
         if let Some(stop) = stopped(&ctx) {
             return Ok(stop);
         }
