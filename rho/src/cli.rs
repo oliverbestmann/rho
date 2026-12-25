@@ -119,7 +119,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        let http = reqwest::Client::new();
+        let http = crate::provider::http::client();
         let store = |key| {
             Arc::new(AuthStore::new(
                 AuthStore::default_path(&crate::config_dir()),
@@ -199,7 +199,7 @@ pub async fn run(options: Options) -> Result<()> {
                 "rho daemon: {}",
                 crate::server::acp_ws::socket_path(&dir).display()
             );
-            tokio::spawn(renew_logins(reqwest::Client::new()));
+            tokio::spawn(renew_logins(crate::provider::http::client()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             let token = match &listen {
                 Some(_) => Some(crate::server::acp_ws::token(&config_dir)?),
@@ -252,7 +252,7 @@ pub async fn run(options: Options) -> Result<()> {
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();
             let token = crate::server::acp_ws::token(&config_dir)?;
-            tokio::spawn(renew_logins(reqwest::Client::new()));
+            tokio::spawn(renew_logins(crate::provider::http::client()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
             if agent.api.models.is_empty() {
                 eprintln!("rho proxy: no models offered, set api.models in the config");
@@ -328,7 +328,7 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     let settings = live.get();
     let config = settings.config.as_deref().expect("read from config.d");
     let remotes: openai_chat::Config = crate::config::section(config, openai_chat::KEY)?;
-    let http = reqwest::Client::new();
+    let http = crate::provider::http::client();
     for (name, remote) in remotes {
         let provider = Arc::new(OpenAiChat::new(http.clone(), remote));
         let (loading, label) = (provider.clone(), name.clone());
@@ -471,7 +471,7 @@ async fn one_shot(agent: Agent, prompt: String) -> Result<()> {
 }
 
 async fn login() -> Result<()> {
-    let http = &reqwest::Client::new();
+    let http = &crate::provider::http::client();
     let store = AuthStore::new(
         AuthStore::default_path(&crate::config_dir()),
         http.clone(),
@@ -494,7 +494,7 @@ async fn login() -> Result<()> {
 }
 
 async fn login_copilot() -> Result<()> {
-    let http = &reqwest::Client::new();
+    let http = &crate::provider::http::client();
     let store = AuthStore::new(
         AuthStore::default_path(&crate::config_dir()),
         http.clone(),

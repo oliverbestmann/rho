@@ -108,7 +108,7 @@ impl Copilot {
         if has_images(&request) {
             req = req.header("copilot-vision-request", "true");
         }
-        let resp = req.send().await?;
+        let resp = crate::http::send(req).await?;
         if !resp.status().is_success() {
             let status = resp.status();
             bail!(
@@ -216,7 +216,7 @@ pub async fn copilot_token(http: &reqwest::Client, github_token: &Secret) -> Res
     for (name, value) in HEADERS {
         req = req.header(name, value);
     }
-    let resp = req.send().await?;
+    let resp = req.timeout(crate::http::SHORT).send().await?;
     let status = resp.status();
     let text = resp.text().await?;
     if !status.is_success() {

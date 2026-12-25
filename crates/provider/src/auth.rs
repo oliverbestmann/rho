@@ -202,7 +202,9 @@ async fn token_request(http: &reqwest::Client, grant: Grant<'_>) -> Result<Crede
         client_id: &CLIENT_ID,
         grant,
     };
-    let resp = http.post(TOKEN_URL).json(&body).send().await?;
+    // Other requests wait for the refresh.
+    let request = http.post(TOKEN_URL).json(&body).timeout(crate::http::SHORT);
+    let resp = request.send().await?;
     let status = resp.status();
     let text = resp.text().await?;
     if !status.is_success() {

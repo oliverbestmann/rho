@@ -123,7 +123,7 @@ where
         hub,
         token,
         web,
-        http: reqwest::Client::new(),
+        http: crate::provider::http::client(),
     }));
     axum::serve(listener, app).await.context("acp websocket")
 }

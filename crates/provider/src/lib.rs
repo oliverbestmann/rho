@@ -14,6 +14,7 @@ use serde_json::Value;
 pub mod anthropic;
 pub mod auth;
 pub mod copilot;
+pub mod http;
 pub mod id;
 pub(crate) mod openai;
 pub mod openai_chat;

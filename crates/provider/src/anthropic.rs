@@ -65,7 +65,7 @@ impl Anthropic {
             let version = self.version.lock().unwrap().clone();
             let mut body = body.clone();
             add_billing(&mut body, &version);
-            let resp = self
+            let request = self
                 .http
                 .post(&self.url)
                 .bearer_auth(token.expose())
@@ -74,9 +74,8 @@ impl Anthropic {
                 .header("user-agent", format!("claude-cli/{version}"))
                 .header("x-app", "cli")
                 .header("accept", "text/event-stream")
-                .json(&body)
-                .send()
-                .await?;
+                .json(&body);
+            let resp = crate::http::send(request).await?;
             let status = resp.status();
             if status.is_success() {
                 return Ok(resp);

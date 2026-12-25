@@ -78,9 +78,9 @@ impl Tool for Search {
 
     async fn run(&self, input: Value, _ctx: &Context) -> Result<ToolOutput> {
         let i: Input = parse(input)?;
-        let mut last = LAST.lock().await;
         // One retry: a challenge usually ends within a gap.
         for _ in 0..2 {
+            let mut last = LAST.lock().await;
             if let Some(t) = *last {
                 tokio::time::sleep_until(t + self.gap).await;
             }
@@ -90,9 +90,11 @@ impl Tool for Search {
                 .header(reqwest::header::USER_AGENT, "rho")
                 .header(reqwest::header::ACCEPT_LANGUAGE, "en")
                 .form(&[("q", i.query.as_str()), ("b", ""), ("kl", ""), ("df", "")])
+                .timeout(Duration::from_secs(30))
                 .send()
                 .await;
             *last = Some(Instant::now());
+            drop(last);
             let res = res?;
             let status = res.status();
             if status == reqwest::StatusCode::ACCEPTED {

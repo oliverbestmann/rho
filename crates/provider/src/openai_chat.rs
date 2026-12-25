@@ -69,7 +69,11 @@ impl OpenAiChat {
     /// Loads the model list.
     pub async fn refresh(&self) -> Result<()> {
         let url = self.url("models");
-        let resp = self.request(self.http.get(&url)).send().await?;
+        let resp = self
+            .request(self.http.get(&url))
+            .timeout(crate::http::SHORT)
+            .send()
+            .await?;
         let status = resp.status();
         let text = resp.text().await?;
         if !status.is_success() {
@@ -93,12 +97,11 @@ impl OpenAiChat {
             eprintln!("rho: models of {}: {e:#}", self.remote.url);
         }
         let url = self.url("chat/completions");
-        let resp = self
+        let request = self
             .request(self.http.post(&url))
             .header("accept", "text/event-stream")
-            .json(&body)
-            .send()
-            .await?;
+            .json(&body);
+        let resp = crate::http::send(request).await?;
         if !resp.status().is_success() {
             let status = resp.status();
             bail!("{url}: {status}: {}", resp.text().await.unwrap_or_default());
