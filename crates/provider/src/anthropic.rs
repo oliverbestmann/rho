@@ -21,6 +21,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::auth::AuthStore;
+use crate::http::StatusError;
 use crate::{
     Content, Event, ImageSource, LimitWindow, Limits, Message, ModelId, ModelInfo, Provider,
     ProviderName, Request, Role, StopReason, Thinking, ToolCallId, ToolName, ToolSpec, Usage, sse,
@@ -82,7 +83,8 @@ impl Anthropic {
             }
             let text = resp.text().await.unwrap_or_default();
             let Some(required) = (status == 400).then(|| version_floor(&text)).flatten() else {
-                bail!("anthropic: {status}: {text}");
+                let message = format!("anthropic: {status}: {text}");
+                return Err(StatusError { status, message }.into());
             };
             match required {
                 Some(required) if !retried && newer(&required, &version) => {

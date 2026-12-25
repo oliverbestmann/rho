@@ -1,18 +1,49 @@
 //! The OpenAI-compatible endpoints: off by default, need the token, list
 //! only allowed models, answer with JSON or server-sent chunks.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use futures::StreamExt;
 use rho::engine::agent::Agent;
 use rho::provider::{
-    Event, ModelId, ModelInfo, ModelSpec, Provider, ProviderName, Request, StopReason, Usage,
+    Content, Event, ModelId, ModelInfo, ModelSpec, Provider, ProviderName, Request, StopReason,
+    Usage,
 };
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 mod common;
 
 /// Scripted, plus two models to list.
 struct Listed(Arc<common::Scripted>);
+
+/// Fails with the status that the prompt names, or says "hi" and hangs; the
+/// channel closes when its stream is dropped.
+struct Failing(Mutex<Option<oneshot::Sender<()>>>);
+
+impl Provider for Failing {
+    fn stream(
+        &self,
+        request: Request,
+        _: &dyn Fn(&mut Value),
+    ) -> futures::stream::BoxStream<'static, anyhow::Result<Event>> {
+        let Content::Text { text } = &request.messages[0].content[0] else {
+            unreachable!()
+        };
+        if let Ok(status) = text.parse() {
+            let message = "failed".into();
+            let error = rho::provider::http::StatusError { status, message };
+            return futures::stream::iter([Err(error.into())]).boxed();
+        }
+        let guard = self.0.lock().unwrap().take();
+        futures::stream::iter([Ok(common::text("hi"))])
+            .chain(futures::stream::once(async move {
+                let _guard = guard;
+                std::future::pending().await
+            }))
+            .boxed()
+    }
+}
 
 impl Provider for Listed {
     fn stream(
@@ -52,7 +83,13 @@ fn reply(text: &str) -> Vec<Event> {
 
 async fn server(api: Value, responses: Vec<Vec<Event>>) -> (String, Arc<common::Scripted>) {
     let scripted = common::Scripted::new(responses);
-    let provider = Arc::new(Listed(scripted.clone()));
+    (
+        serve(api, Arc::new(Listed(scripted.clone()))).await,
+        scripted,
+    )
+}
+
+async fn serve(api: Value, provider: Arc<dyn Provider>) -> String {
     let mut agent = Agent::new(provider.clone(), ModelSpec::new("test", "m"));
     agent.registry.register(ProviderName::new("test"), provider);
     agent.api = serde_json::from_value(api).unwrap();
@@ -67,7 +104,7 @@ async fn server(api: Value, responses: Vec<Vec<Event>>) -> (String, Arc<common::
         Some("secret".into()),
         None,
     ));
-    (url, scripted)
+    url
 }
 
 fn enabled() -> Value {
@@ -211,6 +248,36 @@ async fn streamed_chat_completion() {
             .iter()
             .all(|c| c["object"] == "chat.completion.chunk")
     );
+}
+
+#[tokio::test]
+async fn upstream_errors_and_hang_ups_reach_the_other_side() {
+    let (guard, dropped) = oneshot::channel();
+    let url = serve(enabled(), Arc::new(Failing(Mutex::new(Some(guard))))).await;
+    let ollama = url.replace("/v1", "/api/chat");
+    let http = reqwest::Client::new();
+    let ask = |url: &str, prompt: &str| {
+        let messages = json!([{"role": "user", "content": prompt}]);
+        http.post(url)
+            .bearer_auth("secret")
+            .json(&json!({"model": "test/m", "stream": true, "messages": messages}))
+            .send()
+    };
+    let openai = format!("{url}/chat/completions");
+    for (upstream, status) in [("429", 429), ("413", 413), ("400", 400), ("401", 502)] {
+        for url in [&openai, &ollama] {
+            let answer = ask(url, upstream).await.unwrap();
+            assert_eq!(answer.status(), status, "{url}");
+        }
+    }
+
+    let mut answer = ask(&openai, "hang").await.unwrap();
+    answer.chunk().await.unwrap();
+    drop(answer);
+    tokio::time::timeout(std::time::Duration::from_secs(10), dropped)
+        .await
+        .expect("the provider's stream is dropped with the client")
+        .unwrap_err();
 }
 
 #[tokio::test]

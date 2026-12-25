@@ -18,6 +18,7 @@ use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::http::StatusError;
 use crate::{
     Content, Event, ImageSource, ModelId, ModelInfo, Price, Provider, Request, Role, StopReason,
     ToolCallId, ToolName, Usage, sse,
@@ -104,7 +105,9 @@ impl OpenAiChat {
         let resp = crate::http::send(request).await?;
         if !resp.status().is_success() {
             let status = resp.status();
-            bail!("{url}: {status}: {}", resp.text().await.unwrap_or_default());
+            let text = resp.text().await.unwrap_or_default();
+            let message = format!("{url}: {status}: {text}");
+            return Err(StatusError { status, message }.into());
         }
         Ok(resp)
     }

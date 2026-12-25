@@ -2,11 +2,26 @@
 
 use std::time::Duration;
 
-use reqwest::{Client, RequestBuilder, Response};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 
 const RETRIES: u32 = 4;
 /// A server that asks for a longer wait (a used up limit) gets no retry.
 const MAX_WAIT: Duration = Duration::from_secs(60);
+
+/// A model API's answer with an error status.
+#[derive(Debug)]
+pub struct StatusError {
+    pub status: StatusCode,
+    pub message: String,
+}
+
+impl std::fmt::Display for StatusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StatusError {}
 
 /// For a request with a small answer.
 pub(crate) const SHORT: Duration = Duration::from_secs(30);

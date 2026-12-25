@@ -460,7 +460,10 @@ async fn respond(
     let started = Instant::now();
     api.restore_thinking(&mut request).await;
     let name = model.strip_suffix(":latest").unwrap_or(&model);
-    let events = api.stream(&*provider, name, request).await;
+    let events = match api.stream(&*provider, name, request).await {
+        Ok(events) => events,
+        Err(e) => return ApiError(super::status(&e), format!("{e:#}")).into_response(),
+    };
     if stream.unwrap_or(true) {
         return ndjson(api, events, model, shape, started);
     }
@@ -469,7 +472,7 @@ async fn respond(
     while let Some(event) = events.next().await {
         match event {
             Ok(event) => reply.add(event),
-            Err(e) => return ApiError(StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response(),
+            Err(e) => return ApiError(super::status(&e), format!("{e:#}")).into_response(),
         }
     }
     api.save_thinking(&reply).await;
@@ -498,7 +501,10 @@ fn ndjson(
     tokio::spawn(async move {
         let mut reply = super::Reply::default();
         let mut calls = 0;
-        while let Some(event) = events.next().await {
+        while let Some(event) = tokio::select! {
+            event = events.next() => event,
+            () = tx.closed() => return,
+        } {
             let line = match &event {
                 Ok(Event::TextDelta(t)) => Some(shape.body(&model, t, "", vec![])),
                 Ok(Event::ThinkingDelta(t)) => Some(shape.body(&model, "", t, vec![])),

@@ -25,6 +25,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::auth::{AuthStore, ClientId, CredentialKind, Credentials, Secret};
+use crate::http::StatusError;
 use crate::{
     Content, Event, ModelId, ModelInfo, Provider, ProviderName, Request, Role, Thinking, sse,
 };
@@ -111,10 +112,9 @@ impl Copilot {
         let resp = crate::http::send(req).await?;
         if !resp.status().is_success() {
             let status = resp.status();
-            bail!(
-                "github-copilot: {status}: {}",
-                resp.text().await.unwrap_or_default()
-            );
+            let text = resp.text().await.unwrap_or_default();
+            let message = format!("github-copilot: {status}: {text}");
+            return Err(StatusError { status, message }.into());
         }
         Ok(resp)
     }

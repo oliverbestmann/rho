@@ -16,6 +16,9 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::http::StatusCode;
+use futures::StreamExt;
+use futures::stream::BoxStream;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -106,27 +109,32 @@ impl Api {
     }
 
     /// Sends `request` to `provider`, the one of `model` (as the client named
-    /// it), recorded in the store.
+    /// it), recorded in the store. Waits for the first event, so an error
+    /// before it still sets the response's status, see `status`.
     async fn stream(
         &self,
         provider: &dyn Provider,
         model: &str,
         request: Request,
-    ) -> futures::stream::BoxStream<'static, anyhow::Result<Event>> {
+    ) -> anyhow::Result<BoxStream<'static, anyhow::Result<Event>>> {
         let info = provider.model_info(&request.model);
         let bytes = std::sync::Arc::default();
         let events = provider.stream(request, &|body| crate::metrics::measure(&bytes, body));
-        let Ok(model) = model.parse::<ModelSpec>() else {
-            return events;
+        let mut events = match model.parse::<ModelSpec>() {
+            Ok(model) => {
+                let sent = crate::store::Sent {
+                    session_id: None,
+                    model,
+                    info,
+                    source: "proxy".into(),
+                    bytes,
+                };
+                crate::store::recorded(self.store().await.cloned(), events, sent)
+            }
+            Err(_) => events,
         };
-        let sent = crate::store::Sent {
-            session_id: None,
-            model,
-            info,
-            source: "proxy".into(),
-            bytes,
-        };
-        crate::store::recorded(self.store().await.cloned(), events, sent)
+        let first = events.next().await.transpose()?;
+        Ok(futures::stream::iter(first.map(Ok)).chain(events).boxed())
     }
 
     /// Puts saved thinking blocks back into assistant messages with tool
@@ -227,6 +235,14 @@ fn sorted(value: &Value) -> Value {
     }
 }
 
+/// The status for a provider's error: the client's own if it can act on it.
+fn status(error: &anyhow::Error) -> StatusCode {
+    match error.downcast_ref::<crate::provider::http::StatusError>() {
+        Some(e) if matches!(e.status.as_u16(), 400 | 413 | 429) => e.status,
+        _ => StatusCode::BAD_GATEWAY,
+    }
+}
+
 /// The models the API offers.
 fn offered(agent: &Agent) -> Vec<(ModelSpec, crate::provider::ModelInfo)> {
     let mut models = agent.registry.models();
@@ -245,8 +261,10 @@ fn resolve(agent: &Agent, name: &str) -> Option<(ModelSpec, Arc<dyn Provider>)> 
 }
 
 /// Appends `content` as a `role` message; Anthropic wants alternating roles,
-/// so it joins the last message if that has the same role.
-fn push(messages: &mut Vec<Message>, role: Role, content: Vec<Content>) {
+/// so it joins the last message if that has the same role. It also rejects
+/// blank text, which clients send with tool calls.
+fn push(messages: &mut Vec<Message>, role: Role, mut content: Vec<Content>) {
+    content.retain(|c| !matches!(c, Content::Text { text } if text.trim().is_empty()));
     if content.is_empty() {
         return;
     }

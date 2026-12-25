@@ -41,6 +41,16 @@ impl ApiError {
             message.into(),
         )
     }
+
+    fn upstream(error: &anyhow::Error) -> Self {
+        let status = super::status(error);
+        let kind = match status.as_u16() {
+            400 | 413 => "invalid_request_error",
+            429 => "rate_limit_error",
+            _ => "api_error",
+        };
+        Self(status, kind, format!("{error:#}"))
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -364,7 +374,10 @@ async fn chat(State(api): State<Arc<super::Api>>, body: Bytes) -> Response {
         model: req.model,
     };
     api.restore_thinking(&mut request).await;
-    let events = api.stream(&*provider, &meta.model, request).await;
+    let events = match api.stream(&*provider, &meta.model, request).await {
+        Ok(events) => events,
+        Err(e) => return ApiError::upstream(&e).into_response(),
+    };
     if req.stream {
         let usage = req.stream_options.is_some_and(|o| o.include_usage);
         return stream(api, events, meta, usage);
@@ -421,10 +434,7 @@ async fn complete(
     while let Some(event) = events.next().await {
         match event {
             Ok(event) => reply.add(event),
-            Err(e) => {
-                return ApiError(StatusCode::BAD_GATEWAY, "api_error", format!("{e:#}"))
-                    .into_response();
-            }
+            Err(e) => return ApiError::upstream(&e).into_response(),
         }
     }
     api.save_thinking(&reply).await;
@@ -506,7 +516,10 @@ fn stream(
         }
         let mut reply = super::Reply::default();
         let mut calls = 0;
-        while let Some(event) = events.next().await {
+        while let Some(event) = tokio::select! {
+            event = events.next() => event,
+            () = tx.closed() => return,
+        } {
             let delta = match &event {
                 Ok(Event::TextDelta(t)) => Some(json!({"content": t})),
                 Ok(Event::ThinkingDelta(t)) => Some(json!({"reasoning": t})),
@@ -609,7 +622,9 @@ mod tests {
                     {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{png}")}},
                 ]},
                 {"role": "assistant", "content": "ok"},
+                {"role": "assistant", "content": ""},
                 {"role": "user", "content": "and?"},
+                {"role": "user", "content": [{"type": "text", "text": "\n"}]},
             ],
         }));
         let (_, r) = build(&agent(&["p/*"]), &req).unwrap();
