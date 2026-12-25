@@ -255,6 +255,10 @@ outputs and with tool arguments cut to 2000 chars; without one, the session
 model does. The notice shows which path
 ran and its token usage.
 
+Above 95% context use, or if the provider rejects the request as too large, the
+history is summarized in two requests: the first half, then that summary with
+the second half (ADR 0104).
+
 The model can compact too, with the `Compact` tool: only if it is sure it
 does not need the earlier content, or if the user asked. It does nothing
 below 10% context use. The loop compacts after the response's tool calls and

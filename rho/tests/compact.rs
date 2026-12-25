@@ -1,12 +1,17 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use futures::StreamExt;
+use futures::stream::{self, BoxStream};
 use rho::engine::agent::{Agent, Session};
-use rho::provider::{Content, Event, ModelSpec, ProviderName, Role, ToolCallId, ToolName};
+use rho::provider::{
+    Content, Event, Message, ModelSpec, Provider, ProviderName, Request, Role, ToolCallId,
+    ToolName, Usage,
+};
 use serde_json::json;
 
 mod common;
-use common::{Scripted, text};
+use common::{Log, Scripted, text};
 
 struct Run {
     main: Arc<Scripted>,
@@ -357,4 +362,155 @@ async fn a_running_card_shows_the_compaction_until_it_is_done() {
     assert!(cards[3].contains("Compaction failed") && cards[3].contains("is_error: true"));
     assert_eq!(id(cards[2]), id(cards[3]));
     assert_ne!(id(cards[0]), id(cards[2]));
+}
+
+/// Fails the first request with `error`, then answers like `Scripted`.
+struct FailsFirst {
+    error: Mutex<Option<&'static str>>,
+    then: Arc<Scripted>,
+}
+
+impl Provider for FailsFirst {
+    fn stream(
+        &self,
+        request: Request,
+        before_send: &dyn Fn(&mut serde_json::Value),
+    ) -> BoxStream<'static, anyhow::Result<Event>> {
+        match self.error.lock().unwrap().take() {
+            Some(e) => stream::iter([Err(anyhow::anyhow!(e))]).boxed(),
+            None => self.then.stream(request, before_send),
+        }
+    }
+}
+
+/// A session with three questions and answers that used `used` of the 200k
+/// context a moment ago.
+async fn three_answers(provider: Arc<dyn Provider>, used: u64) -> (Agent, Session, Arc<Log>) {
+    let agent = Agent::new(provider, ModelSpec::new("test", "big"));
+    let cwd = std::env::current_dir().unwrap();
+    let (mut session, log) = common::session(&agent, &cwd).await;
+    for i in 1..=3 {
+        for (role, name) in [(Role::User, "question"), (Role::Assistant, "answer")] {
+            let content = vec![Content::text(format!("{name} {i}"))];
+            session.history.push(Message { role, content });
+        }
+    }
+    session.last_usage.input = used;
+    session.last_request = Some(Instant::now());
+    (agent, session, log)
+}
+
+fn half_answers() -> Arc<Scripted> {
+    let usage = |input| {
+        Event::Usage(Usage {
+            input,
+            ..Default::default()
+        })
+    };
+    Scripted::new(vec![
+        vec![text("summary one"), usage(100)],
+        vec![text("summary two"), usage(20)],
+    ])
+}
+
+fn assert_two_halves(main: &Scripted, session: &Session, log: &Log) {
+    let reqs = main.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    let (first, second) = (
+        format!("{:?}", reqs[0].messages),
+        format!("{:?}", reqs[1].messages),
+    );
+    assert!(
+        first.contains("question 1") && first.contains("question 2"),
+        "{first}"
+    );
+    assert!(
+        !first.contains("answer 2") && !first.contains("question 3"),
+        "{first}"
+    );
+    assert!(only_text(&reqs[1].messages[0].content).contains("<summary>\nsummary one\n</summary>"));
+    assert!(
+        second.contains("answer 2") && second.contains("answer 3"),
+        "{second}"
+    );
+    assert!(!second.contains("question 2"), "{second}");
+    for req in reqs.iter() {
+        let instructions = only_text(&req.messages.last().unwrap().content);
+        assert!(
+            instructions.contains("Additional focus: X"),
+            "{instructions}"
+        );
+    }
+
+    assert_eq!(session.history.len(), 1);
+    let summary = only_text(&session.history[0].content);
+    assert!(summary.contains("summary two") && !summary.contains("summary one"));
+    assert_eq!((session.usage.input, session.requests), (120, 2));
+    let log = log.lines().join("\n");
+    assert!(
+        log.contains("Compacted (test/big, cache warm, in two halves)"),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn above_95_percent_the_history_is_compacted_in_two_halves() {
+    let main = half_answers();
+    let (agent, mut session, log) = three_answers(main.clone(), 190_001).await;
+    agent.compact(&mut session, "X").await.unwrap();
+    assert_two_halves(&main, &session, &log);
+
+    let main = half_answers();
+    let (agent, mut session, _log) = three_answers(main.clone(), 190_000).await;
+    agent.compact(&mut session, "X").await.unwrap();
+    assert_eq!(main.requests.lock().unwrap().len(), 1);
+    assert!(only_text(&session.history[0].content).contains("summary one"));
+}
+
+#[tokio::test]
+async fn a_request_rejected_as_too_large_is_repeated_in_two_halves() {
+    let provider = |error| {
+        let then = half_answers();
+        let provider = FailsFirst {
+            error: Mutex::new(Some(error)),
+            then: then.clone(),
+        };
+        (then, Arc::new(provider))
+    };
+    let (main, limited) =
+        provider("anthropic: 400 Bad Request: prompt is too long: 200001 tokens > 200000 maximum");
+    let (agent, mut session, log) = three_answers(limited, 1000).await;
+    agent.compact(&mut session, "X").await.unwrap();
+    assert_two_halves(&main, &session, &log);
+
+    // Any other error ends the compaction, and the history stays.
+    let (main, broken) = provider("anthropic: 401 Unauthorized: invalid x-api-key");
+    let (agent, mut session, _log) = three_answers(broken, 1000).await;
+    let error = agent.compact(&mut session, "X").await.unwrap_err();
+    assert!(error.to_string().contains("401"), "{error}");
+    assert!(main.requests.lock().unwrap().is_empty());
+    assert_eq!(session.history.len(), 6);
+}
+
+#[tokio::test]
+async fn text_too_large_for_the_cheap_model_goes_in_two_halves() {
+    let cheap = half_answers();
+    let (mut agent, _, _) = three_answers(Scripted::new(vec![]), 0).await;
+    agent
+        .registry
+        .register(ProviderName::new("cheap"), cheap.clone());
+    agent.compact_model = Some(ModelSpec::new("cheap", "small"));
+    let cwd = std::env::current_dir().unwrap();
+    let (mut session, _log) = common::session(&agent, &cwd).await;
+    for role in [Role::User, Role::Assistant] {
+        // Together 200k tokens at four characters each.
+        let content = vec![Content::text("x".repeat(400_000))];
+        session.history.push(Message { role, content });
+    }
+    agent.compact(&mut session, "").await.unwrap();
+    let reqs = cheap.requests.lock().unwrap();
+    assert_eq!(reqs.len(), 2);
+    let second = only_text(&reqs[1].messages[0].content);
+    assert!(second.contains("summary one") && second.contains("[Assistant]: xxx"));
+    assert!(!second.contains("[User]: xxx"));
 }

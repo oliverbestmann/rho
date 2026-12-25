@@ -22,7 +22,7 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0012](0012-landlock-sandbox.md) | Deny-by-default Landlock sandbox per session | Accepted |
 | [0013](0013-user-approval-fails-closed.md) | Escalations need user approval and fail closed without a UI | Accepted, amended by 0047 |
 | [0014](0014-sqlite-session-store.md) | Sessions in SQLite | Accepted, amended by 0041, 0060 |
-| [0015](0015-compaction-epochs-and-cache-aware-model.md) | Compaction keeps old messages and picks the model by cache state | Accepted, amended by 0040 |
+| [0015](0015-compaction-epochs-and-cache-aware-model.md) | Compaction keeps old messages and picks the model by cache state | Accepted, amended by 0040, 0104 |
 | [0016](0016-profiles-via-history-notes.md) | Profiles restrict tools and sandbox, told to the model in the history | Accepted |
 | [0017](0017-plan-mode-as-extension.md) | Plan mode is an extension with user approval | Superseded by 0047 |
 | [0018](0018-exact-edit-tool.md) | `Edit` does exact replacements, no fuzzy matching | Accepted, amended by 0041 |
@@ -111,3 +111,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0101](0101-upload-any-file.md) | Upload any file to a session | Accepted |
 | [0102](0102-new-session-sheet.md) | New session: a sheet and a folder browser | Accepted |
 | [0103](0103-read-pdfs-with-poppler.md) | Read PDFs with poppler: text or page images | Accepted |
+| [0104](0104-compact-large-histories-in-two-halves.md) | Compact large histories in two halves | Accepted, amends 0015 |

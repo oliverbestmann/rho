@@ -5,6 +5,8 @@
 //! history costs cache-read prices. Otherwise everything would be re-read at
 //! full price anyway, so a cheaper model gets the conversation as text
 //! without tool outputs.
+//!
+//! A history too large for one request is summarized in two halves (ADR 0104).
 
 use std::time::Duration;
 
@@ -18,8 +20,8 @@ use crate::engine::agent::{Agent, AgentEvent, Session, count, push_user};
 use crate::engine::extension::{Context, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::provider::{
-    Content, Event, Message, NoteType, Request, Role, StopReason, Thinking, ToolName, ToolSpec,
-    Usage,
+    Content, Event, Message, ModelSpec, NoteType, Request, Role, StopReason, Thinking, ToolName,
+    ToolSpec, Usage,
 };
 
 pub const COMPACT: ToolName = ToolName::from_static("Compact");
@@ -141,6 +143,10 @@ Use this EXACT format:
 
 Keep each section concise. Preserve exact file paths, function names, and error messages.";
 
+const FIRST_HALF: &str = "\n\nThe conversation is too large for one request, so the messages above are only its first half. The second half follows in another request that gets your summary in place of these messages.";
+
+const SECOND_HALF: &str = "\n\nThe conversation is too large for one request, so the first message above holds the summary of its first half, and the messages after it are the second half. Write one summary of the whole conversation: carry over everything from the first summary that still matters. Where they disagree, the later messages win.";
+
 /// The first message after a compaction: `SUMMARY_START`, the summary, `SUMMARY_END`.
 pub(crate) const SUMMARY_START: &str = "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 pub(crate) const SUMMARY_END: &str = "\n</summary>";
@@ -153,6 +159,12 @@ pub(crate) fn summary_of(text: &str) -> Option<&str> {
 /// Tool call arguments (e.g. whole files for Write) are cut to this many chars.
 const MAX_ARGS: usize = 2000;
 const MAX_SUMMARY_TOKENS: u32 = 16_000;
+/// Fuller than this, the history does not fit with the instructions and the
+/// summary, so it is summarized in two halves.
+const MAX_PERCENT: u64 = 95;
+/// An image counts as this many characters: it costs about 1500 tokens,
+/// whatever the length of its base64 data.
+const IMAGE_CHARS: usize = 6000;
 
 impl Agent {
     /// Summarizes the history and replaces it with the summary. `focus` is
@@ -222,35 +234,124 @@ impl Agent {
         let warm = session
             .last_request
             .is_some_and(|t| t.elapsed() + CACHE_MARGIN < CACHE_TTL);
-        let (provider, spec, request, label) = match &session.compact_model {
-            Some(cheap) if !warm => {
-                let provider = session.ctx.registry().resolve(cheap)?;
-                let text = format!(
-                    "<conversation>\n{}\n</conversation>\n\n{instructions}",
-                    serialize(&session.history)
-                );
+        let cheap = session.compact_model.clone().filter(|_| !warm);
+        let cheap = cheap.as_ref();
+        let (used, window) = match cheap {
+            Some(cheap) => (
+                // About four characters per token.
+                serialize(&session.history).len() as u64 / 4,
+                session
+                    .ctx
+                    .registry()
+                    .resolve(cheap)?
+                    .context_window(cheap.id()),
+            ),
+            None => (
+                session.last_usage.prompt() + session.last_usage.output,
+                session.provider.context_window(session.model.id()),
+            ),
+        };
+        let middle = middle(&session.history, |m| match cheap {
+            Some(_) => serialize(std::slice::from_ref(m)).len(),
+            None => chars(m),
+        });
+        let ((summary, usage), halves) = match middle {
+            Some(at) if used * 100 > window * MAX_PERCENT => (
+                self.summarize_halves(session, cheap, at, &instructions)
+                    .await?,
+                ", in two halves",
+            ),
+            _ => {
+                let messages = summary_request(cheap, &session.history, &instructions);
+                match (self.summarize(session, cheap, messages).await, middle) {
+                    // The recorded usage can be too low, e.g. after a large
+                    // tool result.
+                    (Err(e), Some(at)) if too_large(&e) => (
+                        self.summarize_halves(session, cheap, at, &instructions)
+                            .await?,
+                        ", in two halves",
+                    ),
+                    (result, _) => (result?, ""),
+                }
+            }
+        };
+        let state = if warm { "cache warm" } else { "cache expired" };
+        let label = format!("{}, {state}{halves}", cheap.unwrap_or(&session.model));
+
+        let mut summary = summary;
+        if !verbatim.is_empty() {
+            summary += &format!("\n\n## Notes\n{verbatim}");
+        }
+        // The call that set it is gone with the history.
+        if let Some(title) = session.ctx.title() {
+            summary += &format!("\n\nThe current title of the session is: {title}");
+        }
+        new_epoch(session, vec![summary_message(&summary)]);
+        // Saved with the summary, in the new epoch.
+        session.ctx.notify_card(
+            Some(card),
+            NoteType::Info,
+            &format!("Compacted ({label})"),
+            &format!(
+                "input {} + cache read {} + cache write {} | output {}\n\n{summary}",
+                count(usage.input),
+                count(usage.cache_read),
+                count(usage.cache_write),
+                count(usage.output),
+            ),
+            false,
+        );
+        session.save_compacted().await;
+        for ext in &self.extensions {
+            ext.compacted(&session.ctx, Some(&summary)).await;
+        }
+        Ok(())
+    }
+
+    /// Summarizes the history before `at`, then that summary with the rest.
+    async fn summarize_halves(
+        &self,
+        session: &mut Session,
+        cheap: Option<&ModelSpec>,
+        at: usize,
+        instructions: &str,
+    ) -> Result<(String, Usage)> {
+        let first = summary_request(
+            cheap,
+            &session.history[..at],
+            &format!("{instructions}{FIRST_HALF}"),
+        );
+        let (summary, mut usage) = self.summarize(session, cheap, first).await?;
+        let mut rest = vec![summary_message(&summary)];
+        rest.extend_from_slice(&session.history[at..]);
+        let second = summary_request(cheap, &rest, &format!("{instructions}{SECOND_HALF}"));
+        let (summary, second_usage) = self.summarize(session, cheap, second).await?;
+        usage += second_usage;
+        Ok((summary, usage))
+    }
+
+    /// One summary request with the messages from `summary_request`.
+    async fn summarize(
+        &self,
+        session: &mut Session,
+        cheap: Option<&ModelSpec>,
+        messages: Vec<Message>,
+    ) -> Result<(String, Usage)> {
+        let (provider, spec, request) = match cheap {
+            Some(cheap) => {
                 let request = Request {
                     model: cheap.id().clone(),
                     system: SYSTEM.into(),
-                    messages: vec![Message {
-                        role: Role::User,
-                        content: vec![Content::text(text)],
-                    }],
+                    messages,
                     tools: vec![],
                     max_tokens: MAX_SUMMARY_TOKENS,
                     thinking: Thinking::Off,
                 };
-                (
-                    provider,
-                    cheap.clone(),
-                    request,
-                    format!("{cheap}, cache expired"),
-                )
+                let provider = session.ctx.registry().resolve(cheap)?;
+                (provider, cheap.clone(), request)
             }
-            _ => {
+            None => {
                 // Must match the last run's request prefix to read the cache.
-                let mut messages = crate::provider::for_model(&session.history);
-                push_user(&mut messages, vec![Content::text(instructions)]);
                 let mut request = Request {
                     model: session.model.id().clone(),
                     system: session.run_system.clone(),
@@ -263,13 +364,7 @@ impl Agent {
                 for ext in &self.extensions {
                     ext.before_request(&session.ctx, &mut request).await;
                 }
-                let state = if warm { "cache warm" } else { "cache expired" };
-                (
-                    session.provider.clone(),
-                    session.model.clone(),
-                    request,
-                    format!("{}, {state}", session.model),
-                )
+                (session.provider.clone(), session.model.clone(), request)
             }
         };
 
@@ -303,44 +398,91 @@ impl Agent {
         if summary.trim().is_empty() {
             bail!("model returned no summary");
         }
-
-        let mut summary = summary.trim().to_string();
-        if !verbatim.is_empty() {
-            summary += &format!("\n\n## Notes\n{verbatim}");
-        }
-        // The call that set it is gone with the history.
-        if let Some(title) = session.ctx.title() {
-            summary += &format!("\n\nThe current title of the session is: {title}");
-        }
-        new_epoch(
-            session,
-            vec![Message {
-                role: Role::User,
-                content: vec![Content::text(format!(
-                    "{SUMMARY_START}{summary}{SUMMARY_END}"
-                ))],
-            }],
-        );
-        // Saved with the summary, in the new epoch.
-        session.ctx.notify_card(
-            Some(card),
-            NoteType::Info,
-            &format!("Compacted ({label})"),
-            &format!(
-                "input {} + cache read {} + cache write {} | output {}\n\n{summary}",
-                count(usage.input),
-                count(usage.cache_read),
-                count(usage.cache_write),
-                count(usage.output),
-            ),
-            false,
-        );
-        session.save_compacted().await;
-        for ext in &self.extensions {
-            ext.compacted(&session.ctx, Some(&summary)).await;
-        }
-        Ok(())
+        Ok((summary.trim().to_string(), usage))
     }
+}
+
+fn summary_message(summary: &str) -> Message {
+    Message {
+        role: Role::User,
+        content: vec![Content::text(format!(
+            "{SUMMARY_START}{summary}{SUMMARY_END}"
+        ))],
+    }
+}
+
+/// The messages that ask for a summary of `history`: as text for the cheap
+/// model, as they are for the session's model.
+fn summary_request(
+    cheap: Option<&ModelSpec>,
+    history: &[Message],
+    instructions: &str,
+) -> Vec<Message> {
+    let mut messages = vec![];
+    let instructions = match cheap {
+        Some(_) => format!(
+            "<conversation>\n{}\n</conversation>\n\n{instructions}",
+            serialize(history)
+        ),
+        None => {
+            messages = crate::provider::for_model(history);
+            instructions.to_string()
+        }
+    };
+    push_user(&mut messages, vec![Content::text(instructions)]);
+    messages
+}
+
+/// The index that cuts the history into halves of about the same `size`.
+/// The second half starts with an assistant message, so tool calls stay
+/// with their results. None if there is no such place.
+fn middle(history: &[Message], size: impl Fn(&Message) -> usize) -> Option<usize> {
+    let sizes: Vec<usize> = history.iter().map(size).collect();
+    let total: usize = sizes.iter().sum();
+    let mut before = 0;
+    let mut cuts = vec![];
+    for (i, message) in history.iter().enumerate() {
+        if i > 0 && message.role == Role::Assistant {
+            cuts.push((total.abs_diff(2 * before), i));
+        }
+        before += sizes[i];
+    }
+    cuts.into_iter().min().map(|(_, i)| i)
+}
+
+/// The approximate size of a message for the model, in characters.
+fn chars(message: &Message) -> usize {
+    let size = |block: &Content| match block {
+        Content::Image { .. } => IMAGE_CHARS,
+        Content::ToolResult {
+            content, images, ..
+        } => content.len() + images.len() * IMAGE_CHARS,
+        Content::UserNote { .. } => 0,
+        block => serde_json::to_string(block).map_or(0, |json| json.len()),
+    };
+    message.content.iter().map(size).sum()
+}
+
+/// Whether the provider rejected the request for its size. Errors are plain
+/// text, so this looks for the wording of the known providers.
+fn too_large(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}").to_lowercase();
+    [
+        // Anthropic
+        "prompt is too long",
+        "exceed context limit",
+        "request_too_large",
+        // OpenAI and compatible servers
+        "context_length_exceeded",
+        "context window",
+        "maximum context length",
+        // Copilot
+        "prompt token count",
+        // Proxies
+        "413 payload too large",
+    ]
+    .iter()
+    .any(|known| text.contains(known))
 }
 
 impl Agent {
@@ -516,5 +658,47 @@ mod tests {
         assert!(text.contains("more chars]"), "{text}");
         assert!(!text.contains("SECRET"), "{text}");
         assert!(text.len() < 2200, "{}", text.len());
+    }
+
+    #[test]
+    fn middle_keeps_tool_calls_with_their_results_and_counts_images_flat() {
+        let message = |role, content| Message {
+            role,
+            content: vec![content],
+        };
+        let call = |id| {
+            let content = Content::ToolUse {
+                id: ToolCallId::new(id),
+                name: ToolName::new("Read"),
+                input: json!({}),
+            };
+            message(Role::Assistant, content)
+        };
+        let result = |id, len, images| {
+            let content = Content::ToolResult {
+                tool_use_id: ToolCallId::new(id),
+                content: "x".repeat(len),
+                is_error: false,
+                images,
+                shown: vec![],
+            };
+            message(Role::User, content)
+        };
+        let image = crate::provider::ImageSource::Base64 {
+            media_type: "image/png".into(),
+            data: "A".repeat(1_000_000).into(),
+        };
+        let history = vec![
+            message(Role::User, Content::text("look")),
+            call("1"),
+            result("1", 10, vec![image]),
+            call("2"),
+            result("2", 10_000, vec![]),
+            call("3"),
+            result("3", 14_000, vec![]),
+        ];
+        // By the image's data the cut would be before the second call.
+        assert_eq!(middle(&history, chars), Some(5));
+        assert_eq!(middle(&history[..1], chars), None);
     }
 }

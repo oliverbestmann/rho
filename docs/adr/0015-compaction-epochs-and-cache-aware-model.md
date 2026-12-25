@@ -1,6 +1,6 @@
 # 15. Compaction keeps old messages and picks the model by cache state
 
-- Status: Accepted, amended by 0040
+- Status: Accepted, amended by 0040, 0104
 - Date: 2026-10-09
 
 ## Context
