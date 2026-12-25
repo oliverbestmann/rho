@@ -36,16 +36,16 @@ pub fn run(config_dir: &Path, command: ConfigCommand) -> Result<String> {
     match command {
         ConfigCommand::Show { path, origin } => {
             let path = parse_path(path.as_deref().unwrap_or_default())?;
-            let merged = files.merged();
-            let mut value = get(&merged, &path)
-                .with_context(|| format!("{} is not set", format_path(&path)))?
-                .clone();
-            mask(&mut value);
+            // Before the path: a value alone has no key that names a secret.
+            let mut merged = files.merged();
+            mask(&mut merged);
+            let value = get(&merged, &path)
+                .with_context(|| format!("{} is not set", format_path(&path)))?;
             if !origin {
-                return Ok(serde_json::to_string_pretty(&value)?);
+                return Ok(serde_json::to_string_pretty(value)?);
             }
             let mut found = vec![];
-            leaves(&value, &mut path.clone(), &mut found);
+            leaves(value, &mut path.clone(), &mut found);
             let lines: Vec<String> = (found.iter())
                 .map(|(path, value)| {
                     let file = files.origin(path).and_then(Path::file_name);
@@ -170,4 +170,23 @@ fn tempfile_path() -> std::path::PathBuf {
         .mode(0o600)
         .open(&path);
     path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_masked_when_shown_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join(crate::config::DIR);
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("10-a.json"), r#"{"tts": {"key": "abc"}}"#).unwrap();
+        for path in [None, Some("tts"), Some("tts.key")] {
+            let path = path.map(String::from);
+            let origin = false;
+            let shown = run(dir.path(), ConfigCommand::Show { path, origin }).unwrap();
+            assert!(shown.contains("***") && !shown.contains("abc"), "{shown}");
+        }
+    }
 }
