@@ -10,7 +10,7 @@ A small ACP-native coding agent in Rust. Prototype.
 - The `models` config limits the models a session may use, by path.
 - A web client in `web/` for following, answering and starting sessions
   from a phone, through the daemon.
-- Built-in tools: `Read`, `ReadImage`, `ShowImage`, `ShareFile`, `Write`, `Edit` (exact replacements),
+- Built-in tools: `Read`, `ReadImage`, `ReadPdf`, `ShowImage`, `ShareFile`, `Write`, `Edit` (exact replacements),
   `Bash`, `RequestAccess`, `Compact`.
 - Deny-by-default Landlock sandbox per session. The user approves more
   access.
@@ -92,7 +92,7 @@ Application (`rho/src/`):
 - `engine/sandbox.rs`, `engine/feature.rs` - Landlock sandbox, `/grant-*`; features and `/feature:on`
 - `engine/profile.rs` - `Profile`s and the note that tells the model about a switch
 - `engine/form.rs` - forms an extension shows the user (`Context::ask`)
-- `engine/tools/` - `Tool` trait and `builtin()` in `mod.rs`; one file per built-in tool (`Read`, `ReadImage` and `ShowImage`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`); `ToolExtension::from(tool)` makes a tool an extension (ADR 0067)
+- `engine/tools/` - `Tool` trait and `builtin()` in `mod.rs`; one file per built-in tool (`Read`, `ReadImage` and `ShowImage`, `ReadPdf`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`); `ToolExtension::from(tool)` makes a tool an extension (ADR 0067)
 - `engine/tools/edit.rs` - `Edit`: exact text replacements (pi's edit tool without fuzzy matching); the change goes to ACP clients as a diff
 - `store.rs`, `store/` - session persistence in SQLite; all migrations in order in `store/migrations.rs`
 - `server/acp/` - Agent Client Protocol server: handlers (initialize, session/new, load, resume, list, close, prompt, cancel) in `mod.rs`, load/resume and replay in `load.rs`, config options in `config.rs`, open sessions in `hub.rs`, per-session frontend in `frontend.rs`, the ACP messages in `update.rs`
@@ -373,7 +373,7 @@ Extensions read the database through `ctx.store()` (`session`, `list`,
 
 ## Sandbox
 
-`Bash`, `Read`, `ReadImage`, `ShowImage`, `ShareFile`, `Write` and `Edit` run under Landlock (via the `nono` crate, Linux
+`Bash`, `Read`, `ReadImage`, `ReadPdf`, `ShowImage`, `ShareFile`, `Write` and `Edit` run under Landlock (via the `nono` crate, Linux
 only), deny by default. A session starts with system directories (`/nix/store`,
 `/etc`, `/usr`, ...) read-only, a few `/dev` files read-write, and its
 workspace directories read-write: the cwd plus ACP `additionalDirectories`.
@@ -736,6 +736,14 @@ of up to 20 MB down to the same limits. The image goes back in the `tool_result`
 `[text, image]` content blocks) and is shown in the client's tool call card.
 Tools can return images too: set `ToolOutput::images`.
 
+The `ReadPdf` tool reads pages of a PDF as text or as images (ADR 0103). It runs
+poppler's command line tools in the session's sandbox. The heading of each page
+counts its words, images and drawings, so the model can choose the pages
+to look at. `resolution` sets the size of page images; `high` ones may be up to
+2576 px, which costs about 4,800 tokens per page. The Nix package brings poppler
+along; other builds need `pdfinfo`, `pdftotext`, `pdfimages`, `pdftocairo` and
+`pdftoppm` in `PATH`.
+
 The `ShowImage` tool shows the user an image file, like a chart the model
 made, without sending it to the model: it goes in `ToolOutput::shown`, saved
 in the result's `shown` field for the replay, and `provider::for_model` drops
@@ -975,7 +983,7 @@ if its preset lists them in `features`. Nobody can answer its questions or
 approve its actions.
 
 Children are locked to the preset `explore`, built into rho: Read,
-ReadImage, Bash, Grep and Glob with a read-only sandbox. A preset named
+ReadImage, ReadPdf, Bash, Grep and Glob with a read-only sandbox. A preset named
 `explore` in `presets` replaces it. Without `model` or `thinking` in the
 preset, the child uses the parent's. Children never get the `Agent`
 tool, and sessions of the API get it only if their preset lists it.

@@ -370,8 +370,27 @@ pub struct ToolOutput {
     pub images: Vec<crate::provider::ImageSource>,
     /// Images only for the user, never sent to the model.
     pub shown: Vec<crate::provider::ImageSource>,
+    /// The images need detail: they are scaled to `ImageSource::LARGE_SIDE`
+    /// instead of `MAX_SIDE`, for up to three times the tokens.
+    pub large_images: bool,
     /// A file change to show the user (ACP diff); not sent to the model.
     pub diff: Option<Diff>,
+}
+
+impl ToolOutput {
+    /// Scales the images down; fails if a provider would still reject one.
+    pub(crate) fn fit_images(&mut self) -> Result<()> {
+        use crate::provider::ImageSource;
+        let max = if self.large_images {
+            ImageSource::LARGE_SIDE
+        } else {
+            ImageSource::MAX_SIDE
+        };
+        self.images
+            .iter_mut()
+            .chain(&mut self.shown)
+            .try_for_each(|i| i.fit_to(max))
+    }
 }
 
 impl From<String> for ToolOutput {

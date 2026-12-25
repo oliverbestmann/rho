@@ -34,7 +34,7 @@ impl Tool for RequestAccess {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: REQUEST_ACCESS,
-            description: "Ask the user to allow Bash, Read, ReadImage and Write to access a file or directory (and everything below it) for the rest of the session.".into(),
+            description: "Ask the user to allow Bash, Read, ReadImage, ReadPdf and Write to access a file or directory (and everything below it) for the rest of the session.".into(),
             input_schema: input_schema::<RequestAccessInput>(),
         }
     }

@@ -61,6 +61,7 @@ fn builtin(name: &str) -> Option<Preset> {
     let tools = [
         crate::engine::tools::READ,
         crate::engine::tools::READ_IMAGE,
+        crate::engine::tools::READ_PDF,
         crate::engine::tools::BASH,
         ToolName::from_static("Grep"),
         ToolName::from_static("Glob"),

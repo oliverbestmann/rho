@@ -1171,8 +1171,7 @@ impl Agent {
             );
         }
         // An image the API rejects would fail every later request.
-        let mut images = out.images.iter_mut().chain(&mut out.shown);
-        if let Some(e) = images.find_map(|i| i.fit().err()) {
+        if let Err(e) = out.fit_images() {
             out = ToolOutput {
                 output: format!("{e:#}"),
                 is_error: true,
@@ -1194,7 +1193,8 @@ fn fit_images(history: &mut [Message]) {
         };
         for image in images {
             // The API accepted it so far; only the size can be wrong.
-            let _ = image.fit();
+            // `LARGE_SIDE` keeps images as `ToolOutput::fit_images` left them.
+            let _ = image.fit_to(crate::provider::ImageSource::LARGE_SIDE);
         }
     }
 }

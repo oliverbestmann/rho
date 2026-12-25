@@ -78,6 +78,8 @@
             ORT_PREFER_DYNAMIC_LINK = "1";
             # Compiled in as the default web client dir (`acp_ws::web_dir`).
             RHO_WEB_DIR = "${web}";
+            # The tools behind `ReadPdf`.
+            RHO_POPPLER = "${pkgs.poppler-utils}/bin";
             # Tests run in the dev shell; some need the network or a writable home.
             doCheck = false;
             # aws-lc-sys finds aws-lc via pkg-config.
@@ -131,6 +133,8 @@
               aws-lc
               oniguruma
               sqlite
+              # the ReadPdf tool
+              poppler-utils
               # web/ (Angular ACP client)
               nodejs_26
             ] ++ lib.optional stdenv.hostPlatform.isLinux mold;

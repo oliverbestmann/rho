@@ -49,7 +49,7 @@ impl Tool for Read {
         ToolSpec {
             name: READ,
             description:
-                "Read a text file. Relative paths are resolved against the working directory. Sandboxed like Bash. For images use ReadImage."
+                "Read a text file. Relative paths are resolved against the working directory. Sandboxed like Bash. For images use ReadImage, for PDFs ReadPdf."
                     .into(),
             input_schema: input_schema::<ReadInput>(),
         }

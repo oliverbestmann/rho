@@ -8,6 +8,7 @@ import type { AgentProgress } from './session-state';
 const ICONS: Record<string, string> = {
   Read: 'description',
   ReadImage: 'image',
+  ReadPdf: 'picture_as_pdf',
   Grep: 'search',
   Glob: 'search',
   Bash: 'terminal',

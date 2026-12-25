@@ -8,6 +8,7 @@ mod bash;
 mod edit;
 mod read;
 mod read_image;
+mod read_pdf;
 mod request_access;
 pub mod share_file;
 mod write;
@@ -30,6 +31,7 @@ pub use edit::{EDIT, Edit};
 pub use read::{READ, Read};
 pub(crate) use read_image::read_file as read_image_file;
 pub use read_image::{READ_IMAGE, ReadImage, SHOW_IMAGE, ShowImage, load as load_image};
+pub use read_pdf::{READ_PDF, ReadPdf};
 pub use request_access::{REQUEST_ACCESS, RequestAccess};
 pub use share_file::{SHARE_FILE, ShareFile};
 pub use write::{WRITE, Write};
@@ -148,6 +150,7 @@ pub fn builtin() -> Vec<Arc<dyn DynExtension>> {
     vec![
         Arc::new(ToolExtension::from(Read)),
         Arc::new(ToolExtension::from(ReadImage)),
+        Arc::new(ToolExtension::from(ReadPdf)),
         Arc::new(ToolExtension::from(ShowImage)),
         Arc::new(ToolExtension::from(ShareFile)),
         Arc::new(ToolExtension::from(Write)),

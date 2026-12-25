@@ -102,7 +102,7 @@ pub struct Options {
     /// Providers by name; `-m name/model` picks one. Default: `anthropic`
     /// and `github-copilot` (auth from `RHO_AUTH_FILE` / `~/.config/rho/auth.json`).
     pub providers: Registry,
-    /// Default: `rho::builtin()`, the built-in tools (`Read`, `ReadImage`,
+    /// Default: `rho::builtin()`, the built-in tools (`Read`, `ReadImage`, `ReadPdf`,
     /// `ShowImage`, `ShareFile`, `Write`, `Edit`, `Bash`, `RequestAccess`, `Compact`). Keep them first
     /// when adding your own.
     pub extensions: Vec<Arc<dyn DynExtension>>,

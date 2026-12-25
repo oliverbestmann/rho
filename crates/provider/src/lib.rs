@@ -139,11 +139,21 @@ impl ImageSource {
     /// itself, so bigger ones only cost upload on every request.
     pub const MAX_SIDE: u32 = 1568;
 
-    /// Scales the image down to `MAX_SIDE` (as JPEG, like PNGs and images
+    /// Longest side Claude 4.7 and later keep, for images that need the
+    /// detail: they cost up to 4,784 tokens. Above 3000 px the API rejects
+    /// requests with more than 20 images.
+    pub const LARGE_SIDE: u32 = 2576;
+
+    /// `fit_to` with `MAX_SIDE`.
+    pub fn fit(&mut self) -> Result<()> {
+        self.fit_to(Self::MAX_SIDE)
+    }
+
+    /// Scales the image down to `max_side` (as JPEG, like PNGs and images
     /// over `REENCODE_BYTES`; see `shrink`), then fails if a provider would
     /// still reject it. A rejected image in the history fails every later
     /// request of the session, so images are fitted before they are added.
-    pub fn fit(&mut self) -> Result<()> {
+    pub fn fit_to(&mut self, max_side: u32) -> Result<()> {
         use base64::Engine;
         let base64 = &base64::engine::general_purpose::STANDARD;
         let ImageSource::Base64 { media_type, data } = self;
@@ -156,7 +166,7 @@ impl ImageSource {
         let mut bytes = base64
             .decode(&**data)
             .context("image is not valid base64")?;
-        if let Some((smaller_type, smaller)) = shrink(&bytes)? {
+        if let Some((smaller_type, smaller)) = shrink(&bytes, max_side)? {
             *media_type = smaller_type.into();
             *data = base64.encode(&smaller).into();
             bytes = smaller;
@@ -172,20 +182,19 @@ impl ImageSource {
     }
 }
 
-/// `bytes` scaled down to fit `ImageSource::MAX_SIDE`, and turned upright
+/// `bytes` scaled down to at most `max` pixels per side, and turned upright
 /// if its EXIF data says so (phone photos; the result has no EXIF data), as
 /// (media type, bytes); `None` if it is upright, fits and is a PNG or at most `REENCODE_BYTES`
 /// where nothing smaller comes out. JPEG, except GIFs and images with
 /// transparent pixels, which JPEG cannot hold: those become PNG, and only
 /// when scaled.
-fn shrink(bytes: &[u8]) -> Result<Option<(&'static str, Vec<u8>)>> {
+fn shrink(bytes: &[u8], max: u32) -> Result<Option<(&'static str, Vec<u8>)>> {
     use image::metadata::Orientation;
     use image::{ImageDecoder, ImageReader};
     let reader = || ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format();
     let (width, height) = reader()?
         .into_dimensions()
         .context("cannot read the image")?;
-    let max = ImageSource::MAX_SIDE;
     let resize = width.max(height) > max;
     let orientation = reader()?
         .into_decoder()
@@ -221,7 +230,7 @@ fn shrink(bytes: &[u8]) -> Result<Option<(&'static str, Vec<u8>)>> {
     Ok((change || out.len() < bytes.len()).then_some(("image/jpeg", out)))
 }
 
-/// Images above this are sent as JPEG even when they fit `MAX_SIDE`,
+/// Images above this are sent as JPEG even when they need no scaling,
 /// unless `shrink` keeps them.
 const REENCODE_BYTES: usize = 2 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 90;

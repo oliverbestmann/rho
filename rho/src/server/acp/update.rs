@@ -493,6 +493,7 @@ pub(super) fn to_update(
             let file = [
                 tools::READ,
                 tools::READ_IMAGE,
+                tools::READ_PDF,
                 tools::SHOW_IMAGE,
                 tools::WRITE,
                 EDIT,
