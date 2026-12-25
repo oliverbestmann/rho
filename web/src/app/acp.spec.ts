@@ -1,6 +1,7 @@
 import { computed } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import * as acp from '@agentclientprotocol/sdk';
+import { Router } from '@angular/router';
 import { Acp, errorText, PermissionAsk } from './acp';
 import { Settings } from './settings';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -144,6 +145,8 @@ class FakeSocket extends EventTarget {
   static answering = true;
   readyState = FakeSocket.answering ? 1 : 0;
   closed = false;
+  /** The network is gone, but nobody told the browser. */
+  dead = false;
 
   constructor() {
     super();
@@ -151,6 +154,7 @@ class FakeSocket extends EventTarget {
   }
 
   send(data: string) {
+    if (this.dead) return;
     const { id } = JSON.parse(data) as { id: number };
     const result = { protocolVersion: acp.PROTOCOL_VERSION, agentCapabilities: {} };
     queueMicrotask(() =>
@@ -172,12 +176,15 @@ describe('Acp reconnect policy', () => {
   let hidden = false;
   let online = true;
   let a: Acp;
+  let fetched: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     vi.stubGlobal('WebSocket', FakeSocket);
+    fetched = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetched);
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
     hidden = false;
@@ -229,6 +236,37 @@ describe('Acp reconnect policy', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(FakeSocket.all).toHaveLength(4);
     await vi.waitFor(() => expect(a.status()).toBe('online'));
+  });
+
+  it('checks an open connection when shown and leaves a dead one', async () => {
+    const [socket] = FakeSocket.all;
+    setHidden(true);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(socket.closed).toBe(false);
+
+    socket.dead = true;
+    setHidden(true);
+    setHidden(false);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(socket.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(socket.closed).toBe(true);
+    expect(FakeSocket.all).toHaveLength(2);
+    await vi.waitFor(() => expect(a.status()).toBe('online'));
+  });
+
+  it('asks for the token again if rho refuses it, and stops trying', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+    FakeSocket.answering = false;
+    FakeSocket.all[0].close();
+    await vi.advanceTimersByTimeAsync(1000);
+    fetched.mockResolvedValue({ status: 401 });
+    FakeSocket.all[1].close();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(FakeSocket.all).toHaveLength(2);
+    expect(a.error()).toBe('rho does not accept the token');
+    expect(navigate).toHaveBeenCalledWith('/login');
   });
 
   it('waits while hidden and connects at once when visible', async () => {

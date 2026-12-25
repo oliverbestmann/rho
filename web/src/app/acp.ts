@@ -9,6 +9,7 @@ import {
   untracked,
   WritableSignal,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import * as acp from '@agentclientprotocol/sdk';
 import { MatSnackBar, MatSnackBarRef, TextOnlySnackBar } from '@angular/material/snack-bar';
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
@@ -57,6 +58,8 @@ const LOST_MS = 1000;
 const ATTEMPT_MS = 60_000;
 /** Time between the starts of two attempts. */
 const RETRY_MS = 2000;
+/** How long rho may take to answer a check of the connection. */
+const CHECK_MS = 5000;
 /** Entries shown from the browser's copy on a reload, and how many more each "Show earlier" adds. */
 const WINDOW = 50;
 
@@ -76,6 +79,7 @@ export function errorText(e: unknown) {
 export class Acp {
   private readonly settings = inject(Settings);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly router = inject(Router);
 
   readonly status = signal<Status>('offline');
   /** Seconds without a connection, 0 while online. */
@@ -128,7 +132,9 @@ export class Acp {
     inject(DestroyRef).onDestroy(() => done.abort());
     const { signal: aborted } = done;
     const resume = () => {
-      if (this.canConnect() && this.status() !== 'online') this.open(this.settings.server());
+      if (!this.canConnect()) return;
+      if (this.status() === 'online') void this.check();
+      else this.open(this.settings.server());
     };
     document.addEventListener('visibilitychange', resume, { signal: aborted });
     const network = signal(navigator.onLine);
@@ -168,6 +174,35 @@ export class Acp {
    */
   private canConnect() {
     return !document.hidden;
+  }
+
+  /**
+   * Closes the connection if rho does not answer, so it connects again: a
+   * phone that slept or changed networks can hold a dead one for minutes.
+   */
+  private async check() {
+    const conn = this.connection;
+    if (!conn) return;
+    const timer = setTimeout(() => conn.close(new Error('Connection lost')), CHECK_MS);
+    // rho does not know the method; its error is an answer too.
+    await conn.agent.request('_rho/ping', {}).catch(() => undefined);
+    clearTimeout(timer);
+  }
+
+  /** The server does not take the token: the user has to change it, so this does not try again. */
+  private refused(why: string) {
+    this.status.set('offline');
+    this.error.set(why);
+    void this.router.navigateByUrl('/login');
+  }
+
+  /** Whether rho answers, but not for this token; browsers do not say why a WebSocket failed. */
+  private async badToken({ url, token }: Server) {
+    const headers = { Authorization: `Bearer ${token}` };
+    const signal = AbortSignal.timeout(CHECK_MS);
+    const page = url.replace(/^ws/, 'http');
+    const res = await fetch(page, { headers, cache: 'no-store', signal }).catch(() => undefined);
+    return res?.status === 401;
   }
 
   /** Only rho's own errors: a lost connection shows as the reconnecting marker. */
@@ -477,6 +512,7 @@ export class Acp {
     try {
       const agent = this.agent();
       if (!agent) throw new Error('Not connected');
+      void this.check();
       await agent.request(method, params);
       return true;
     } catch (e) {
@@ -552,13 +588,19 @@ export class Acp {
     this.status.set('connecting');
     const started = Date.now();
 
-    const stream =
-      mock?.url === server.url
-        ? mock.connect()
-        : createWebSocketStream(server.url, {
-            // Browsers cannot set headers, rho takes the token as a subprotocol.
-            protocols: ['acp.v1', `bearer.${server.token}`],
-          });
+    let stream: acp.Stream;
+    try {
+      stream =
+        mock?.url === server.url
+          ? mock.connect()
+          : createWebSocketStream(server.url, {
+              // Browsers cannot set headers, rho takes the token as a subprotocol.
+              protocols: ['acp.v1', `bearer.${server.token}`],
+            });
+    } catch (e) {
+      // The address is not one, or the token has characters a subprotocol cannot have.
+      return this.refused(errorText(e));
+    }
     const conn = acp
       .client({ name: 'rho-web' })
       .onNotification(acp.methods.client.session.update, ({ params }) => this.update(params))
@@ -586,7 +628,7 @@ export class Acp {
 
     conn.closed
       .catch(() => undefined)
-      .then(() => {
+      .then(async () => {
         clearTimeout(timeout);
         if (this.connection !== conn) return;
         const lost = this.status() === 'online';
@@ -594,6 +636,13 @@ export class Acp {
         this.disconnected();
         this.status.set('offline');
         this.error.set(`Cannot reach ${server.url}`);
+        if (!lost && (await this.badToken(server))) {
+          if (this.settings.server() === server && this.status() === 'offline')
+            this.refused('rho does not accept the token');
+          return;
+        }
+        // Opened again meanwhile, e.g. when the page was shown.
+        if (this.status() !== 'offline' || this.settings.server() !== server) return;
         // Attempts start RETRY_MS apart.
         const delay = lost ? LOST_MS : started + RETRY_MS - Date.now();
         if (this.canConnect())

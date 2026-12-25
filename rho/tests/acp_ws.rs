@@ -152,6 +152,12 @@ async fn serves_the_web_client_without_token() {
         assert_eq!(r.status(), 200, "{path}");
         assert_eq!(r.text().await.unwrap(), body, "{path}");
     }
+    // Asked with a token, the page says whether that is the right one.
+    for (token, status) in [("secret", 200), ("wrong", 401)] {
+        let page = reqwest::Client::new().get(format!("http://{addr}/"));
+        let r = page.bearer_auth(token).send().await.unwrap();
+        assert_eq!(r.status(), status, "{token}");
+    }
     // The WebSocket on `/` still needs the token.
     let err = tokio_tungstenite::connect_async(format!("ws://{addr}/"))
         .await

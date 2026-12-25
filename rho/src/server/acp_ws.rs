@@ -301,14 +301,20 @@ async fn upgrade(
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
+    let refused = server
+        .token
+        .as_ref()
+        .is_some_and(|token| !authorized(&headers, token));
     let ws = match (ws, &server.web) {
         (Ok(ws), _) => ws,
+        // The web client asks this way why its WebSocket failed.
+        (Err(_), Some(_)) if refused && headers.contains_key(header::AUTHORIZATION) => {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
         (Err(_), Some(dir)) => return page(dir).await,
         (Err(rejection), None) => return rejection.into_response(),
     };
-    if let Some(token) = &server.token
-        && !authorized(&headers, token)
-    {
+    if refused {
         eprintln!("rho acp: rejected connection, missing or wrong token");
         return StatusCode::UNAUTHORIZED.into_response();
     }

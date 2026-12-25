@@ -47,3 +47,16 @@ had nearly all of it.
 Code: `rho/src/acp/frontend.rs` (`Cursor`, `Transcript::updates`,
 `attach_replayed`, `echo`), `rho/src/acp/load.rs` (`Replay`),
 `web/src/app/acp.ts`, `web/src/app/session/session-state.ts`.
+
+## Amendment (2026-12-25): dead connections and refused tokens
+
+- A phone that slept can hold a connection that is dead without knowing it.
+  When the page is shown, the network comes back, or the user sends something,
+  the web client sends a small request. Without an answer in 5 s it closes
+  the connection and connects again.
+- Browsers do not say why a WebSocket failed. After a failed attempt the
+  client requests the page with its token; rho answers 401 if the token is
+  wrong. The client then shows its connect page and stops trying.
+- The web client gets its own prompts back like every other client, as it
+  sends them through the queue (ADR 0062). Only prompts sent with
+  `session/prompt` still get the empty update.
