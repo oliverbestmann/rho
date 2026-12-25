@@ -171,6 +171,9 @@ impl ImageSource {
             *media_type = smaller_type.into();
             *data = base64.encode(&smaller).into();
             bytes = smaller;
+        } else {
+            // Anthropic rejects an image whose type was given wrong.
+            *media_type = image::guess_format(&bytes)?.to_mime_type().into();
         }
         if bytes.len() > Self::MAX_BYTES {
             anyhow::bail!(
@@ -947,6 +950,9 @@ mod tests {
         let mut fits = source("image/png", &small);
         fits.fit().unwrap();
         assert_eq!(fits, source("image/png", &small), "JPEG is larger");
+        let mut wrong = source("image/jpeg", &small);
+        wrong.fit().unwrap();
+        assert_eq!(wrong, fits, "the type comes from the data");
 
         let err = |mut s: ImageSource| s.fit().unwrap_err().to_string();
         assert!(err(source("image/tiff", "AAAA")).contains("unsupported image type"));
