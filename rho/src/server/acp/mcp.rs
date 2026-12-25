@@ -9,8 +9,12 @@ use crate::engine::extension::{ClientMcpServers, Context};
 
 /// Replaces the session's client servers with `servers`. The `Mcp`
 /// extension applies them before the next prompt. SSE servers are not
-/// offered in `initialize`, so they do not come.
+/// offered in `initialize`, so they do not come. None keeps those of
+/// another client: the web client never sends any.
 pub(super) fn set(ctx: &Context, servers: Vec<McpServer>) {
+    if servers.is_empty() {
+        return;
+    }
     let pairs = |p: Vec<(String, String)>| -> Map<String, Value> {
         p.into_iter().map(|(k, v)| (k, v.into())).collect()
     };
@@ -64,6 +68,7 @@ mod tests {
                 ),
             ],
         );
+        set(&ctx, vec![]);
         let got = ctx.state::<ClientMcpServers>().0.lock().unwrap().clone();
         assert_eq!(
             Value::Object(got),
