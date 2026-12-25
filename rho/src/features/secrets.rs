@@ -210,8 +210,12 @@ impl Extension for Secrets {
             }
             let path = ctx.cwd().join(text(&input["path"]));
             let old = ctx
-                .run_sandboxed(move || std::fs::read_to_string(path).unwrap_or_default())
+                .run_sandboxed(move || {
+                    let file = crate::engine::tools::open_regular(&path)?;
+                    std::io::read_to_string(file)
+                })
                 .await
+                .and_then(|text| Ok(text?))
                 .unwrap_or_default();
             markers(&content) > markers(&old)
         } else {

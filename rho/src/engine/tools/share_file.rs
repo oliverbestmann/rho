@@ -5,7 +5,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -92,12 +92,9 @@ pub fn shared_path(cwd: &Path, path: &str) -> PathBuf {
 pub async fn open(ctx: &Context, path: PathBuf) -> Result<std::fs::File> {
     let shown = path.display().to_string();
     let file = ctx
-        .run_sandboxed(move || std::fs::File::open(&path))
+        .run_sandboxed(move || super::open_regular(&path))
         .await?
         .with_context(|| format!("opening {shown}"))?;
-    if !file.metadata()?.is_file() {
-        bail!("{shown} is not a file");
-    }
     Ok(file)
 }
 

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{Context, Diff, ToolOutput};
-use crate::engine::tools::{Tool, input_schema, parse, resolve};
+use crate::engine::tools::{Tool, input_schema, open_regular, parse, resolve};
 use crate::provider::{ToolName, ToolSpec};
 
 #[derive(Deserialize, JsonSchema)]
@@ -34,6 +34,9 @@ struct Replace {
 }
 
 pub const EDIT: ToolName = ToolName::from_static("Edit");
+
+/// Larger files are not text a model edits; the diff keeps them twice.
+const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 
 pub struct Edit;
 
@@ -75,8 +78,12 @@ impl Tool for Edit {
         // Read, replace and write all on the sandboxed thread.
         let (old, new) = ctx
             .run_sandboxed(move || -> Result<(String, String)> {
-                let raw = std::fs::read_to_string(&file)
-                    .map_err(|e| anyhow::anyhow!("could not edit {shown}: {e}"))?;
+                let failed = |e| anyhow::anyhow!("could not edit {shown}: {e}");
+                let open = open_regular(&file).map_err(failed)?;
+                if open.metadata()?.len() > MAX_FILE_BYTES {
+                    bail!("could not edit {shown}: larger than 10 MB, use a script in Bash");
+                }
+                let raw = std::io::read_to_string(open).map_err(failed)?;
                 let (bom, text) = match raw.strip_prefix('\u{feff}') {
                     Some(text) => ("\u{feff}", text),
                     None => ("", raw.as_str()),
@@ -251,6 +258,16 @@ mod tests {
             (diff.path, diff.old.as_str(), diff.new.as_str()),
             (file, "one\ntwo\n", "1\n2\n")
         );
+    }
+
+    #[tokio::test]
+    async fn refuses_huge_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("f"), vec![b'x'; 10 * 1024 * 1024 + 1]).unwrap();
+        let ctx = crate::engine::tools::test_ctx(dir.path());
+        let input = json!({"path": "f", "oldText": "a", "newText": "b"});
+        let err = Edit.run(input, &ctx).await.unwrap_err().to_string();
+        assert!(err.contains("larger than 10 MB"), "{err}");
     }
 
     #[tokio::test]

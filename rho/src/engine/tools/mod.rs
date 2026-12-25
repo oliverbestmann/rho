@@ -165,6 +165,21 @@ pub(crate) fn resolve(cwd: &Path, path: &str) -> PathBuf {
     cwd.join(path)
 }
 
+/// Opens a regular file to read. Anything else is an error, as `/dev/zero`
+/// never ends and a named pipe waits for a writer. `O_NONBLOCK` keeps the
+/// open from waiting for it.
+pub(crate) fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::File::options()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(file)
+}
+
 /// Cuts `s` to `MAX_OUTPUT` bytes (on a char boundary) and marks the cut.
 pub fn truncate(s: String) -> String {
     truncate_to(s, MAX_OUTPUT)
@@ -205,7 +220,7 @@ pub(crate) fn test_ctx(dir: &Path) -> Context {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bash, Read, RequestAccess, Write, test_ctx as ctx};
+    use super::{Bash, Edit, Read, ReadImage, RequestAccess, Write, test_ctx as ctx};
     use super::{MAX_OUTPUT, MAX_OUTPUT_LIMIT, Tool, truncate};
     use crate::engine::sandbox::Access;
     use serde_json::json;
@@ -261,6 +276,30 @@ mod tests {
         ctx.grant(other.path(), Access::ReadWrite);
         Bash.run(touch, &ctx).await.unwrap();
         Write.run(write, &ctx).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_regular_files_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        Bash.run(json!({"command": "mkfifo pipe"}), &ctx)
+            .await
+            .unwrap();
+        let errors = [
+            Read.run(json!({"path": "pipe"}), &ctx).await,
+            Read.run(json!({"path": "/dev/zero"}), &ctx).await,
+            Read.run(json!({"path": "."}), &ctx).await,
+            ReadImage.run(json!({"path": "pipe"}), &ctx).await,
+            Edit.run(
+                json!({"path": "pipe", "oldText": "a", "newText": "b"}),
+                &ctx,
+            )
+            .await,
+        ];
+        for result in errors {
+            let err = format!("{:#}", result.unwrap_err());
+            assert!(err.contains("not a regular file"), "{err}");
+        }
     }
 
     #[tokio::test]

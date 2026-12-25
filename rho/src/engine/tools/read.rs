@@ -1,6 +1,8 @@
 //! `Read`: a text file, by lines.
 
-use anyhow::{Context as _, Result};
+use std::io::{BufRead, BufReader};
+
+use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -8,7 +10,7 @@ use serde_json::Value;
 use crate::engine::extension::{Context, ToolOutput};
 use crate::provider::{ToolName, ToolSpec};
 
-use super::{Tool, ToolKind, input_schema, max_output, parse, resolve};
+use super::{Tool, ToolKind, input_schema, max_output, open_regular, parse, resolve};
 
 pub const READ: ToolName = ToolName::from_static("Read");
 
@@ -58,27 +60,50 @@ impl Tool for Read {
     async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
         let i: ReadInput = parse(input)?;
         let path = resolve(ctx.cwd(), &i.path);
+        let max = max_output(i.max_output);
         let text = ctx
-            .run_sandboxed(move || std::fs::read_to_string(path))
+            .run_sandboxed(move || {
+                let file = BufReader::new(open_regular(&path)?);
+                lines(file, i.offset.unwrap_or(1).max(1), i.limit, max)
+            })
             .await?
             .with_context(|| format!("reading {}", i.path))?;
-        let max = max_output(i.max_output);
-        Ok(lines(&text, i.offset.unwrap_or(1).max(1), i.limit, max).into())
+        Ok(text.into())
     }
 }
 
-/// `limit` lines of `text` from line `first` (1-based), cut to whole lines
-/// within `max` bytes with a note where to go on.
-fn lines(text: &str, first: usize, limit: Option<usize>, max: usize) -> String {
-    let mut out: String = text
-        .split_inclusive('\n')
-        .skip(first - 1)
-        .take(limit.unwrap_or(usize::MAX))
-        .collect();
-    if out.len() <= max {
-        return out;
+/// `limit` lines of `file` from line `first` (1-based), cut to whole lines
+/// within `max` bytes with a note where to go on. Reads no further than that.
+fn lines(mut file: impl BufRead, first: usize, limit: Option<usize>, max: usize) -> Result<String> {
+    for _ in 1..first {
+        if file.skip_until(b'\n')? == 0 {
+            break;
+        }
     }
-    out.truncate(out.floor_char_boundary(max));
+    let mut out = Vec::new();
+    // One byte over `max` tells that there is more.
+    let mut file = file.take(max as u64 + 1);
+    for _ in 0..limit.unwrap_or(usize::MAX) {
+        if file.read_until(b'\n', &mut out)? == 0 {
+            break;
+        }
+    }
+    let cut = out.len() > max;
+    out.truncate(max);
+    let mut out = match String::from_utf8(out) {
+        Ok(text) => text,
+        // The cut went through a character.
+        Err(e) if cut && e.utf8_error().error_len().is_none() => {
+            let end = e.utf8_error().valid_up_to();
+            let mut bytes = e.into_bytes();
+            bytes.truncate(end);
+            String::from_utf8(bytes)?
+        }
+        Err(_) => bail!("not a UTF-8 text file"),
+    };
+    if !cut {
+        return Ok(out);
+    }
     // A line longer than `max` stays cut; the next starts after it.
     let kept = match out.rfind('\n') {
         Some(end) => {
@@ -87,7 +112,8 @@ fn lines(text: &str, first: usize, limit: Option<usize>, max: usize) -> String {
         }
         None => 1,
     };
-    out + &format!("[output truncated; read on with offset {}]", first + kept)
+    out += &format!("[output truncated; read on with offset {}]", first + kept);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -110,6 +136,9 @@ mod tests {
 
     #[test]
     fn read_pages_by_lines() {
+        let lines = |text: &str, first, limit, max| {
+            super::lines(text.as_bytes(), first, limit, max).unwrap()
+        };
         assert_eq!(lines("a\nb\nc", 2, Some(1), MAX_OUTPUT), "b\n");
         assert_eq!(lines("a\nb\nc", 2, None, MAX_OUTPUT), "b\nc");
         assert_eq!(lines("a\n", 5, None, MAX_OUTPUT), "");
@@ -122,5 +151,20 @@ mod tests {
         );
         let out = lines(&"y".repeat(MAX_OUTPUT + 1), 1, None, MAX_OUTPUT);
         assert!(out.ends_with("y[output truncated; read on with offset 2]"));
+        // A character is not cut in two.
+        assert!(lines("aé", 1, None, 2).starts_with("a[output"));
+    }
+
+    #[test]
+    fn reads_no_more_than_needed() {
+        let endless = BufReader::new(std::io::repeat(b'x'));
+        assert!(
+            lines(endless, 1, None, 10)
+                .unwrap()
+                .starts_with("xxxxxxxxxx[")
+        );
+        // Binary data after the wanted lines does not matter, in them it does.
+        assert_eq!(lines(&b"a\n\xff"[..], 1, Some(1), 10).unwrap(), "a\n");
+        assert!(lines(&b"a\n\xff"[..], 1, None, 10).is_err());
     }
 }

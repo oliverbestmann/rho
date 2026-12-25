@@ -1,6 +1,7 @@
 //! `ReadImage`: an image file for the model to look at; `ShowImage`: one
 //! for the user only.
 
+use std::io::Read as _;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -11,7 +12,7 @@ use serde_json::Value;
 use crate::engine::extension::{Context, ToolOutput};
 use crate::provider::{ToolName, ToolSpec};
 
-use super::{Tool, ToolKind, input_schema, parse, resolve};
+use super::{Tool, ToolKind, input_schema, open_regular, parse, resolve};
 use crate::provider::ImageSource;
 
 pub const READ_IMAGE: ToolName = ToolName::from_static("ReadImage");
@@ -108,8 +109,9 @@ pub async fn load(ctx: &Context, path: &str) -> Result<(ImageSource, String)> {
 /// Reads an image file, not scaled yet, and describes it as "type, size".
 pub(crate) fn read_file(path: &Path) -> Result<(ImageSource, String)> {
     use base64::Engine;
+    let mut file = open_regular(path)?;
     // The size first, so a huge file is not read for nothing.
-    let len = std::fs::metadata(path)?.len();
+    let len = file.metadata()?.len();
     if len > MAX_FILE_BYTES {
         bail!(
             "{:.1} MB is too large, the limit is {} MB; make a smaller copy first",
@@ -117,7 +119,8 @@ pub(crate) fn read_file(path: &Path) -> Result<(ImageSource, String)> {
             MAX_FILE_BYTES / (1024 * 1024)
         );
     }
-    let bytes = std::fs::read(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
     let Some(media_type) = image_type(&bytes) else {
         bail!("not a PNG, JPEG, GIF or WebP image");
     };
