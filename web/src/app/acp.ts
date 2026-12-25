@@ -62,6 +62,8 @@ const RETRY_MS = 2000;
 const CHECK_MS = 5000;
 /** Entries shown from the browser's copy on a reload, and how many more each "Show earlier" adds. */
 const WINDOW = 50;
+/** Tool call images kept in memory; one can have megabytes. */
+const IMAGES = 50;
 
 /** An error with the JSON-RPC `data` rho puts the cause in. */
 export function errorText(e: unknown) {
@@ -103,7 +105,7 @@ export class Acp {
   private readonly opened = new Map<string, Opened>();
   /** Sessions of lost connections to the same server; loading one again sends only what it missed. */
   private readonly kept = new Map<string, SessionState>();
-  /** Tool call images by their `rho-image:` uri, fetched once. */
+  /** Tool call images by their `rho-image:` uri, the latest `IMAGES`. */
   private readonly images = new Map<string, Promise<Image>>();
   /** The transcripts kept in the browser, for reloads (ADR 0074). */
   private readonly history = new HistoryDb();
@@ -228,7 +230,7 @@ export class Acp {
       replay: [],
     };
     this.opened.set(sessionId, opened);
-    void this.load(agent, opened, sessionId, !kept);
+    void this.load(agent, opened, sessionId);
     return opened;
   }
 
@@ -278,12 +280,7 @@ export class Acp {
   }
 
   /** `session/load`, after filling a new state from the browser's copy. */
-  private async load(
-    agent: acp.ClientContext,
-    opened: Opened,
-    sessionId: string,
-    restore: boolean,
-  ) {
+  private async load(agent: acp.ClientContext, opened: Opened, sessionId: string) {
     const { state } = opened;
     // Awaited even when known: `session` runs inside a `computed`, which must not write signals.
     const info = await this.info(agent, sessionId);
@@ -291,9 +288,10 @@ export class Acp {
     if (info) state.cwd.set(info.cwd);
     if (!state.title()) state.title.set(info?.title ?? undefined);
     // rho reads an earlier task anew each time, so no copy of it is kept.
-    if (restore && !taskOf(sessionId)) {
+    // A kept state has a cursor, unless the connection was lost before the copy was read.
+    if (state.cursor === undefined && !taskOf(sessionId)) {
       const kept = await this.history.load(this.key(sessionId), WINDOW);
-      if (kept.cursor) {
+      if (kept.cursor && state.cursor === undefined) {
         state.restore(kept.entries, kept.more);
         state.cursor = kept.cursor;
         this.windows.set(sessionId, WINDOW);
@@ -322,13 +320,13 @@ export class Acp {
       });
   }
 
-  /** Shows `WINDOW` more of the entries kept in the browser. */
-  async earlier(sessionId: string) {
+  /** Shows `more` of the entries kept in the browser. */
+  async earlier(sessionId: string, more = WINDOW) {
     const opened = this.opened.get(sessionId);
     if (!opened || opened.loading() || this.buffers.has(sessionId)) return;
     const buffer: acp.SessionNotification[] = [];
     this.buffers.set(sessionId, buffer);
-    const window = (this.windows.get(sessionId) ?? WINDOW) + WINDOW;
+    const window = (this.windows.get(sessionId) ?? WINDOW) + more;
     const kept = await this.history.load(this.key(sessionId), window);
     this.buffers.delete(sessionId);
     // Gone meanwhile, or reset: what it shows is newer.
@@ -472,6 +470,9 @@ export class Acp {
   /** The data of a tool call image that rho sent as a `rho-image:` uri. */
   image(sessionId: string, uri: string): Promise<Image> {
     let image = this.images.get(uri);
+    // The one used last goes to the end.
+    this.images.delete(uri);
+    if (image) this.images.set(uri, image);
     if (!image) {
       const agent = this.agent();
       if (!agent) return Promise.reject(new Error('Not connected'));
@@ -483,6 +484,8 @@ export class Acp {
       // A failed fetch is tried again the next time.
       image.catch(() => this.images.delete(uri));
       this.images.set(uri, image);
+      const [oldest] = this.images.keys();
+      if (this.images.size > IMAGES) this.images.delete(oldest);
     }
     return image;
   }

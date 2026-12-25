@@ -122,7 +122,12 @@ export class SessionState {
         // Only the fields that are set change.
         const set = Object.fromEntries(Object.entries(fields).filter(([, v]) => v != null));
         const tool = this.tool(u.toolCallId);
-        tool.call.update((c) => ({ ...c, ...set }));
+        // The same call for more terminal output: everything that lists the calls would run again.
+        tool.call.update((c) =>
+          Object.entries(set).some(([k, v]) => c[k as keyof acp.ToolCall] !== v)
+            ? { ...c, ...set }
+            : c,
+        );
         if (at !== undefined && (u.status === 'completed' || u.status === 'failed'))
           tool.end.set(at);
         this.terminal(tool, u._meta);

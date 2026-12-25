@@ -212,6 +212,23 @@ describe('SessionState', () => {
     expect(agentResult({ ...call, _meta: {} })).toBeUndefined();
   });
 
+  it('keeps the call when only terminal output comes', () => {
+    const s = new SessionState();
+    s.apply({ sessionUpdate: 'tool_call', toolCallId: 'a', title: 'Run', status: 'in_progress' });
+    const e = s.entries()[0];
+    const before = e.kind === 'tool' && e.call();
+    s.apply({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: 'a',
+      status: 'in_progress',
+      _meta: { terminal_output: { data: 'x' } },
+    });
+    expect(e.kind === 'tool' && e.call()).toBe(before);
+    expect(e.kind === 'tool' && e.terminal()).toBe('x');
+    s.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed' });
+    expect(e.kind === 'tool' && e.call().status).toBe('completed');
+  });
+
   it('renders an image block as a markdown data URL', () => {
     const md = blockText({ type: 'image', mimeType: 'image/png', data: 'AAAA' });
     expect(md.trim()).toBe('![image](data:image/png;base64,AAAA)');

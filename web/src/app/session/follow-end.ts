@@ -73,6 +73,11 @@ export class FollowEnd {
     scroll(10);
   }
 
+  /** Moves the list by `px`, unless it follows its end. */
+  by(px: number) {
+    if (!this.atEnd()) this.el.scrollTop += px;
+  }
+
   /** Jumps to the end, which then follows new output by itself. */
   toEnd() {
     this.atEnd.set(true);

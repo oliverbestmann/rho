@@ -60,7 +60,8 @@ describe('Composer', () => {
       clipboardData: { files: [png, pdf] },
     });
     el.querySelector('textarea')!.dispatchEvent(paste);
-    expect(paste.defaultPrevented).toBe(true);
+    // Text that comes along is pasted too.
+    expect(paste.defaultPrevented).toBe(false);
     expect(upload).toHaveBeenCalledWith([png, pdf]);
 
     // Images can be queued like other files.

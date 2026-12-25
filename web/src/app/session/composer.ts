@@ -282,11 +282,10 @@ export class Composer {
       (this.hasText() || !!this.files().length),
   );
 
+  /** Text that comes along, e.g. with copied table cells, is pasted as always. */
   protected onPaste(e: ClipboardEvent) {
     const files = [...(e.clipboardData?.files ?? [])];
-    if (!files.length) return;
-    e.preventDefault();
-    this.upload.emit(files);
+    if (files.length) this.upload.emit(files);
   }
 
   protected remove(file: Upload) {

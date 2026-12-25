@@ -4,7 +4,9 @@ import {
   computed,
   DestroyRef,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   linkedSignal,
   resource,
@@ -280,13 +282,42 @@ export class Session {
   );
   protected readonly jumpedTo = signal<Title | undefined>(undefined);
 
+  /** For `Transcript.older`. */
+  protected readonly older = linkedSignal<string, number[]>({
+    source: this.id,
+    computation: () => [],
+  });
+
+  private async earlier(more?: number) {
+    const id = this.id();
+    const before = this.items().length;
+    await this.acp.earlier(id, more);
+    const added = this.items().length - before;
+    if (this.id() === id && added > 0) this.older.update((sizes) => [added, ...sizes]);
+  }
+
+  /** Loads older messages above the ones shown, which stay where they are. */
+  protected async showEarlier() {
+    const first = this.host.querySelector('app-transcript > *');
+    const top = first?.getBoundingClientRect().top ?? 0;
+    await this.earlier();
+    // Browsers do not hold the position of a list that is scrolled to its start.
+    afterNextRender(
+      () => {
+        if (first?.isConnected) this.follow().by(first.getBoundingClientRect().top - top);
+      },
+      { injector: this.injector },
+    );
+  }
+
   /** Scrolls to a title's line; loads older messages from the browser's copy until it is there. */
   protected async jumpTo(seq: number) {
     const id = this.id();
     const state = this.shown()?.state;
-    while (!this.placed().has(seq) && state?.earlier()) {
+    // Each load reads all from the end again, so they grow.
+    for (let more = 50; !this.placed().has(seq) && state?.earlier(); more *= 2) {
       const before = state.entries().length;
-      await this.acp.earlier(id);
+      await this.earlier(more);
       if (this.id() !== id || state.entries().length <= before) return;
     }
     this.jumpedTo.set([...this.places().values()].find((t) => t.seq === seq));
@@ -294,6 +325,8 @@ export class Session {
   }
 
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Opens the part under a title on its own. */
   protected openTask(seq: number) {

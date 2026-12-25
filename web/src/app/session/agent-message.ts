@@ -53,7 +53,7 @@ import { SpeechPlayer } from './speech-player';
       </ng-template>
     }
     @if (speech(); as s) {
-      <app-speech-player [speech]="s" />
+      <app-speech-player [speech]="s" (stopped)="s.close(); speech.set(undefined)" />
     }
     @if (!commenting() && (long() || turn())) {
       <div class="actions">

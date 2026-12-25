@@ -172,28 +172,38 @@ export class Transcript {
   readonly titles = input<ReadonlyMap<Entry, Title>>(new Map());
   /** The title the user jumped to: its chunk renders at once. */
   readonly jumpedTo = input<Title>();
+  /** How many items each load of older messages put in front, the last load first. */
+  readonly older = input<number[]>([]);
   /** Continue was tapped. */
   readonly continued = output();
 
   /**
    * The items in chunks of `CHUNK`, keyed per session so the switcher does not reuse a
    * rendered chunk. Only the chunks with the last `CHUNK` items render at once, the older
-   * ones when scrolled to: `@defer` keeps them once shown.
+   * ones when scrolled to: `@defer` keeps them once shown. Older items get chunks of their
+   * own, so the others keep their key and their elements.
    */
   protected readonly chunks = computed(() => {
     const items = this.items();
     const id = this.sessionId();
     const titles = this.titles();
+    const older = this.older();
+    const first = older.reduce((sum, n) => sum + n, 0);
     const chunks = [];
-    for (let start = 0; start < items.length; start += CHUNK) {
-      const end = start + CHUNK;
-      const part = items.slice(start, end);
-      chunks.push({
-        key: `${id}:${start}`,
-        items: part,
-        titles: part.flatMap((item) => titles.get(item as Entry) ?? []),
-        eager: end > items.length - CHUNK,
-      });
+    let start = 0;
+    for (const size of [...older, items.length]) {
+      const last = Math.min(start + size, items.length);
+      while (start < last) {
+        const end = Math.min(start + CHUNK, last);
+        const part = items.slice(start, end);
+        chunks.push({
+          key: `${id}:${start - first}`,
+          items: part,
+          titles: part.flatMap((item) => titles.get(item as Entry) ?? []),
+          eager: end > items.length - CHUNK,
+        });
+        start = end;
+      }
     }
     return chunks;
   });
