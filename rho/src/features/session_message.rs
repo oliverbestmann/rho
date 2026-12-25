@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{Context, Extension, PromptSetup, SessionSetup, ToolOutput};
+use crate::engine::profile::Profile;
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::features::history::Scope;
 use crate::provider::{Content, ToolName, ToolSpec};
@@ -113,7 +114,9 @@ impl Tool for SendMessage {
             .lock()
             .unwrap()
             .contains(id.as_str());
-        if !mentioned && !Scope::of(ctx).contains(&info) {
+        // A read-only session must not get its changes made by another one.
+        let escapes = ctx.profile().read_only && info.profile != Profile::READ_ONLY;
+        if escapes || !mentioned && !Scope::of(ctx).contains(&info) {
             let question = format!("Send a message to session \"{to}\"?");
             if !ctx.confirm(None, &question).await {
                 bail!("the user did not allow messages to session \"{to}\"");
@@ -239,6 +242,12 @@ mod tests {
         }
         let last = requests.lock().unwrap().last().cloned().unwrap();
         assert!(last.contains("ping") && last.contains(a.session_id().as_str()));
+
+        // Asks, and nobody answers.
+        a.set_profile(&Profile::READ_ONLY).unwrap();
+        let message = json!({"session": to_b, "message": "x", "expect_reply": false});
+        let asking = tokio::time::timeout(Duration::from_millis(200), send(message));
+        assert!(asking.await.is_err());
 
         let own = json!({"session": a.session_id().as_str(), "message": "x",
             "expect_reply": false});
