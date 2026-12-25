@@ -201,3 +201,12 @@ works after a reload. Background agents are rows in the background tasks
 box that link to their session. The child session names its parent above
 the title ("Agent of ...") and shows the brief as a message from the
 parent.
+
+## Amendment (2026-12-25): Back closes the sheet
+
+The browser's Back (on Android the back gesture) closes an open sheet or
+full screen view and stays on the page. Material closes them on Back by
+itself, but the router leaves the page for the same event. So they open
+with `closeOnNavigation: false`, and the guard `closeFirst` closes them
+and refuses that navigation. If the page is the first entry of the
+history, Back still leaves the app.

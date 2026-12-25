@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
+import { closeFirst } from './close-first';
 import { Settings } from './settings';
 
 const hasServer = () => !!inject(Settings).server() || inject(Router).parseUrl('/login');
@@ -10,7 +11,11 @@ export const routes: Routes = [
     path: '',
     canActivate: [hasServer],
     children: [
-      { path: '', loadComponent: () => import('./sessions/sessions').then((m) => m.Sessions) },
+      {
+        path: '',
+        canDeactivate: [closeFirst],
+        loadComponent: () => import('./sessions/sessions').then((m) => m.Sessions),
+      },
       {
         path: 'new',
         loadComponent: () => import('./sessions/new-session').then((m) => m.NewSession),
@@ -22,6 +27,7 @@ export const routes: Routes = [
       },
       {
         path: 'session/:id',
+        canDeactivate: [closeFirst],
         loadComponent: () => import('./session/session').then((m) => m.Session),
       },
       {

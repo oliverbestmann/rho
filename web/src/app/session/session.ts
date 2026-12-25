@@ -207,7 +207,9 @@ export class Session {
       maxWidth: '100vw',
       maxHeight: '100%',
       panelClass: 'full-screen',
+      ariaLabel: 'Full screen view',
       autoFocus: false,
+      closeOnNavigation: false, // see `closeFirst`
     });
   }
 
@@ -465,6 +467,8 @@ export class Session {
   /** Title, directory and settings in a bottom sheet. */
   protected openSettings() {
     this.sheet.open(SettingsSheet, {
+      ariaLabel: 'Session settings',
+      closeOnNavigation: false, // see `closeFirst`
       data: {
         title: this.title,
         cwd: this.cwd,

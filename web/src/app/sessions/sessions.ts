@@ -308,6 +308,8 @@ export class Sessions {
 
   protected openNew() {
     this.sheet.open(NewSessionSheet, {
+      ariaLabel: 'New session',
+      closeOnNavigation: false, // see `closeFirst`
       data: computed(() => this.list() ?? []),
     });
   }
