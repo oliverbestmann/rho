@@ -55,7 +55,11 @@ Feature tool lists (ADR 0033) also could not cover a server's tools:
   the first call when the tool list is cached, and is killed when its tools
   are dropped. rmcp sends a call again after an HTTP 404, which means the
   server forgot the MCP session and did not run it. Other failures are not
-  retried.
+  retried. A call without a result after 10 minutes fails.
+- A server that fails to connect stays failed for the session, so a dead one
+  does not delay every prompt. `/mcp:refresh` tries it again.
+- An empty server list from a client keeps the servers of the client before
+  it: the web client never sends any.
 - A feature's `tools` entry that ends in `*` matches by prefix, so
   `mcp__jflow__*` covers a server's tools.
 

@@ -60,7 +60,10 @@ const STORED: &str = "mcp.servers";
 const LIST: CommandName = CommandName::from_static("mcp");
 const ADD: CommandName = CommandName::from_static("mcp:add");
 const REMOVE: CommandName = CommandName::from_static("mcp:remove");
+const REFRESH: CommandName = CommandName::from_static("mcp:refresh");
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Of a tool call, which may build or render something.
+const CALL_TIMEOUT: Duration = Duration::from_secs(600);
 /// `npx` may download the server first.
 const STDIO_TIMEOUT: Duration = Duration::from_secs(60);
 const USAGE: &str = "usage: /mcp:add <name> \
@@ -210,7 +213,7 @@ impl Mcp {
     }
 
     /// Brings the session's servers in line with `wanted`. Returns the
-    /// tools to add and the names of those to remove.
+    /// tools to add and the names of those it removed.
     async fn sync(&self, ctx: &Context) -> (Vec<Arc<dyn DynTool>>, Vec<ToolName>) {
         *ctx.state::<Synced>().0.lock().unwrap() = ctx.active_features();
         let (wanted, mut problems) = (self.wanted(ctx), vec![]);
@@ -226,6 +229,8 @@ impl Mcp {
             }
             keep
         });
+        // Before the awaits: a cancelled sync has forgotten them already.
+        ctx.remove_tools(removed.iter().cloned());
         let new: Vec<_> = wanted
             .into_iter()
             .filter(|(name, _)| !loaded.contains_key(name))
@@ -281,7 +286,6 @@ impl Mcp {
                 names(added.iter().map(|t| t.spec().name.to_string()).collect())
             );
         }
-        ctx.remove_tools(removed);
         ctx.add_tools(added);
         Some(note)
     }
@@ -396,6 +400,14 @@ impl Mcp {
         Ok(reply)
     }
 
+    /// `/mcp:refresh`: connects again to the servers that failed.
+    async fn refresh(&self, ctx: &Context) -> String {
+        let loaded = ctx.state::<Loaded>();
+        loaded.0.lock().await.retain(|_, s| s.tools.is_ok());
+        self.tell(ctx).await;
+        self.list(ctx).await
+    }
+
     /// Where the session's server `name` comes from.
     async fn source(&self, ctx: &Context, name: &str) -> Option<Source> {
         let loaded = ctx.state::<Loaded>();
@@ -431,6 +443,11 @@ impl Extension for Mcp {
                 description: "Remove an MCP server added with /mcp:add".into(),
                 hint: Some("name".into()),
             },
+            SlashCommand {
+                name: REFRESH,
+                description: "Connect again to the MCP servers that failed".into(),
+                hint: None,
+            },
         ]);
     }
 
@@ -456,6 +473,8 @@ impl Extension for Mcp {
             self.add(ctx, args).await
         } else if *name == REMOVE {
             self.remove(ctx, args.trim()).await
+        } else if *name == REFRESH {
+            Ok(self.refresh(ctx).await)
         } else {
             return None;
         };
@@ -627,7 +646,11 @@ impl Conn {
         if let Value::Object(args) = input {
             params = params.with_arguments(args);
         }
-        Ok(serde_json::to_value(peer.call_tool(params).await?)?)
+        // rmcp tells the server that the call is cancelled when it is dropped.
+        let result = tokio::time::timeout(CALL_TIMEOUT, peer.call_tool(params))
+            .await
+            .map_err(|_| anyhow!("no result within {} s", CALL_TIMEOUT.as_secs()))??;
+        Ok(serde_json::to_value(result)?)
     }
 }
 
@@ -1106,5 +1129,18 @@ done
         s.ctx.set_feature(&id, false).unwrap();
         agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
         assert!(mcp_tools(&s).is_empty());
+
+        // One that failed is tried again only by `/mcp:refresh`.
+        let late = work.join("late.sh");
+        let own = json!({"late": {"command": "sh", "args": [late]}});
+        s.ctx.set_stored(STORED, own);
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        std::fs::copy(&script, &late).unwrap();
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert!(mcp_tools(&s).is_empty());
+        let list = mcp.refresh(&s.ctx).await;
+        assert_eq!(list, "late (stdio, session): 1 tools");
+        agent.run(&mut s, vec![Content::text("hi")]).await.unwrap();
+        assert_eq!(mcp_tools(&s), ["mcp__late__pwd"]);
     }
 }

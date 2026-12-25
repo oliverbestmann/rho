@@ -651,8 +651,8 @@ Ports of the other pi extensions:
   environment; stdio servers may add sandbox `paths`). They come from
   features that are on, the editor's `mcpServers` (ACP), and `/mcp:add
   <name> <url | command args... | {json}>`, which saves a server with the
-  session. `/mcp` lists them, `/mcp:remove <name>` removes one added with
-  `/mcp:add`. Stdio servers run once per session under its sandbox (ADR
+  session. `/mcp` lists them, `/mcp:refresh` connects again to those that
+  failed, and `/mcp:remove <name>` removes one added with `/mcp:add`. Stdio servers run once per session under its sandbox (ADR
   0031, 0081, 0090).
 - `Skills` loads [Agent Skills](https://agentskills.io) from the `skills`
   dirs of features (see Features). The system prompt lists some of them, the
