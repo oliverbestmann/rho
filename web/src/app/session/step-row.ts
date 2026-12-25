@@ -126,7 +126,7 @@ import { callRuns, hasBody, toolLogo } from './tool-body';
       margin-left: auto;
       padding-left: 8px;
       font-size: 12px;
-      color: var(--mat-sys-outline);
+      color: var(--mat-sys-on-surface-variant);
       font-variant-numeric: tabular-nums;
     }
     .review {

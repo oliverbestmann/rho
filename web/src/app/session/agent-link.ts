@@ -15,6 +15,9 @@ import { MatIconModule } from '@angular/material/icon';
       display: inline-flex;
       align-items: center;
       gap: 2px;
+      /* A larger target in the same place. */
+      margin: -12px;
+      padding: 12px;
       color: var(--mat-sys-primary);
       font: var(--mat-sys-label-medium);
       text-decoration: none;

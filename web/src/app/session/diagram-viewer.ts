@@ -94,6 +94,8 @@ export interface View {
       display: flex;
       flex-direction: column;
       height: 100%;
+      box-sizing: border-box;
+      padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
       background: var(--mat-sys-surface-container-lowest);
       color: var(--mat-sys-on-surface);
     }

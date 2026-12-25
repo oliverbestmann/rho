@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Downloads Inter (variable, latin) and Iosevka (latin) from Fontsource to
-# web/src/fonts. Iosevka is subset to Latin, punctuation, arrows, math and box
+# Downloads Inter (variable, latin), Material Symbols (the icons) and Iosevka
+# (latin) from Fontsource to web/src/fonts. Iosevka is subset to Latin, punctuation, arrows, math and box
 # drawing, which takes each file from about 1 MB to 60 kB.
 set -euo pipefail
 cd "$(dirname "$0")/../web/src/fonts"
@@ -8,6 +8,7 @@ cdn=https://cdn.jsdelivr.net/npm
 
 curl -sSfo inter.woff2 $cdn/@fontsource-variable/inter@5/files/inter-latin-wght-normal.woff2
 curl -sSfo inter-italic.woff2 $cdn/@fontsource-variable/inter@5/files/inter-latin-wght-italic.woff2
+curl -sSfo material-symbols-outlined.woff2 $cdn/@fontsource/material-symbols-outlined@5/files/material-symbols-outlined-latin-400-normal.woff2
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

@@ -330,7 +330,7 @@ export class NewSession {
   });
 
   protected readonly message = computed(() => {
-    if (!this.acp.agent()) return this.acp.reconnectText();
+    if (!this.acp.agent()) return 'Reconnecting…';
     if (this.name()) return 'No matching folders.';
     return this.found()?.dir ? 'No folders in here.' : 'No such folder under ~ or /tmp.';
   });

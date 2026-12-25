@@ -25,6 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v31
+      - name: web tests
+        run: nix develop -c sh -c 'cd web && npm ci && npx ng test --watch=false'
       - run: nix build .#docker
       - name: push
         run: |

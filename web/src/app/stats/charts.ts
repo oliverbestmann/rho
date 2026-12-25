@@ -1,4 +1,4 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, input, signal } from '@angular/core';
 
 export const HOUR = 3_600_000;
 const W = 1000;
@@ -127,7 +127,12 @@ export interface Series {
   selector: 'app-line-chart',
   template: `
     <div class="plot">
-      <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" preserveAspectRatio="none" role="img">
+      <svg
+        [attr.viewBox]="'0 0 ' + W + ' ' + H"
+        preserveAspectRatio="none"
+        role="img"
+        [attr.aria-label]="label()"
+      >
         <line class="limit" x1="0" [attr.x2]="W" [attr.y1]="H * 0.1" [attr.y2]="H * 0.1" />
         @for (p of paths(); track $index) {
           <path [attr.d]="p" [class.second]="$index > 0" [class.dots]="!p.includes('L')" />
@@ -226,13 +231,26 @@ export class LineChart {
     this.series().map((s) => linePath(s.values, this.slots())),
   );
   protected readonly ticks = computed(() => dayTicks(this.days(), false));
+  protected readonly label = computed(() =>
+    this.series()
+      .map(
+        (s) =>
+          `${s.label}: up to ${Math.round(Math.max(0, ...s.values.map((v) => v ?? 0)) * 100)}%`,
+      )
+      .join(', '),
+  );
 }
 
 /** One bar per day, weekends shaded. `days` are the n+1 day bounds. */
 @Component({
   selector: 'app-bar-chart',
   template: `
-    <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" preserveAspectRatio="none" role="img">
+    <svg
+      [attr.viewBox]="'0 0 ' + W + ' ' + H"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="Bars, one per day"
+    >
       @for (b of bars(); track $index) {
         @if (b.weekend) {
           <rect class="weekend" [attr.x]="b.x" y="0" [attr.width]="b.w" [attr.height]="H" />
@@ -344,6 +362,12 @@ const whole = new Intl.NumberFormat(undefined, {
 });
 const cents = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD' });
 
+/** A weekday, Monday first, and an hour. */
+interface Cell {
+  d: number;
+  h: number;
+}
+
 /** Cost per weekday and hour in `MATRIX_ZONE`. */
 @Component({
   selector: 'app-heatmap',
@@ -359,11 +383,14 @@ const cents = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'U
           <span
             class="cell"
             [style.background]="shade(row[h] / max())"
-            [title]="names[d] + ' ' + h + ':00 · ' + cents.format(row[h])"
+            [class.picked]="picked()?.d === d && picked()?.h === h"
+            [title]="cell({ d, h })"
+            (click)="picked.set({ d, h })"
           ></span>
         }
       }
     </div>
+    <p>{{ picked() ? cell(picked()!) : 'Most: ' + cell(most()) }}</p>
   `,
   styles: `
     .grid {
@@ -383,6 +410,15 @@ const cents = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'U
     .cell {
       border-radius: 3px;
       aspect-ratio: 2;
+      cursor: pointer;
+    }
+    .picked {
+      outline: 2px solid var(--mat-sys-primary);
+    }
+    p {
+      margin: 8px 0 0;
+      font: var(--mat-sys-body-small);
+      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
@@ -395,9 +431,18 @@ export class Heatmap {
     new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }),
   );
   protected readonly shade = shade;
-  protected readonly cents = cents;
   protected readonly grid = computed(() => weekHours(this.hourly(), this.start()));
   protected readonly max = computed(() => Math.max(...this.grid().flat()) || 1);
+  /** The tapped cell: a touch screen shows no tooltips. */
+  protected readonly picked = signal<Cell | undefined>(undefined);
+  protected readonly most = computed((): Cell => {
+    const at = Math.max(0, this.grid().flat().indexOf(this.max()));
+    return { d: Math.floor(at / 24), h: at % 24 };
+  });
+
+  protected cell({ d, h }: Cell) {
+    return `${this.names[d]} ${h}:00 · ${cents.format(this.grid()[d][h])}`;
+  }
 }
 
 /** Cost per day as a month calendar, and per ISO week. `days` are the n+1 day bounds. */

@@ -210,3 +210,13 @@ itself, but the router leaves the page for the same event. So they open
 with `closeOnNavigation: false`, and the guard `closeFirst` closes them
 and refuses that navigation. If the page is the first entry of the
 history, Back still leaves the app.
+
+## Amendment (2026-12-25): keyboard and screen readers
+
+A plan's paragraphs are tab stops, and Enter comments on one. The lines of
+a diff are not, as there can be thousands: the file's code is one tab
+stop, arrow keys move between its lines, and Enter comments. A hidden
+status line says "Question waiting" or "Approval waiting". Small buttons
+keep their size, but take taps around them. The icon font is served by
+rho like the text fonts (`scripts/fonts.sh`), so the page loads nothing
+from Google and its content security policy names no other host.

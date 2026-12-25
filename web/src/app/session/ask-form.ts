@@ -10,6 +10,7 @@ import type { FormAsk } from '../acp';
 import { MarkdownPipe } from '../markdown';
 import { drafts } from '../review/drafts';
 import { AskQuestion } from './ask-question';
+import { smooth } from './follow-end';
 import { FooterActionsTemplate } from './footer-actions';
 import { formFields, Question, splitQuestions, Value } from './form-fields';
 
@@ -130,6 +131,7 @@ import { formFields, Question, splitQuestions, Value } from './form-fields';
       margin-left: auto;
     }
     .chip {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 2px;
@@ -141,6 +143,11 @@ import { formFields, Question, splitQuestions, Value } from './form-fields';
       color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-label-medium);
       cursor: pointer;
+    }
+    .chip::after {
+      content: '';
+      position: absolute;
+      inset: -9px -2px;
     }
     .chip.done {
       border-color: transparent;
@@ -201,7 +208,7 @@ export class AskForm {
   );
 
   protected scrollTo(i: number) {
-    this.questions()[i].nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    this.questions()[i].nativeElement.scrollIntoView({ behavior: smooth(), block: 'start' });
   }
 
   protected submit() {

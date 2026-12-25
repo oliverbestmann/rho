@@ -74,7 +74,9 @@ const POLL_MS = 10_000;
       <mat-progress-bar mode="indeterminate" />
     }
     @if (acp.status() !== 'online') {
-      <app-working class="message">{{ acp.reconnectText() }}</app-working>
+      <app-working class="message"
+        >Reconnecting…<span aria-hidden="true">{{ acp.offlineFor() }}</span></app-working
+      >
     }
     @if (sessions.error(); as error) {
       <p class="message error">{{ errorText(error) }}</p>

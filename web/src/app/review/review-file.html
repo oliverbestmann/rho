@@ -1,13 +1,16 @@
 @let f = file();
 <header (click)="collapsed.set(!collapsed())">
   <div class="bar">
-    <mat-icon class="chevron" [class.closed]="collapsed()">expand_more</mat-icon>
-    <span class="path">
-      @if (f.status === 'renamed') {
-        {{ f.oldPath }} →
-      }
-      {{ f.path }}
-    </span>
+    <!-- A click goes on to the header. -->
+    <button type="button" class="toggle" [attr.aria-expanded]="!collapsed()">
+      <mat-icon class="chevron" [class.closed]="collapsed()">expand_more</mat-icon>
+      <span class="path">
+        @if (f.status === 'renamed') {
+          {{ f.oldPath }} →
+        }
+        {{ f.path }}
+      </span>
+    </button>
     @if (f.status !== 'modified' && f.status !== 'renamed') {
       <span class="status">{{ f.status }}</span>
     }
@@ -26,7 +29,15 @@
   }
 </header>
 @if (!collapsed()) {
-  <div class="code markdown" animate.enter="expand-enter" animate.leave="expand-leave">
+  <div
+    class="code markdown"
+    tabindex="0"
+    role="group"
+    [attr.aria-label]="'Lines of ' + f.path + ', arrow keys move, Enter comments'"
+    (keydown)="onKey($event)"
+    animate.enter="expand-enter"
+    animate.leave="expand-leave"
+  >
     @if (f.binary) {
       <div class="note">Binary file</div>
     }
@@ -38,7 +49,9 @@
           @let k = lineKey(index(), hi, li);
           @let comment = comments()[k];
           <div
+            #line
             class="line"
+            tabindex="-1"
             [class]="l.kind"
             [class.selected]="selected() === k"
             [class.commented]="!!comment?.trim()"
@@ -59,7 +72,7 @@
                 appAutofocus
                 [value]="comment ?? ''"
                 (input)="set(k, $any($event.target).value)"
-                (keydown.control.enter)="selected.set(undefined)"
+                (keydown.control.enter)="selected.set(undefined); line.focus()"
               ></textarea>
               <div class="comment-actions">
                 <button matButton (click)="set(k, ''); selected.set(undefined)">Delete</button>
@@ -68,7 +81,12 @@
             </div>
           } @else if (comment?.trim()) {
             <div class="thread" animate.enter="fade-enter">
-              <div class="comment-text" (click)="selected.set(k)">{{ comment }}</div>
+              <button
+                type="button"
+                class="comment-text"
+                [textContent]="comment"
+                (click)="selected.set(k)"
+              ></button>
             </div>
           }
         }

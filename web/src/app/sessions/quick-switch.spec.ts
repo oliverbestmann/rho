@@ -58,6 +58,12 @@ describe('QuickSwitch', () => {
     ]);
 
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await fixture.whenStable();
+    const option = el.querySelector(`#${input.getAttribute('aria-activedescendant')}`);
+    expect(option?.textContent).toBe('Search docsdocs');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    input.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(navigate).toHaveBeenCalledWith(['/session', 'c']);
     await fixture.whenStable();

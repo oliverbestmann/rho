@@ -94,8 +94,27 @@ header {
     border-radius 150ms var(--ease),
     box-shadow 150ms var(--ease);
 
-  .path {
+  .toggle {
     flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .chevron {
+    flex: none;
+  }
+
+  .path {
     min-width: 0;
     overflow-wrap: anywhere;
     font-family: Iosevka, ui-monospace, monospace;
@@ -137,6 +156,10 @@ header {
   outline-offset: -2px;
   transition: outline-color 150ms var(--ease);
 
+  &:focus-visible {
+    outline-color: var(--mat-sys-primary);
+  }
+
   &.add {
     background: color-mix(in srgb, #2e7d32 18%, transparent);
   }
@@ -160,7 +183,7 @@ header {
   padding: 0 4px;
   text-align: right;
   font-size: 11px;
-  color: var(--mat-sys-outline);
+  color: var(--mat-sys-on-surface-variant);
   user-select: none;
   transition: color 150ms var(--ease);
 }

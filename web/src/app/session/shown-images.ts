@@ -40,7 +40,7 @@ import type { ImageRef } from './session-state';
       align-items: center;
       gap: 6px;
       font: var(--mat-sys-body-small);
-      color: var(--mat-sys-outline);
+      color: var(--mat-sys-on-surface-variant);
       mat-icon {
         flex: none;
         font-size: 16px;

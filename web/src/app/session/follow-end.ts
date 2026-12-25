@@ -9,6 +9,11 @@ import {
   signal,
 } from '@angular/core';
 
+/** How to scroll for a tap: at once if the user wants less motion. */
+export function smooth(): ScrollBehavior {
+  return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+}
+
 /**
  * Keeps a scrolling list at its end. While `atEnd`, a ResizeObserver scrolls down when
  * output arrives or the list shrinks; scrolled up, the browser's scroll anchoring holds
@@ -85,7 +90,7 @@ export class FollowEnd {
     const wait = (frames: number) =>
       frames
         ? requestAnimationFrame(() => wait(frames - 1))
-        : this.el.scrollTo({ top: this.el.scrollHeight, behavior: 'smooth' });
+        : this.el.scrollTo({ top: this.el.scrollHeight, behavior: smooth() });
     wait(3);
   }
 }

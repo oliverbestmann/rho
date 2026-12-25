@@ -30,6 +30,8 @@
       (picked)="openTask($event)"
     />
   }
+  <!-- Always there: screen readers announce only what changes in it. -->
+  <div class="announced" role="status">{{ waiting() }}</div>
   <div class="scroller" [appFollowEnd]="id()" #follow="followEnd" #scroller>
     <main [class.titled]="titles().length > 1">
       <!-- A spinner until loaded (Acp applies the replay in one step); the browser's copy shows at once. -->
@@ -53,7 +55,9 @@
         />
         <!-- An open question is what the turn waits for, so it shows instead; steps show their own. -->
         @if (reconnecting()) {
-          <app-working>{{ acp.reconnectText() }}</app-working>
+          <app-working
+            >Reconnecting…<span aria-hidden="true">{{ acp.offlineFor() }}</span></app-working
+          >
         } @else if (shown()?.error(); as error) {
           <!-- At the end, as the messages of the browser's copy can be above. -->
           <p class="error" role="alert">

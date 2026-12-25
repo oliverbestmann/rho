@@ -60,7 +60,7 @@ const ICONS: Record<string, string> = {
         white-space: nowrap;
       }
       &.more {
-        color: var(--mat-sys-outline);
+        color: var(--mat-sys-on-surface-variant);
       }
       &.now {
         color: var(--mat-sys-on-surface);

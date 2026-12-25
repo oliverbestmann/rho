@@ -86,10 +86,10 @@ export class Acp {
   readonly status = signal<Status>('offline');
   /** Seconds without a connection, 0 while online. */
   private readonly offlineSeconds = signal(0);
-  /** The reconnecting marker, with the seconds after 10 s. */
-  readonly reconnectText = computed(() => {
+  /** For the reconnecting marker, after 10 s. Hidden from screen readers there, as it changes each second. */
+  readonly offlineFor = computed(() => {
     const s = this.offlineSeconds();
-    return s >= 10 ? `Reconnecting… ${s} s` : 'Reconnecting…';
+    return s >= 10 ? ` ${s} s` : '';
   });
   readonly error = signal<string | undefined>(undefined);
   /** The agent of the open connection, undefined until `initialize` is done. */

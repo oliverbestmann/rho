@@ -86,6 +86,7 @@ import { SessionSwitcher } from './session-switcher';
     }
     /* Above the title of a sub agent, a fork or an earlier task: the session it came from. */
     .eyebrow {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 3px;
@@ -104,6 +105,11 @@ import { SessionSwitcher } from './session-switcher';
         width: 14px;
         height: 14px;
       }
+    }
+    .eyebrow::after {
+      content: '';
+      position: absolute;
+      inset: -12px 0 -2px;
     }
     .title {
       max-width: 100%;

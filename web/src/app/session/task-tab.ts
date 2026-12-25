@@ -79,6 +79,11 @@ import type { RunningTask } from './session-state';
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
     }
+    .tab::after {
+      content: '';
+      position: absolute;
+      inset: -10px 0 -4px;
+    }
     .tab.open {
       padding-right: 6px;
       border-color: var(--mat-sys-secondary-container);

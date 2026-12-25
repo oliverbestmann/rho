@@ -53,7 +53,7 @@ import { MarkdownPipe } from '../markdown';
       font-weight: 500;
       letter-spacing: 0.02em;
       text-transform: uppercase;
-      color: var(--mat-sys-outline);
+      color: var(--mat-sys-on-surface-variant);
     }
     .lines {
       display: flex;
@@ -66,7 +66,7 @@ import { MarkdownPipe } from '../markdown';
       }
     }
     :host(.held) .lines {
-      opacity: 0.55;
+      opacity: 0.75;
     }
     :host(.in-row) {
       margin: 2px 12px 8px 44px;

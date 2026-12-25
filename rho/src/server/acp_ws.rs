@@ -456,8 +456,8 @@ async fn page(dir: &Path) -> Response {
 /// gets past its sanitizers cannot run or load anything. Its server can be
 /// another host (`connect-src`), the icons come from Google.
 const PAGE_CSP: &str = "default-src 'self'; \
-    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
-    font-src 'self' data: https://fonts.gstatic.com; \
+    style-src 'self' 'unsafe-inline'; \
+    font-src 'self' data:; \
     img-src 'self' data: blob:; media-src 'self' data: blob:; \
     connect-src * ws: wss:; object-src 'none'; base-uri 'self'; \
     form-action 'self'; frame-ancestors 'none'";

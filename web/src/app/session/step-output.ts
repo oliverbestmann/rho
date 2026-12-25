@@ -63,7 +63,7 @@ import { ToolBodyPipe } from './tool-body';
       align-items: center;
       padding: 6px 4px 0;
       font-size: 12px;
-      color: var(--mat-sys-outline);
+      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })

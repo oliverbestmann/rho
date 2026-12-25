@@ -68,7 +68,9 @@ const cacheHit = (t: Totals) => {
     }
     <main>
       @if (acp.status() !== 'online') {
-        <app-working class="note">{{ acp.reconnectText() }}</app-working>
+        <app-working class="note"
+          >Reconnecting…<span aria-hidden="true">{{ acp.offlineFor() }}</span></app-working
+        >
       }
       <p class="note">
         @if (current()) {

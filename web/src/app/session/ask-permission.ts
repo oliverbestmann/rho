@@ -66,6 +66,7 @@ const visible = (command: string) =>
   styles: `
     :host {
       display: block;
+      overflow-wrap: anywhere;
     }
     mat-card {
       border-color: var(--mat-sys-tertiary);

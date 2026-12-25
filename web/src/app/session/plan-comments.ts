@@ -31,7 +31,9 @@ export interface Block {
     @for (b of blocks(); track $index; let i = $index) {
       @let html = b.raw | markdown;
       <div
+        #block
         class="block"
+        tabindex="0"
         [class.item]="b.item"
         [class.first]="b.item?.first"
         [class.last]="b.item?.last"
@@ -41,6 +43,7 @@ export interface Block {
         [innerHTML]="html"
         [appHighlight]="html"
         (click)="select(i, $event)"
+        (keydown.enter)="select(i, $event)"
       ></div>
       @if (selected() === i) {
         <div class="thread" [style.--depth]="b.item?.depth">
@@ -52,13 +55,18 @@ export interface Block {
             appAutofocus
             [value]="comments()[i] ?? ''"
             (input)="set(i, $any($event.target).value)"
-            (keydown.control.enter)="selected.set(undefined)"
-            (keydown.escape)="selected.set(undefined)"
+            (keydown.control.enter)="selected.set(undefined); block.focus()"
+            (keydown.escape)="selected.set(undefined); block.focus()"
           ></textarea>
         </div>
       } @else if (comments()[i]?.trim()) {
         <div class="thread" [style.--depth]="b.item?.depth">
-          <div class="comment-text" (click)="selected.set(i)">{{ comments()[i] }}</div>
+          <button
+            type="button"
+            class="comment-text"
+            [textContent]="comments()[i]"
+            (click)="selected.set(i)"
+          ></button>
         </div>
       }
     }
@@ -126,7 +134,6 @@ export interface Block {
       margin-left: 24px;
       padding: 8px 12px;
       border-radius: 14px 14px 14px 4px;
-      font: var(--mat-sys-body-medium);
     }
     .comment-text {
       width: fit-content;
@@ -160,7 +167,7 @@ export class PlanComments {
     if (!this.el.contains(event.target as Node)) this.selected.set(undefined);
   }
 
-  protected select(i: number, event: MouseEvent) {
+  protected select(i: number, event: Event) {
     // Links still open.
     if ((event.target as HTMLElement).closest('a')) return;
     this.selected.update((s) => (s === i ? undefined : i));

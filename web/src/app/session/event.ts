@@ -34,7 +34,7 @@ import { callRuns, toolIcon } from './tool-body';
       display: flex;
       align-items: center;
       gap: 8px;
-      color: var(--mat-sys-outline);
+      color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-body-small);
     }
     :host::before,

@@ -174,6 +174,13 @@ export class Session {
     this.acp.asks().filter((a) => a.sessionId === this.id()),
   );
 
+  /** Says to screen readers that the turn waits. */
+  protected readonly waiting = computed(() => {
+    const ask = this.asks()[0];
+    if (!ask) return '';
+    return ask.kind === 'form' ? 'Question waiting' : 'Approval waiting';
+  });
+
   /** The tool call a permission request is about, e.g. a gated `git commit`. */
   protected askedCall(a: Ask) {
     return a.kind === 'permission'

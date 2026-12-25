@@ -311,16 +311,16 @@ describe('Acp reconnect policy', () => {
     await vi.advanceTimersByTimeAsync(0);
     TestBed.tick();
     await vi.advanceTimersByTimeAsync(9999);
-    expect(a.reconnectText()).toBe('Reconnecting…');
+    expect(a.offlineFor()).toBe('');
     await vi.advanceTimersByTimeAsync(1);
-    expect(a.reconnectText()).toBe('Reconnecting… 10 s');
+    expect(a.offlineFor()).toBe(' 10 s');
 
     FakeSocket.answering = true;
     FakeSocket.all.at(-1)!.close();
     await vi.advanceTimersByTimeAsync(2000);
     await vi.waitFor(() => expect(a.status()).toBe('online'));
     TestBed.tick();
-    expect(a.reconnectText()).toBe('Reconnecting…');
+    expect(a.offlineFor()).toBe('');
   });
 
   it('says "No network" only while not connected', async () => {

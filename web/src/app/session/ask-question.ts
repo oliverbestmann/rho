@@ -67,6 +67,7 @@ import { Question, recommended, Value } from './form-fields';
       flex-direction: column;
       gap: 10px;
       scroll-margin-top: 8px;
+      overflow-wrap: anywhere;
     }
     .label {
       margin-top: 4px;
@@ -162,7 +163,8 @@ import { Question, recommended, Value } from './form-fields';
       outline: none;
       background: var(--mat-sys-surface);
       color: var(--mat-sys-on-surface);
-      font: var(--mat-sys-body-medium);
+      /* 16 px: iOS zooms in on smaller fields. */
+      font: var(--mat-sys-body-large);
     }
     .hint {
       color: var(--mat-sys-on-surface-variant);

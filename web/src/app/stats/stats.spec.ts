@@ -143,7 +143,7 @@ describe('Stats', () => {
     const request = vi.fn(async () => response);
     const agent = signal<unknown>({ request });
     const status = () => (agent() ? 'online' : 'offline');
-    const acp = { agent, status, reconnectText: () => 'Reconnecting…' };
+    const acp = { agent, status, offlineFor: () => '' };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: Acp, useValue: acp }],
     });
@@ -169,6 +169,12 @@ describe('Stats', () => {
     expect(text).toContain('3M · $12.50');
     expect(text).toContain('2026-W09');
     expect(text).toContain('$87.50 without a breakdown');
+
+    const page = fixture.nativeElement as HTMLElement;
+    page.querySelectorAll<HTMLElement>('app-heatmap .cell')[8].click();
+    await fixture.whenStable();
+    // The second hour of the second day.
+    expect(page.querySelector('app-heatmap p')?.textContent).toMatch(/^Tue 1:00 · \$/);
 
     agent.set(undefined);
     await fixture.whenStable();

@@ -55,6 +55,21 @@ export class ReviewFile {
     this.selected.update((s) => (s === key ? undefined : key));
   }
 
+  /** The lines are no tab stops, as there are too many: arrow keys move between them. */
+  protected onKey(e: KeyboardEvent) {
+    const at = e.target as HTMLElement;
+    const box = e.currentTarget as HTMLElement;
+    // Not in a comment.
+    if (at !== box && !at.matches('.line')) return;
+    const lines = [...box.querySelectorAll<HTMLElement>('.line')];
+    const i = lines.indexOf(at);
+    if (e.key === 'ArrowDown') lines[i + 1]?.focus();
+    else if (e.key === 'ArrowUp') lines[i - 1]?.focus();
+    else if (e.key === 'Enter') at.click();
+    else return;
+    e.preventDefault();
+  }
+
   protected set(key: string, text: string) {
     this.comments.update((c) => ({ ...c, [key]: text }));
   }

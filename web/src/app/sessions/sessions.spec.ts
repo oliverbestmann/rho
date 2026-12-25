@@ -18,7 +18,7 @@ describe('Sessions', () => {
       agent,
       listSessions,
       status: () => (agent() ? 'online' : 'offline'),
-      reconnectText: () => 'Reconnecting…',
+      offlineFor: () => '',
       turnsEnded: () => 0,
       asks: () => [],
     };

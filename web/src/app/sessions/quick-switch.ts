@@ -43,14 +43,19 @@ export function searchSessions(sessions: acp.SessionInfo[], query: string) {
           appAutofocus
           placeholder="Search sessions"
           aria-label="Search sessions"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="quick-switch-list"
+          [attr.aria-activedescendant]="results().length ? 'quick-switch-' + selected() : null"
           [value]="query()"
           (input)="search($any($event.target).value)"
           (keydown)="onKey($event)"
         />
-        <ul role="listbox">
+        <ul role="listbox" id="quick-switch-list">
           @for (s of results(); track s.sessionId; let i = $index) {
             <li
               role="option"
+              [id]="'quick-switch-' + i"
               [attr.aria-selected]="i === selected()"
               [class.selected]="i === selected()"
               (mousedown)="go(s)"
@@ -186,7 +191,10 @@ export class QuickSwitch {
     // Enter and the arrows belong to the input method, e.g. for Japanese.
     if (e.isComposing) return;
     const n = this.results().length;
-    if (e.key === 'Escape') {
+    // The field is the only thing to focus here; Tab would go to the page behind.
+    if (e.key === 'Tab') {
+      // Stays.
+    } else if (e.key === 'Escape') {
       this.close();
     } else if (e.key === 'ArrowDown' && n) {
       this.selected.update((i) => (i + 1) % n);

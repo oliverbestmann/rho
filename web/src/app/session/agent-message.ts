@@ -91,7 +91,9 @@ import { SpeechPlayer } from './speech-player';
           }
         }
         @if (turn(); as t) {
-          <span class="usage" [title]="usageDetail(t)">{{ usage(t) }}</span>
+          <button class="usage" type="button" (click)="detailed.set(!detailed())">
+            {{ detailed() ? usageDetail(t) : usage(t) }}
+          </button>
         }
       </div>
     }
@@ -111,6 +113,7 @@ import { SpeechPlayer } from './speech-player';
       color: var(--mat-sys-on-surface-variant);
     }
     .actions button {
+      position: relative;
       display: flex;
       padding: 6px;
       border: none;
@@ -119,14 +122,19 @@ import { SpeechPlayer } from './speech-player';
       color: inherit;
       cursor: pointer;
     }
+    .actions button::after {
+      content: '';
+      position: absolute;
+      inset: -5px -2px;
+    }
     .actions button:hover {
       background: color-mix(in srgb, currentColor 8%, transparent);
     }
-    .usage {
+    .actions .usage {
       margin-left: auto;
-      padding-right: 6px;
+      font: inherit;
       font-size: 12px;
-      color: var(--mat-sys-outline);
+      text-align: end;
       font-variant-numeric: tabular-nums;
     }
     .actions mat-icon {
@@ -145,6 +153,8 @@ export class AgentMessage {
   /** The text may still grow. Its comments are kept by the text, so they have to wait. */
   readonly streaming = input(false);
   protected readonly done = signal(false);
+  /** A tap on the turn's usage shows its parts. */
+  protected readonly detailed = signal(false);
   /** 400+ characters in more than one paragraph; shorter answers get no copy, comment or read aloud. */
   protected readonly long = computed(() => {
     const text = this.text().trim();
