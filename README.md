@@ -615,7 +615,7 @@ Ports of the other pi extensions:
 - `GoDoc` adds `GoDoc` (pi's `go_doc`) in Go modules: `go doc [-src] [-all]`,
   sandboxed, so the module cache and `GOCACHE` must be accessible.
 - `FetchUrl` (pi's `fetch_url`) fetches a URL; HTML becomes markdown via
-  `htmd`. The network is not sandboxed.
+  `htmd`. It stops after 60 seconds or 20 MB. The network is not sandboxed.
 - `WebSearch` searches DuckDuckGo's HTML page and lists title, URL and
   snippet per result, at most one search per 10 seconds (ADR 0077).
 - `ImageGen` adds `GenerateImage` if `config.d` has an `images` section,
@@ -870,6 +870,9 @@ curl http://ADDR/v1/chat/completions -H "Authorization: Bearer $API_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"model": "anthropic/claude-opus-5-5", "messages": [{"role": "user", "content": "hi"}]}'
 ```
+
+If the provider rejects a request with 400, 413 or 429, the client gets that
+status; other provider errors are a 502 (ADR 0105).
 
 Input is text, images as base64 `data:` URLs (remote URLs are rejected),
 tools, tool calls and `tool` messages. `reasoning_effort` maps to rho's

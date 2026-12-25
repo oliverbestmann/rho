@@ -58,3 +58,8 @@ only. Three uses need more:
   providers.
 - Ollama's `format`, `keep_alive` and most `options` are ignored;
   `/api/generate` rejects `suffix`, `raw`, `template` and `context`.
+
+## Amendment (2026-12-25)
+
+- Rejected requests keep the statuses 400, 413 and 429 (ADR 0105). A client
+  that closes its connection stops the request to the provider.

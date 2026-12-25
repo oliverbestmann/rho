@@ -49,3 +49,10 @@ A slash command cannot add to a queue: while a turn runs, every
 - Zed and other clients keep their own queues, which rho does not see.
 - Queued prompts are text only. Files and images are paths in the text
   (ADR 0101).
+
+## Amendment (2026-12-25)
+
+- `/cwd:change`, `/cwd:add` and `/session:join` are refused in the queue:
+  they answer the connection that sent them with another session, and a
+  queued prompt has no such connection. They also never run at the same time
+  as a prompt.

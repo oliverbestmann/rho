@@ -48,3 +48,11 @@ to `agent/src/gitleaks.toml`. Secrets become `REDACTED`.
   masked secret, e.g. to pass it to a command; the user has to do that.
 - Not covered: Bash commands that write the marker into files, rules from a
   user config.
+
+## Amendment (2026-12-25)
+
+- Text is scanned as a whole and then line by line: one allowed line, like
+  an import, turns a rule off for the whole text it is scanned with.
+- The hook `Extension::mask` masks text that enters the history or the store
+  on other ways: steering messages, messages from other sessions, edit diffs
+  and streamed output.

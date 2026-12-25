@@ -46,3 +46,11 @@ than a page fed only by hooks, and one way in is easier to secure.
   server's environment, not the editor's, and reattaching to a running
   session needs the session map moved from the connection to the agent.
   The sandbox is already per session.
+
+## Amendment (2026-12-25)
+
+- The TCP listener pings each client every 30 seconds and drops one that
+  answers none of 3 pings. A phone that lost its network never closes its
+  connection, so its session stayed in memory as viewed. The Unix socket has
+  no pings: a peer on the same machine cannot vanish without closing it, and
+  a paused editor must not lose its session.

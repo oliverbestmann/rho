@@ -36,3 +36,8 @@ every later request of the session (and it would be stored, ADR 0014).
 
 Code: `ImageSource` in `rho/src/provider.rs`, `to_content` in
 `rho/src/acp/mod.rs`, `ReadImage` in `rho/src/tools.rs`.
+
+## Amendment (2026-12-25)
+
+- The stored media type comes from the image's data. Anthropic rejects an
+  image whose type is wrong, and with it each later request.

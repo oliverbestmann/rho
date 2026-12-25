@@ -112,3 +112,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0102](0102-new-session-sheet.md) | New session: a sheet and a folder browser | Accepted |
 | [0103](0103-read-pdfs-with-poppler.md) | Read PDFs with poppler: text or page images | Accepted |
 | [0104](0104-compact-large-histories-in-two-halves.md) | Compact large histories in two halves | Accepted, amends 0015 |
+| [0105](0105-incomplete-answers-and-retries.md) | Blocked, cut off and broken answers; retries | Accepted |
