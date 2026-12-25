@@ -16,13 +16,11 @@ export interface Cursor {
 export interface Stored {
   key: string;
   entry: number;
-  len: number;
   update: acp.SessionUpdate;
 }
 
 interface Meta {
   key: string;
-  transcript: string;
   cursor: Cursor;
 }
 
@@ -40,7 +38,8 @@ export function cursorOf(n: acp.SessionNotification): Cursor | undefined {
   return typeof c?.transcript === 'string' && typeof c.entry === 'number' ? c : undefined;
 }
 
-const bytes = (s: string) => new TextEncoder().encode(s).length;
+/** How long updates wait to be written together: each write of a growing entry has all of it. */
+const WRITE_MS = 300;
 
 /** The text of an update that rho merges into one entry, with a setter for the whole text. */
 function mergeable(
@@ -65,25 +64,34 @@ function mergeable(
 }
 
 /**
- * The entry `stored` becomes with `update`, which ends at `cursor`;
- * undefined to leave it. A merged entry grows only by the bytes that follow
- * what it has, so tabs that write the same entry do not double it.
+ * The entry to keep for `update`, which ends at `cursor`; undefined to leave
+ * what is kept. `at` is where the kept copy ends and `last` its last entry.
+ * The copy grows only by what follows it, so it has no holes, and tabs that
+ * write the same updates do not double them.
  */
-export function merge(
+export function extend(
   key: string,
-  stored: Stored | undefined,
+  at: Cursor | undefined,
+  last: Stored | undefined,
   update: acp.SessionUpdate,
   cursor: Cursor,
 ): Stored | undefined {
-  const text = mergeable(update);
-  const entry = { key, entry: cursor.entry, len: cursor.len };
-  if (!text) return { ...entry, update };
-  const [chunk] = text;
-  if (stored && stored.len >= cursor.len) return undefined;
-  if (!stored) return bytes(chunk) === cursor.len ? { ...entry, update } : undefined;
-  const [old, set] = mergeable(stored.update) ?? [];
-  if (old === undefined || !set || stored.len + bytes(chunk) !== cursor.len) return undefined;
-  return { ...entry, update: set(old + chunk) };
+  const same = at?.transcript === cursor.transcript ? at : undefined;
+  const { entry, len } = cursor;
+  const grows = same?.entry === entry;
+  if (!grows && entry !== (same ? same.entry + 1 : (cursor.start ?? 0))) return undefined;
+  if (grows && len <= same.len) return undefined;
+  // Without a length it is whole, also the end of a call that has output.
+  const [chunk, set] = (len > 0 && mergeable(update)) || [];
+  if (chunk === undefined || !set) return { key, entry, update };
+  const kept = grows ? same.len : 0;
+  const data = new TextEncoder().encode(chunk);
+  // The chunk starts here; it may repeat what another tab wrote.
+  const start = len - data.length;
+  if (start > kept) return undefined;
+  const rest = start === kept ? chunk : new TextDecoder().decode(data.subarray(kept - start));
+  const old = (grows && last && mergeable(last.update)?.[0]) || '';
+  return { key, entry, update: set(old + rest) };
 }
 
 function done<T>(r: IDBRequest<T>) {
@@ -113,11 +121,17 @@ export class HistoryDb {
   private db?: Promise<IDBDatabase | undefined>;
   /** Per session, so its writes and reads keep their order. */
   private readonly chains = new Map<string, Promise<unknown>>();
+  /** Per session, updates to write together. */
+  private readonly pending = new Map<string, [acp.SessionUpdate, Cursor][]>();
+  /** Sessions with a failed write: later updates would leave a hole. */
+  private readonly failed = new Set<string>();
 
   private open() {
     this.db ??= new Promise((resolve) => {
       if (typeof indexedDB === 'undefined') return resolve(undefined);
-      const r = indexedDB.open('rho-history', 1);
+      // The first version kept some transcripts with holes.
+      indexedDB.deleteDatabase('rho-history');
+      const r = indexedDB.open('rho-history-2', 1);
       r.onupgradeneeded = () => {
         r.result.createObjectStore('entries', { keyPath: ['key', 'entry'] });
         r.result.createObjectStore('sessions', { keyPath: 'key' });
@@ -143,32 +157,61 @@ export class HistoryDb {
 
   /** Keeps an update rho sent with a cursor. */
   record(key: string, update: acp.SessionUpdate, cursor: Cursor) {
+    const pending = this.pending.get(key);
+    if (pending) {
+      pending.push([update, cursor]);
+      return;
+    }
+    this.pending.set(key, [[update, cursor]]);
+    setTimeout(() => this.flush(key), WRITE_MS);
+  }
+
+  /** Writes the updates that wait. */
+  private flush(key: string) {
+    const updates = this.pending.get(key);
+    this.pending.delete(key);
+    if (!updates) return;
     void this.queue(key, async (db) => {
-      const t = db.transaction(['entries', 'sessions'], 'readwrite');
-      const entries = t.objectStore('entries');
-      const sessions = t.objectStore('sessions');
-      const meta: Meta | undefined = await done(sessions.get(key));
-      const same = meta?.transcript === cursor.transcript;
-      // Another transcript: rho sent everything again.
-      if (meta && !same) await done(entries.delete(all(key)));
-      if (cursor.start) {
-        await done(entries.delete(IDBKeyRange.bound([key, 0], [key, cursor.start], false, true)));
+      if (this.failed.has(key)) return;
+      try {
+        await this.write(db, key, updates);
+      } catch (e) {
+        this.failed.add(key);
+        throw e;
       }
-      const stored: Stored | undefined = await done(entries.get([key, cursor.entry]));
-      const next = merge(key, stored, update, cursor);
-      if (next) entries.put(next);
-      const later =
-        !same ||
-        cursor.entry > meta.cursor.entry ||
-        (cursor.entry === meta.cursor.entry && cursor.len > meta.cursor.len);
-      if (later) sessions.put({ key, transcript: cursor.transcript, cursor } satisfies Meta);
-      await committed(t);
     });
+  }
+
+  private async write(db: IDBDatabase, key: string, updates: [acp.SessionUpdate, Cursor][]) {
+    const t = db.transaction(['entries', 'sessions'], 'readwrite');
+    const entries = t.objectStore('entries');
+    const sessions = t.objectStore('sessions');
+    let at = (await done<Meta | undefined>(sessions.get(key)))?.cursor;
+    let last: Stored | undefined = at && (await done(entries.get([key, at.entry])));
+    let changed = false;
+    for (const [update, cursor] of updates) {
+      const next = extend(key, at, last, update, cursor);
+      if (!next) continue;
+      // Another transcript: rho sent everything again.
+      if (at && at.transcript !== cursor.transcript) entries.delete(all(key));
+      else if (last && last.entry !== next.entry) entries.put(last);
+      changed = true;
+      at = cursor;
+      last = next;
+    }
+    if (changed && at) {
+      entries.put(last);
+      if (at.start) entries.delete(IDBKeyRange.bound([key, 0], [key, at.start], false, true));
+      sessions.put({ key, cursor: at } satisfies Meta);
+    }
+    await committed(t);
   }
 
   /** rho sends everything again: what is kept goes. */
   clear(key: string) {
+    this.pending.delete(key);
     void this.queue(key, async (db) => {
+      this.failed.delete(key);
       const t = db.transaction(['entries', 'sessions'], 'readwrite');
       t.objectStore('entries').delete(all(key));
       t.objectStore('sessions').delete(key);
@@ -178,6 +221,7 @@ export class HistoryDb {
 
   /** The cursor and the last `limit` entries, after the writes so far. */
   async load(key: string, limit: number): Promise<Loaded> {
+    this.flush(key);
     const loaded = await this.queue(key, async (db) => {
       const t = db.transaction(['entries', 'sessions'], 'readonly');
       const meta: Meta | undefined = await done(t.objectStore('sessions').get(key));

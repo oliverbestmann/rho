@@ -63,3 +63,19 @@ indicator below it. Updates after the response apply as they come.
 Code: `rho/src/acp/frontend.rs` (`save_transcript`, `restore`),
 `rho/src/acp/hub.rs`, `rho/src/acp/load.rs`, `rho/src/store.rs`,
 `web/src/app/session/history-db.ts`, `web/src/app/acp.ts`.
+
+## Amendment (2026-12-25): the kept copy has no holes
+
+The kept cursor moved on even if an entry was not stored, so the entry was
+missing after each reload. The end update of a failed or refused `Bash`
+call was lost that way, and the call seemed to run forever.
+
+- The copy is always the start of the transcript up to its cursor. An
+  update is kept only if it follows directly (`extend`); the next load asks
+  rho for the rest. After a failed write the session's copy stays as it is.
+- An update with a cursor of length 0 is an entry of its own, also with
+  terminal output.
+- Updates are collected for 300 ms and written in one transaction. Each
+  chunk of a long output used to rewrite all of it.
+- The database is now `rho-history-2`. The old one is deleted, as its copies
+  can have holes, so each session is loaded in full once.
