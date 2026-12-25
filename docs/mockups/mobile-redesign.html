@@ -557,6 +557,36 @@ pre.code .c { color: var(--outline); }
 .replychip .rb div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .replychip .rb div:first-child { font-size: 12px; opacity: .8; }
 .replychip .rb div:last-child { font-weight: 600; }
+
+
+/* new session */
+.nav { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: light-dark(oklch(90% .06 var(--h)), oklch(38% .07 var(--h))); color: light-dark(oklch(30% .08 var(--h)), oklch(92% .04 var(--h))); }
+.nav.plain { background: var(--surface-high); color: var(--on-surface-variant); }
+.nsess .nav { border-radius: 50%; width: 40px; height: 40px; }
+.nsess { flex: none; display: flex; align-items: center; gap: 14px; height: 68px; padding: 0 16px; border-radius: 16px; background: var(--surface-low); }
+.ntime { font-size: 12px; color: var(--on-surface-variant); }
+.nrow { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 4px 12px; }
+.nrow + .nrow { border-top: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent); }
+.nrow .tb, .ntemp .tb, .nsess .tb { flex: 1; min-width: 0; line-height: 1.35; }
+.nrow .tn, .ntemp .tn, .nsess .tn { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nrow .tm, .nsess .tm { font-size: 12px; color: var(--on-surface-variant); }
+.nrow mark { background: none; color: var(--primary); font-weight: 700; }
+.nrow.act .tn { color: var(--primary); }
+.nchev { color: var(--outline); }
+.ntemp { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 6px 16px; border-radius: 18px; background: var(--primary-container); color: var(--on-primary-container); }
+.ntemp .tm { font-size: 12px; opacity: .85; }
+.ntemp > .icon { font-size: 22px; }
+.nsearch { flex: none; display: flex; align-items: center; gap: 10px; height: 48px; margin: 6px 16px 0; padding: 0 16px; border-radius: 24px; background: var(--surface-container); color: var(--on-surface-variant); font-size: 15px; }
+.nsearch.on { box-shadow: 0 0 0 2px var(--primary); }
+.nsearch .caret { display: inline-block; width: 2px; height: 18px; background: var(--primary); vertical-align: -3px; }
+.crumbs { flex: none; display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 12px; font-size: 14px; color: var(--on-surface-variant); }
+.crumbs > span:not(.icon):not(.badge) { padding: 7px 12px; border-radius: 999px; }
+.crumbs .on { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 600; }
+.crumbs .icon { font-size: 18px; color: var(--outline); }
+.nstart { flex: none; padding: 10px 16px; border-top: 1px solid var(--outline-variant); background: var(--surface); }
+.nbtn { display: grid; place-items: center; height: 48px; border-radius: 24px; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 600; }
+.nchips { display: flex; gap: 8px; }
+.nchip { flex: none; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; background: light-dark(oklch(90% .06 var(--h)), oklch(38% .07 var(--h))); color: light-dark(oklch(30% .08 var(--h)), oklch(92% .04 var(--h))); }
 </style>
 </head>
 <body>
@@ -1272,6 +1302,63 @@ test sessions::replay ... ok</div>
 </figure>
 
 <!-- /titles -->
+
+<!-- new session -->
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>New session: a sheet</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:02</span><span class="icons"><span class="icon ">signal_cellular_alt</span><span class="icon ">wifi</span><span class="icon ">battery_full</span></span></div>
+    <div class="appbar"><div class="title" style="padding-left:12px"><div class="t" style="font-size:22px">Sessions</div></div><span class="btn-icon"><span class="icon ">add</span></span><span class="btn-icon"><span class="icon ">bar_chart</span></span><span class="btn-icon"><span class="icon ">refresh</span></span><span class="btn-icon"><span class="icon ">logout</span></span></div>
+<div class="list" style="gap:8px"><div class="nsess"><span class="nav" style="--h:285"><span class="icon ">chat_bubble</span></span><div class="tb"><div class="tn">Upload any file to a session</div><div class="tm">rho · project:rho</div></div><span class="ntime">2 min</span></div><div class="nsess"><span class="nav" style="--h:150"><span class="icon ">chat_bubble</span></span><div class="tb"><div class="tn">Search documents by meaning</div><div class="tm">scanpipe</div></div><span class="ntime">3 h</span></div><div class="nsess"><span class="nav" style="--h:285"><span class="icon ">chat_bubble</span></span><div class="tb"><div class="tn">Sub agents</div><div class="tm">rho · project:rho</div></div><span class="ntime">5 d</span></div><div class="nsess"><span class="nav" style="--h:45"><span class="icon ">chat_bubble</span></span><div class="tb"><div class="tn">Bracket for the shelf</div><div class="tm">solidcraft</div></div><span class="ntime">6 d</span></div></div><div class="scrim"></div><div class="sheet"><div class="handle"></div><div class="sh-title">New session</div>
+<div class="ntemp rel"><span class="icon ">timer</span><div class="tb"><div class="tn">Temporary session</div><div class="tm">Starts in /tmp</div></div><span class="icon ">arrow_forward</span><span class="badge" style="right:-8px;top:-8px">68</span></div>
+<div class="sh-k">Recent folders</div><div class="mlist" style="overflow:visible"><div class="nrow rel "><span class="nav" style="--h:285"><span class="icon ">folder</span></span><div class="tb"><div class="tn">rho</div><div class="tm">~/private/rho · 2 min ago</div></div><span class="badge" style="right:-8px;top:-8px">69</span></div><div class="nrow rel "><span class="nav" style="--h:150"><span class="icon ">folder</span></span><div class="tb"><div class="tn">scanpipe</div><div class="tm">~/private/scanpipe · 3 h ago</div></div></div><div class="nrow rel "><span class="nav" style="--h:45"><span class="icon ">folder</span></span><div class="tb"><div class="tn">solidcraft</div><div class="tm">~/private/solidcraft · 6 d ago</div></div></div><div class="nrow rel "><span class="nav" style="--h:215"><span class="icon ">folder</span></span><div class="tb"><div class="tn">dotfiles</div><div class="tm">~/.dotfiles · 8 d ago</div></div></div></div>
+<div class="sh-row rel" style="margin-top:4px"><span class="icon ">folder_open</span>Choose another folder<span class="icon chev">chevron_right</span><span class="badge" style="right:-8px;top:-8px">70</span></div></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">68</span><span><b>The + button opens this sheet</b> instead of a page. "Temporary session" starts at once in <code>/tmp</code>: two taps from the overview, no typing.</span></li>
+    <li><span class="num">69</span><span><b>A tap on a recent folder starts a session there.</b> The folders come from your session list, newest first, in the colours of the overview. The sheet shows the last four.</span></li>
+    <li><span class="num">70</span><span><b>Every other folder</b> is one tap further, in the folder browser.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Choose another folder</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:02</span><span class="icons"><span class="icon ">signal_cellular_alt</span><span class="icon ">wifi</span><span class="icon ">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon ">arrow_back</span></span><div class="title"><div class="t">Choose a folder</div></div><span class="btn-icon"><span class="icon ">create_new_folder</span></span></div><div class="nsearch"><span class="icon ">search</span>Filter, or type a path</div><div class="crumbs rel"><span class="">~</span><span class="icon ">chevron_right</span><span class="on">private</span><span class="badge" style="left:104px;top:-6px">71</span></div><div class="list" style="padding-top:4px"><div class="mlist" style="overflow:visible"><div class="nrow rel "><span class="nav" style="--h:285"><span class="icon ">folder</span></span><div class="tb"><div class="tn">rho</div><div class="tm">12 sessions · 2 min ago</div></div><span class="icon nchev">chevron_right</span><span class="badge" style="right:36px;top:6px">72</span></div><div class="nrow rel "><span class="nav" style="--h:150"><span class="icon ">folder</span></span><div class="tb"><div class="tn">scanpipe</div><div class="tm">4 sessions · 3 h ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav" style="--h:45"><span class="icon ">folder</span></span><div class="tb"><div class="tn">solidcraft</div><div class="tm">3 sessions · 6 d ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">blog</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">keyboard</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">notes</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">printer</div></div><span class="icon nchev">chevron_right</span></div></div></div><div class="nstart rel"><span class="nbtn">Start in ~/private</span><span class="badge" style="right:20px;top:2px">73</span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">71</span><span><b>The path is a row of buttons.</b> A tap on <code>~</code> goes back up. The page opens next to the folder you used last.</span></li>
+    <li><span class="num">72</span><span><b>A tap opens a folder.</b> Folders with sessions come first and have their colour. All others follow by name.</span></li>
+    <li><span class="num">73</span><span><b>The button at the bottom starts in the folder you are in</b>, and always names it.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option A</span><h2>Filter, or create a folder</h2></div>
+  <div class="phone dark"><div class="screen">
+    <div class="status"><span>13:02</span><span class="icons"><span class="icon ">signal_cellular_alt</span><span class="icon ">wifi</span><span class="icon ">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon ">arrow_back</span></span><div class="title"><div class="t">Choose a folder</div></div><span class="btn-icon"><span class="icon ">create_new_folder</span></span></div><div class="nsearch on rel"><span class="icon ">search</span><span style="color:var(--on-surface)">sc<span class="caret"></span></span><span style="margin-left:auto"><span class="icon ">close</span></span><span class="badge" style="right:-4px;top:-8px">74</span></div><div class="crumbs rel"><span class="">~</span><span class="icon ">chevron_right</span><span class="on">private</span></div><div class="list" style="padding-top:4px"><div class="mlist" style="overflow:visible"><div class="nrow rel "><span class="nav" style="--h:150"><span class="icon ">folder</span></span><div class="tb"><div class="tn"><mark>sc</mark>anpipe</div><div class="tm">4 sessions · 3 h ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">old-<mark>sc</mark>ripts</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel act"><span class="nav plain"><span class="icon ">create_new_folder</span></span><div class="tb"><div class="tn">Create "sc"</div><div class="tm">in ~/private</div></div><span class="badge" style="right:-8px;top:-8px">75</span></div></div></div><div class="nstart rel"><span class="nbtn">Start in ~/private</span></div><div class="keyboard"><div class="sugg"></div><div class="krow"><span class="key">q</span><span class="key">w</span><span class="key">e</span><span class="key">r</span><span class="key">t</span><span class="key">y</span><span class="key">u</span><span class="key">i</span><span class="key">o</span><span class="key">p</span></div><div class="krow"><span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span><span class="key">j</span><span class="key">k</span><span class="key">l</span></div><div class="krow"><span class="key w"><span class="icon ">shift</span></span><span class="key">z</span><span class="key">x</span><span class="key">c</span><span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span><span class="key w"><span class="icon ">backspace</span></span></div><div class="krow"><span class="key w">?123</span><span class="key">/</span><span class="key space"></span><span class="key">.</span><span class="key go"><span class="icon ">arrow_forward</span></span></div></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">74</span><span><b>Typing filters the folders</b> by any part of the name. A text that starts with <code>~</code> or <code>/</code> is a path, so you can still type or paste one. A text that starts with <code>.</code> shows hidden folders.</span></li>
+    <li><span class="num">75</span><span><b>A name that does not exist yet can be created</b> from the last row. rho opens the new folder.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure>
+  <div class="label"><span class="tag new">Option B</span><h2>New session: all on one page</h2></div>
+  <div class="phone"><div class="screen">
+    <div class="status"><span>13:02</span><span class="icons"><span class="icon ">signal_cellular_alt</span><span class="icon ">wifi</span><span class="icon ">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon ">arrow_back</span></span><div class="title"><div class="t">New session</div></div><span class="btn-icon"><span class="icon ">create_new_folder</span></span></div><div style="padding:4px 16px 0"><div class="ntemp rel"><span class="icon ">timer</span><div class="tb"><div class="tn">Temporary session</div><div class="tm">Starts in /tmp</div></div><span class="icon ">arrow_forward</span><span class="badge" style="right:-8px;top:-8px">76</span></div><div class="sh-k" style="margin:14px 0 8px">Recent folders</div><div class="nchips rel"><span class="nchip" style="--h:285"><span class="icon ">folder</span>rho</span><span class="nchip" style="--h:150"><span class="icon ">folder</span>scanpipe</span><span class="nchip" style="--h:45"><span class="icon ">folder</span>solidcraft</span><span class="badge" style="right:-4px;top:-10px">77</span></div><div class="sh-k" style="margin:18px 0 0">Browse</div></div><div class="nsearch"><span class="icon ">search</span>Filter, or type a path</div><div class="crumbs rel"><span class="">~</span><span class="icon ">chevron_right</span><span class="on">private</span></div><div class="list" style="padding-top:4px"><div class="mlist"><div class="nrow rel "><span class="nav" style="--h:285"><span class="icon ">folder</span></span><div class="tb"><div class="tn">rho</div><div class="tm">12 sessions · 2 min ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav" style="--h:150"><span class="icon ">folder</span></span><div class="tb"><div class="tn">scanpipe</div><div class="tm">4 sessions · 3 h ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav" style="--h:45"><span class="icon ">folder</span></span><div class="tb"><div class="tn">solidcraft</div><div class="tm">3 sessions · 6 d ago</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">blog</div></div><span class="icon nchev">chevron_right</span></div><div class="nrow rel "><span class="nav plain"><span class="icon ">folder</span></span><div class="tb"><div class="tn">keyboard</div></div><span class="icon nchev">chevron_right</span></div></div></div><div class="nstart rel"><span class="nbtn">Start in ~/private</span></div><div class="home new"></div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">76</span><span><b>The page stays, with everything on it.</b> The temporary session is two taps away here too.</span></li>
+    <li><span class="num">77</span><span><b>Recent folders are chips in one row</b> that scrolls sideways, and a tap starts a session. Names only, so two folders with the same name look alike. Browsing needs no extra tap, but shows only five folders at a time.</span></li>
+  </ol></figcaption>
+</figure>
+
+<!-- /new session -->
 
 <!-- running: thinking, steps closed -->
 <figure>
