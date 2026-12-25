@@ -33,6 +33,8 @@ export class SessionState {
   readonly usage = signal<acp.UsageUpdate | undefined>(undefined);
   /** Model, thinking level and other session settings. */
   readonly options = signal<acp.SessionConfigOption[]>([]);
+  /** Values picked while a turn runs, by option id: rho applies them after it. */
+  readonly picked = signal<Readonly<Record<string, string>>>({});
   /** Slash commands advertised by the agent. */
   readonly commands = signal<acp.AvailableCommand[]>([]);
   /** A turn runs, from any client; rho sends it in `_meta.rho.running`. */

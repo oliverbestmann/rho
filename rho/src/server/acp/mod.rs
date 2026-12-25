@@ -397,7 +397,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
         .on_receive_request(
             async move |req: SetSessionConfigOptionRequest,
                         responder: Responder<SetSessionConfigOptionResponse>,
-                        cx: ConnectionTo<Client>| {
+                        _cx| {
                 let Some((session, ctx, frontend)) =
                     config_state.hub.session(&req.session_id, config_state.conn)
                 else {
@@ -416,8 +416,9 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 }
                 let agent = config_state.agent.clone();
                 let conn = config_state.conn;
-                // Waits for a running turn: the change applies from the next one.
-                cx.spawn(async move {
+                // Waits for a running turn: the change applies from the next one. Not
+                // `cx.spawn`, which ends with the connection and would drop the change.
+                tokio::spawn(async move {
                     let mut session = session.lock().await;
                     let result = set_config(&agent, &mut session, &req);
                     session.save().await;
@@ -436,7 +437,8 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         Err(e) => responder
                             .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
                     }
-                })
+                });
+                Ok(())
             },
             agent_client_protocol::on_receive_request!(),
         )

@@ -384,7 +384,7 @@ export class Session {
       document.title = 'rho';
       this.destroyed = true;
     });
-    afterNextRender(() => void loadHighlighter()); // in the background, not waited for
+    afterNextRender(() => loadHighlighter().catch(() => {})); // in the background, not waited for
   }
 
   /** Uploads `files` for the draft; one that fails is dropped. */
@@ -437,6 +437,10 @@ export class Session {
         cwd: this.cwd,
         project: this.project,
         options: this.options,
+        picked: computed(() => {
+          const state = this.shown()?.state;
+          return state?.running() ? state.picked() : {};
+        }),
         set: (option: SelectOption, value: string) => void this.setOption(option, value),
       },
     });
@@ -446,6 +450,7 @@ export class Session {
     const agent = this.acp.agent();
     const state = this.opened()?.state;
     if (!agent || !state) return;
+    state.picked.update((p) => ({ ...p, [option.id]: value }));
     try {
       const res = await agent.request(acp.methods.agent.session.setConfigOption, {
         sessionId: this.id(),
@@ -456,6 +461,9 @@ export class Session {
     } catch (e) {
       this.acp.report(e);
     }
+    // Not a later pick of the same option.
+    if (state.picked()[option.id] === value)
+      state.picked.update((p) => ({ ...p, [option.id]: '' }));
   }
 }
 

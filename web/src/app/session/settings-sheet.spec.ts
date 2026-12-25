@@ -31,6 +31,7 @@ describe('SettingsSheet', () => {
 
   it('lists the current and recent models, then all by name and provider, and keeps a pick as recent', async () => {
     const set = vi.fn();
+    const picked = signal<Record<string, string>>({});
     TestBed.configureTestingModule({
       providers: [
         {
@@ -40,6 +41,7 @@ describe('SettingsSheet', () => {
             cwd: signal('/p/rho'),
             project: signal('rho'),
             options: signal([profile, model]),
+            picked,
             set,
           },
         },
@@ -66,6 +68,13 @@ describe('SettingsSheet', () => {
     el.querySelectorAll<HTMLButtonElement>('app-model-picker button')[3].click();
     expect(set).toHaveBeenCalledWith(model, 'o/gpt');
     expect(JSON.parse(localStorage.getItem('rho.recent-models')!)).toEqual(['a/opus']);
+
+    expect(el.querySelector('.next')).toBeNull();
+    picked.set({ model: 'o/gpt' });
+    await fixture.whenStable();
+    expect(el.querySelector('.next')?.textContent).toBe(
+      'GPT (openai) applies once this turn ends.',
+    );
   });
 
   it('closes when dragged down by its top, not when the drag is cancelled', async () => {
@@ -80,6 +89,7 @@ describe('SettingsSheet', () => {
             cwd: signal('/p'),
             project: signal(undefined),
             options: signal([]),
+            picked: signal({}),
             set: vi.fn(),
           },
         },

@@ -3,13 +3,15 @@ import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
 import { MatIconModule } from '@angular/material/icon';
 import { DragToClose } from './drag-to-close';
 import { ModelPicker } from './model-picker';
-import { choices, SelectOption } from './options';
+import { choices, currentName, SelectOption } from './options';
 
 export interface SettingsData {
   title: Signal<string>;
   cwd: Signal<string>;
   project: Signal<string | undefined>;
   options: Signal<SelectOption[]>;
+  /** Values by option id that apply after the running turn, '' for none. */
+  picked: Signal<Readonly<Record<string, string>>>;
   /** Sets the option on rho; the sheet shows it once `options` has it. */
   set(option: SelectOption, value: string): void;
 }
@@ -42,6 +44,9 @@ const rank = (o: SelectOption) => {
     </header>
     @for (option of options(); track option.id) {
       <h3 [id]="'opt-' + option.id">{{ option.name }}</h3>
+      @if (next(option); as name) {
+        <p class="next" role="status">{{ name }} applies once this turn ends.</p>
+      }
       @switch (option.category) {
         @case ('model') {
           <app-model-picker
@@ -97,6 +102,14 @@ const rank = (o: SelectOption) => {
         font-size: 16px;
         width: 16px;
         height: 16px;
+      }
+    }
+    .next {
+      margin: -4px 0 8px;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-body-small);
+      &::first-letter {
+        text-transform: uppercase; // thinking levels are lowercase
       }
     }
     .cwd {
@@ -187,4 +200,12 @@ export class SettingsSheet {
   protected readonly options = computed(() =>
     [...this.data.options()].sort((a, b) => rank(a) - rank(b)),
   );
+
+  /** The name of a picked value that waits for the running turn. */
+  protected next(option: SelectOption) {
+    const currentValue = this.data.picked()[option.id];
+    return currentValue && currentValue !== option.currentValue
+      ? currentName({ ...option, currentValue })
+      : '';
+  }
 }

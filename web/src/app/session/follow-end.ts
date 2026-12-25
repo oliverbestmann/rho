@@ -22,6 +22,8 @@ export class FollowEnd {
   /** The list follows new output: scrolling up clears it, reaching the end sets it again. */
   readonly atEnd = signal(true);
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  /** The position the last scroll event or the list itself left, to tell a scroll up. */
+  private last = 0;
 
   constructor() {
     const el = this.el;
@@ -29,18 +31,17 @@ export class FollowEnd {
     afterRenderEffect(() => {
       this.appFollowEnd();
       this.atEnd.set(true);
-      el.scrollTop = el.scrollHeight;
+      this.follow();
     });
     afterNextRender(() => {
-      let last = el.scrollTop;
       const onScroll = () => {
         if (el.scrollHeight - el.clientHeight - el.scrollTop < 2) this.atEnd.set(true);
         // Only the user scrolls up: following output and the jump button scroll down.
-        else if (el.scrollTop < last) this.atEnd.set(false);
-        last = el.scrollTop;
+        else if (el.scrollTop < this.last) this.atEnd.set(false);
+        this.last = el.scrollTop;
       };
       const follow = new ResizeObserver(() => {
-        if (this.atEnd()) el.scrollTop = el.scrollHeight;
+        if (this.atEnd()) this.follow();
       });
       follow.observe(el); // the keyboard or the composer resize the list
       follow.observe(el.firstElementChild!); // grows with output
@@ -50,6 +51,15 @@ export class FollowEnd {
         follow.disconnect();
       });
     });
+  }
+
+  /**
+   * Shorter content moves the list up by itself, so `last` moves along. Its scroll event may
+   * come after more output, and would look like the user scrolled up.
+   */
+  private follow() {
+    this.el.scrollTop = this.el.scrollHeight;
+    this.last = this.el.scrollTop;
   }
 
   /** Scrolls the first element that matches `selector` to the top. */

@@ -6,13 +6,16 @@ import {
   ElementRef,
   inject,
   input,
+  signal,
 } from '@angular/core';
 import type { Terminal as Xterm } from '@xterm/xterm';
 
 /** Terminal output rendered by xterm.js, which loads on first use. */
 @Component({
   selector: 'app-terminal',
-  template: '',
+  template: `@if (failed()) {
+    <span role="alert">Could not load the terminal view. Reload the page to see the output.</span>
+  }`,
   host: {
     // xterm's touch handling (on document) blocks page scrolling over it.
     '(touchstart)': '$event.stopPropagation()',
@@ -33,6 +36,7 @@ export class TerminalView {
   /** All output so far; only the new part is written on a change. */
   readonly data = input.required<string>();
 
+  protected readonly failed = signal(false);
   private term?: Xterm;
   private written = 0;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -41,15 +45,16 @@ export class TerminalView {
     const host = this.host;
     const destroyRef = inject(DestroyRef);
     afterNextRender(async () => {
-      const [{ Terminal }] = await Promise.all([
-        import('@xterm/xterm'),
+      const [xterm] = await Promise.all([
+        import('@xterm/xterm').catch(() => undefined),
         // xterm measures the cell size once, so the font must be there first.
         document.fonts.load('13px Iosevka').catch(() => undefined),
       ]);
       if (destroyRef.destroyed) return;
+      if (!xterm) return this.failed.set(true);
       // Resolved colours of the host, since xterm takes no CSS variables.
       const style = getComputedStyle(host);
-      this.term = new Terminal({
+      this.term = new xterm.Terminal({
         rows: 1,
         convertEol: true,
         disableStdin: true,

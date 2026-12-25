@@ -279,6 +279,15 @@ async fn a_turn_outlives_its_connection() {
                     .session_id;
                 let _pending = cx.send_request(prompt(&sid, "hi"));
                 started.notified().await;
+                let _waits = cx.send_request(SetSessionConfigOptionRequest::new(
+                    sid.clone(),
+                    "thought_level",
+                    "low",
+                ));
+                // An answer to a later request: rho has read the change.
+                cx.send_request(ListSessionsRequest::new())
+                    .block_task()
+                    .await?;
                 Ok(sid)
             },
         ),
@@ -308,7 +317,14 @@ async fn a_turn_outlives_its_connection() {
                 let meta = list.sessions[0].meta.as_ref().expect("running meta");
                 assert_eq!(meta["rho"]["running"], true);
                 go.notify_one();
-                while running(&seen) != [true, false] {
+                // The change A made before it left applies after the turn.
+                let low = || {
+                    seen.lock().unwrap().iter().any(|u| {
+                        matches!(u, SessionUpdate::ConfigOptionUpdate(c)
+                            if current(&c.config_options, "thought_level").as_deref() == Some("low"))
+                    })
+                };
+                while running(&seen) != [true, false] || !low() {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 Ok(())

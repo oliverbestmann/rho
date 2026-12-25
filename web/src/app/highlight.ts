@@ -31,7 +31,8 @@ export class HighlightCode {
       // Once loaded, synchronously: a streaming message is rebuilt per chunk,
       // and its finished blocks must not show plain for a frame.
       if (hljs) highlight(hljs, blocks);
-      else void loadHighlighter().then((h) => highlight(h, blocks));
+      // The blocks stay plain if it fails.
+      else loadHighlighter().then((h) => highlight(h, blocks), console.warn);
     });
   }
 }
@@ -70,7 +71,13 @@ let loading: Promise<HLJSApi> | undefined;
 
 /** Loads highlight.js; the session view starts it early so it is ready when needed. */
 export function loadHighlighter() {
-  return (loading ??= import('highlight.js').then((m) => (hljs = m.default)));
+  return (loading ??= import('highlight.js').then(
+    (m) => (hljs = m.default),
+    (e) => {
+      loading = undefined; // the next block tries again
+      throw e;
+    },
+  ));
 }
 
 /** Highlighted HTML by language and code, so a rebuilt block is not highlighted again. */
@@ -122,9 +129,9 @@ function drawDiagram(code: HTMLElement) {
 
 async function draw(key: string, source: string) {
   let svg: string | undefined;
+  let m: Awaited<typeof mermaid>;
   try {
-    // shortcut: a failed load is not retried until a page reload.
-    const m = await (mermaid ??= import('mermaid').then((m) => {
+    m = await (mermaid ??= import('mermaid').then((m) => {
       // Without links and images from the network, which would load by themselves.
       m.default.initialize({ securityLevel: 'stricter' });
       // Diagrams on the page take the colours of the new scheme.
@@ -133,6 +140,13 @@ async function draw(key: string, source: string) {
       );
       return m.default;
     }));
+  } catch {
+    // Offline or after an update: the next time the block shows tries again.
+    mermaid = undefined;
+    diagrams.delete(key);
+    return undefined;
+  }
+  try {
     const config = { theme: 'base' as const, themeVariables: themeVariables() };
     svg = (await m.render(`mermaid-${++drawn}`, source, { config })).svg;
   } catch {
