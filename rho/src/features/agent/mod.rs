@@ -18,7 +18,6 @@ use crate::engine::agent::AgentEvent;
 use crate::engine::extension::{Context, Decision, Extension, SessionSetup, ToolCall, ToolOutput};
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::features::api::preset::{Active, EXPLORE, Preset, find};
-use crate::features::api::runs::Budget;
 use crate::features::api::submit;
 use crate::features::background_task;
 use crate::provider::{NoteType, ToolCallId, ToolName, ToolSpec};
@@ -27,9 +26,8 @@ use store::AgentSession;
 
 pub(crate) const NAME: ToolName = ToolName::from_static("Agent");
 
-/// shortcut: fixed limits per run; make them config keys if runs hit them.
+/// shortcut: a fixed limit per run; make it a config key if runs hit it.
 const TIMEOUT: Duration = Duration::from_secs(600);
-const MAX_COST: f64 = 1.0;
 
 pub struct SubAgents;
 
@@ -300,7 +298,6 @@ async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<T
         bail!("sub agents work only in the daemon");
     };
     submit::begin(child, schema)?;
-    Budget::begin(child, Some(MAX_COST));
     child.state::<Steps>().0.store(0, Ordering::Relaxed);
     let cost = child.session_info().cost;
     let (abort, registration) = AbortHandle::new_pair();
@@ -310,13 +307,16 @@ async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<T
         let sid = ctx.session_id().as_str();
         let text = hub.api_turn(&agent, sid, prompt, registration).await;
         ctx.state::<Report>().0.lock().unwrap().take();
-        (text, submit::end(&ctx), Budget::end(&ctx))
+        (text, submit::end(&ctx))
     });
-    let (text, job, passed) = match tokio::time::timeout(TIMEOUT, &mut task).await {
-        Ok(joined) => joined?,
+    let (text, job, stop) = match tokio::time::timeout(TIMEOUT, &mut task).await {
+        Ok(joined) => {
+            let (text, job) = joined?;
+            (text, job, None)
+        }
         Err(_) => {
             abort.abort();
-            let (_, job, _) = task.await?;
+            let (_, job) = task.await?;
             let stop = format!("ran out of time after {} s", TIMEOUT.as_secs());
             (None, job, Some(stop))
         }
@@ -328,7 +328,7 @@ async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<T
         "Agent session {} ({steps} step{plural}, {cost:.2} USD):",
         child.session_id()
     );
-    let (body, failed) = answer(text.transpose()?, job, passed);
+    let (body, failed) = answer(text.transpose()?, job, stop);
     Ok(ToolOutput {
         output: format!("{head}\n{body}"),
         is_error: failed,

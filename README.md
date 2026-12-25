@@ -994,7 +994,7 @@ tool, and sessions of the API get it only if their preset lists it.
 
 The result starts with `Agent session <id> (<n> steps, <cost> USD):`,
 then the answer, or the JSON when the call has a `schema`. A run stops
-after 600 s or 1 USD. Cancelling the parent's turn cancels the child.
+after 600 s; its cost has no limit. Cancelling the parent's turn cancels the child.
 With `background`, the tool returns at once and the child is listed with
 the session's background tasks, its steps as output lines. When it ends,
 the parent gets the answer as a message that starts a turn.

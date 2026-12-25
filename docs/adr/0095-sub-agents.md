@@ -85,3 +85,9 @@ starts a child session for a read-only task and returns its answer.
 - A background child's end shows a notice in the parent and sends the
   answer as a message that starts a turn ("Background agent task N
   ended."). A cancelled one sends nothing.
+
+## Amendment (2026-12-25): no cost limit
+
+A child no longer stops at 1 USD, at the user's request: a stopped search is
+already paid for and has no answer. The 600 s limit stays. `max_cost` of API users
+(ADR 0089) is unchanged.
