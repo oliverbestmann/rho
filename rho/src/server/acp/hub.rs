@@ -272,7 +272,7 @@ impl Hub {
         let mut sessions = self.sessions.lock().unwrap();
         let entry = sessions.get_mut(sid)?;
         match ended {
-            Some(normally) => entry.held &= !normally,
+            Some(normally) => entry.held = !normally,
             None if !entry.running.is_empty() => return None,
             None => {}
         }

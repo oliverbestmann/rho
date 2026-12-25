@@ -1296,6 +1296,73 @@ async fn a_stop_holds_the_queue_until_a_turn_ends() {
     assert_eq!(prompts(&inner), ["one", "three", "two"]);
 }
 
+/// Fails the first request.
+struct FailsFirst(Gated, std::sync::atomic::AtomicBool);
+
+impl Provider for FailsFirst {
+    fn stream(
+        &self,
+        request: Request,
+        before_send: &dyn Fn(&mut serde_json::Value),
+    ) -> BoxStream<'static, anyhow::Result<Event>> {
+        let events = self.0.stream(request, before_send);
+        if self.1.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            return events;
+        }
+        events
+            .map(|_| Err(anyhow::anyhow!("overloaded")))
+            .take(1)
+            .boxed()
+    }
+}
+
+#[tokio::test]
+async fn a_failed_turn_holds_the_queue() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_path_buf();
+    let (started, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let inner = Scripted::new(vec![answer("One."), answer("Three."), answer("Two.")]);
+    let gated = Gated {
+        inner: inner.clone(),
+        started: started.clone(),
+        go: go.clone(),
+    };
+    let provider = Arc::new(FailsFirst(gated, Default::default()));
+    let agent = agent(provider, &dir.path().join("sessions.db"));
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        Client.v1().connect_with(
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let sid = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?
+                    .session_id;
+                let one = cx.send_request(prompt(&sid, "one"));
+                started.notified().await;
+                cx.send_request(queue(&sid, "two")).block_task().await?;
+                go.notify_one();
+                assert!(one.block_task().await.is_err());
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                assert_eq!(prompts(&inner), ["one"], "held after the error");
+                go.notify_one();
+                cx.send_request(prompt(&sid, "three")).block_task().await?;
+                started.notified().await;
+                go.notify_one();
+                wait_for(|| inner.requests.lock().unwrap().len() == 3).await;
+                Ok(())
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+}
+
 #[tokio::test]
 async fn a_held_queue_runs_once_everyone_left() {
     let dir = tempfile::tempdir().unwrap();
