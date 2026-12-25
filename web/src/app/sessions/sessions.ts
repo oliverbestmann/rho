@@ -1,4 +1,13 @@
-import { Component, computed, effect, inject, input, resource, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  resource,
+  signal,
+  untracked,
+} from '@angular/core';
 import { Params, Router, RouterLink } from '@angular/router';
 import { MatBottomSheet } from '@angular/material/bottom-sheet';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,7 +20,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
 import { Working } from '../session/working';
-import { valueOf } from '../resource';
+import { lastValueOf } from '../resource';
 import { ago } from '../time';
 import {
   allTags,
@@ -21,6 +30,7 @@ import {
   hue,
   isRunning,
   isUnread,
+  isWaiting,
   matches,
   tagKind,
   tagsOf,
@@ -28,6 +38,9 @@ import {
   withTags,
 } from './list';
 import { NewSessionSheet } from './new-session-sheet';
+
+/** How often the list loads again while a session in it runs or waits. */
+const POLL_MS = 10_000;
 
 @Component({
   selector: 'app-sessions',
@@ -50,14 +63,14 @@ import { NewSessionSheet } from './new-session-sheet';
         <mat-icon>add</mat-icon>
       </button>
       <a matIconButton routerLink="/stats" aria-label="Stats"><mat-icon>bar_chart</mat-icon></a>
-      <button matIconButton aria-label="Refresh" (click)="sessions.reload()">
+      <button matIconButton aria-label="Refresh" (click)="refresh()">
         <mat-icon>refresh</mat-icon>
       </button>
       <button matIconButton aria-label="Change server" (click)="logout()">
         <mat-icon>logout</mat-icon>
       </button>
     </mat-toolbar>
-    @if (sessions.isLoading()) {
+    @if (sessions.status() === 'loading' || (refreshing() && sessions.isLoading())) {
       <mat-progress-bar mode="indeterminate" />
     }
     @if (acp.status() !== 'online') {
@@ -136,7 +149,7 @@ import { NewSessionSheet } from './new-session-sheet';
           <span matListItemMeta class="time">{{ ago(s.updatedAt) }}</span>
         </a>
       } @empty {
-        @if (sessions.hasValue()) {
+        @if (list()) {
           <div class="empty">
             <mat-icon>forum</mat-icon>
             <p>{{ q() || selected().length ? 'No matching sessions.' : 'No sessions yet.' }}</p>
@@ -247,11 +260,36 @@ export class Sessions {
     loader: ({ params: agent }) => this.acp.listSessions(agent),
   });
 
+  /** The list as last loaded, also while the connection is lost. */
+  protected readonly list = lastValueOf(this.sessions);
+  /** The user asked for the current load, so it shows. */
+  protected readonly refreshing = signal(false);
+  private readonly active = computed(
+    () => !!this.list()?.some((s) => isRunning(s) || isWaiting(s)),
+  );
+
   constructor() {
     // Shows the end of a turn in the open list; does nothing while the list loads.
     effect(() => {
-      if (this.acp.turnsEnded()) untracked(() => this.sessions.reload());
+      if (this.acp.turnsEnded()) untracked(() => this.reload());
     });
+    // rho tells only the clients that have a session open about its turns and questions.
+    effect((onCleanup) => {
+      if (!this.active()) return;
+      const timer = setInterval(() => {
+        if (!document.hidden) this.reload();
+      }, POLL_MS);
+      onCleanup(() => clearInterval(timer));
+    });
+  }
+
+  private reload() {
+    if (this.sessions.reload()) this.refreshing.set(false);
+  }
+
+  protected refresh() {
+    this.refreshing.set(true);
+    this.sessions.reload();
   }
 
   /** The `tag` query parameter: the tags to filter by, kept in the URL. */
@@ -261,18 +299,16 @@ export class Sessions {
   readonly q = input<string>();
 
   protected readonly selected = computed(() => [this.tag() ?? []].flat());
-  protected readonly tags = computed(() =>
-    allTags(valueOf(this.sessions) ?? [], this.selected(), this.q()),
-  );
+  protected readonly tags = computed(() => allTags(this.list() ?? [], this.selected(), this.q()));
   protected readonly shown = computed(() =>
-    withTags(withEarlier(valueOf(this.sessions) ?? []), this.selected()).filter((s) =>
+    withTags(withEarlier(this.list() ?? []), this.selected()).filter((s) =>
       matches(s, this.q() ?? ''),
     ),
   );
 
   protected openNew() {
     this.sheet.open(NewSessionSheet, {
-      data: computed(() => valueOf(this.sessions) ?? []),
+      data: computed(() => this.list() ?? []),
     });
   }
 
@@ -290,7 +326,10 @@ export class Sessions {
   }
 
   /** Sessions with a question for the user. */
-  protected readonly waiting = computed(() => new Set(this.acp.asks().map((a) => a.sessionId)));
+  protected readonly waiting = computed(() => {
+    const listed = (this.list() ?? []).filter(isWaiting).map((s) => s.sessionId);
+    return new Set([...listed, ...this.acp.asks().map((a) => a.sessionId)]);
+  });
 
   protected logout() {
     this.router.navigate(['/login']);

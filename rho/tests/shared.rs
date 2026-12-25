@@ -551,12 +551,19 @@ async fn a_question_waits_for_the_next_connection() {
                     cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
                         .block_task()
                         .await?;
+                    let waiting = async || -> Result<bool, agent_client_protocol::Error> {
+                        let list = cx.send_request(ListSessionsRequest::new());
+                        let meta = list.block_task().await?.sessions[0].meta.clone();
+                        Ok(meta.is_some_and(|m| m["rho"]["waiting"] == true))
+                    };
+                    assert!(waiting().await?, "the list shows the open question");
                     cx.send_request(LoadSessionRequest::new(sid.clone(), cwd.clone()))
                         .block_task()
                         .await?;
                     while !chunks(&b_updates).contains(&"agent: ok".to_string()) {
                         tokio::time::sleep(Duration::from_millis(10)).await;
                     }
+                    assert!(!waiting().await?, "answered");
                     Ok(())
                 },
             ),

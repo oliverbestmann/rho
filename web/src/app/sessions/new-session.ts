@@ -10,7 +10,7 @@ import { valueOf } from '../resource';
 import { ago } from '../time';
 import { FolderRow } from './folder-row';
 import { Folders, listDirs } from './folders';
-import { absolute, hue, sessionsIn, tilde } from './list';
+import { absolute, hue, sessionsByFolder, tilde } from './list';
 
 /** Browses the folders under ~ and /tmp and starts a session in one. */
 @Component({
@@ -242,7 +242,8 @@ export class NewSession {
   protected readonly naming = signal(false);
 
   private readonly path = computed(() => {
-    const text = this.text();
+    // Keyboards add a space after a suggested word.
+    const text = this.text().trimEnd();
     if (text === '~') return '~/';
     return /^~?\//.test(text) ? text : (this.at() || '~').replace(/\/*$/, '/') + text;
   });
@@ -286,27 +287,32 @@ export class NewSession {
     return crumbs;
   });
 
+  /** The sessions in the folders of the shown level. */
+  private readonly used = computed(() =>
+    sessionsByFolder(valueOf(this.sessions) ?? [], absolute(this.level(), this.folders.home())),
+  );
+
   /** The folders that match, those with sessions first and by last use, the others by name. */
   protected readonly rows = computed(() => {
     const name = this.name().toLowerCase();
-    const sessions = valueOf(this.sessions) ?? [];
+    const used = this.used();
     return (this.found()?.entries ?? [])
       .filter((n) => n.toLowerCase().includes(name))
       .map((n) => {
         const path = this.level() + n;
         const cwd = absolute(path, this.folders.home());
-        const inside = sessionsIn(sessions, cwd);
-        const used = inside[0]?.updatedAt ?? '';
+        const inside = used.get(n) ?? [];
+        const last = inside[0]?.updatedAt ?? '';
         const count = inside.length === 1 ? '1 session' : `${inside.length} sessions`;
         return {
           name: n,
           path,
-          used,
-          detail: inside.length ? `${count} · ${ago(used)}` : undefined,
+          last,
+          detail: inside.length ? `${count} · ${ago(last)}` : undefined,
           hue: inside.some((s) => s.cwd === cwd) ? hue(cwd) : undefined,
         };
       })
-      .sort((a, b) => b.used.localeCompare(a.used));
+      .sort((a, b) => b.last.localeCompare(a.last));
   });
 
   private readonly exact = computed(() => !!this.found()?.entries.includes(this.name()));
@@ -335,9 +341,11 @@ export class NewSession {
     void this.router.navigate([], { queryParams: { at: tilde(path, this.folders.home()) } });
   }
 
-  /** Enter opens the folder with the typed name, else the first match. */
+  /** Enter opens the folder with the typed name, else creates it if asked for one, else opens the first match. */
   protected openFirst() {
     if (!this.name()) return;
+    const missing = this.naming() && this.newFolder();
+    if (missing) return void this.create(missing);
     const path = this.exact() ? this.path() : this.rows()[0]?.path;
     if (path) this.open(path);
   }

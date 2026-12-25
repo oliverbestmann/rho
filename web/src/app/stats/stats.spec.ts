@@ -63,12 +63,12 @@ describe('stats helpers', () => {
   });
 
   it('draws lines across hours without samples', () => {
-    expect(linePath([null, 0.5, null, 1], 5)).toBe('M250.0 100.0L750.0 0.0');
+    expect(linePath([null, 0.5, null, 1], 5)).toBe('M250.0 100.0h0L750.0 0.0');
     expect(linePath([null, null], 5)).toBe('');
   });
 
   it('leaves a gap where a line drops', () => {
-    expect(linePath([0.5, 1, 0, 0.5], 5)).toBe('M0.0 100.0L250.0 0.0M500.0 200.0L750.0 100.0');
+    expect(linePath([0.5, 1, 0, 0.5], 5)).toBe('M0.0 100.0h0L250.0 0.0M500.0 200.0h0L750.0 100.0');
   });
 
   it('projects a window to its reset', () => {
@@ -141,8 +141,11 @@ describe('Stats', () => {
       first: 0,
     };
     const request = vi.fn(async () => response);
+    const agent = signal<unknown>({ request });
+    const status = () => (agent() ? 'online' : 'offline');
+    const acp = { agent, status, reconnectText: () => 'Reconnecting…' };
     TestBed.configureTestingModule({
-      providers: [provideRouter([]), { provide: Acp, useValue: { agent: signal({ request }) } }],
+      providers: [provideRouter([]), { provide: Acp, useValue: acp }],
     });
     const fixture = TestBed.createComponent(Stats);
     fixture.componentRef.setInput('month', '2026-02');
@@ -159,12 +162,24 @@ describe('Stats', () => {
     expect(text).toContain('Cache hit');
     expect(text).toContain('Limits, hourly');
     expect(text).toContain('recorded since');
-    expect(text).toContain('Projectsrho900 requests');
+    expect(text).toMatch(/Projects\s*rho900 requests/);
     expect(text).not.toContain('/home/me');
     expect(text).toContain('No session');
     expect(text).toContain('Cache read');
     expect(text).toContain('3M · $12.50');
     expect(text).toContain('2026-W09');
     expect(text).toContain('$87.50 without a breakdown');
+
+    agent.set(undefined);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Reconnecting…');
+    expect(el.textContent).toContain('claude-x');
+    expect(el.querySelector('.error')).toBeNull();
+    // Another month's numbers would be wrong.
+    fixture.componentRef.setInput('month', '2099-01');
+    await fixture.whenStable();
+    expect(el.textContent).not.toContain('claude-x');
+    expect(el.textContent).not.toContain('Running');
   });
 });

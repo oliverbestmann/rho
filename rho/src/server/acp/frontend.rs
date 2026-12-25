@@ -603,6 +603,12 @@ impl AcpFrontend {
         let _ = self.ready.send(v.clone());
     }
 
+    /// A confirmation or a form waits for an answer.
+    pub(super) fn asking(&self) -> bool {
+        // Only `first_answer` subscribes, for as long as it waits.
+        self.ready.receiver_count() > 0
+    }
+
     /// Sends `request` to every ready viewer that `fits`, also to those that
     /// get ready while it waits. The first answer wins; the other requests
     /// are dropped, which cancels them. Errors do not count: a client that

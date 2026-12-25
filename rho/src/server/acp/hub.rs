@@ -335,6 +335,13 @@ impl Hub {
         sessions.get(sid).is_some_and(|e| !e.running.is_empty())
     }
 
+    /// A question of the session waits for an answer.
+    pub(super) fn asking(&self, sid: &SessionId) -> bool {
+        let sid = &self.resolve(sid);
+        let sessions = self.sessions.lock().unwrap();
+        sessions.get(sid).is_some_and(|e| e.frontend.asking())
+    }
+
     /// A run of the API is active in the session; clients may not prompt.
     pub(super) fn api_run(&self, sid: &SessionId) -> bool {
         let sid = &self.resolve(sid);

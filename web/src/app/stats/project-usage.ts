@@ -14,6 +14,9 @@ export const usageTypes = (p: ProjectStats) => [
 export const unpriced = (p: ProjectStats) =>
   p.cost - usageTypes(p).reduce((sum, t) => sum + t.cost, 0);
 
+/** rho sends no more projects than these. */
+const SENT = 10;
+
 /** The last segment of a path. */
 export const projectName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path;
 
@@ -21,7 +24,12 @@ export const projectName = (path: string) => path.replace(/\/+$/, '').split('/')
 @Component({
   selector: 'app-project-usage',
   template: `
-    <h2>Projects</h2>
+    <h2>
+      Projects
+      @if (projects().length >= SENT) {
+        <span class="sub">the {{ SENT }} most expensive</span>
+      }
+    </h2>
     @for (p of projects(); track p.path) {
       <div class="project">
         <div class="head">
@@ -75,6 +83,7 @@ export const projectName = (path: string) => path.replace(/\/+$/, '').split('/')
 })
 export class ProjectUsage {
   readonly projects = input.required<ProjectStats[]>();
+  protected readonly SENT = SENT;
   protected readonly money = money;
   protected readonly count = count;
   protected readonly compact = compact;

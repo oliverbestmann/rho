@@ -5,7 +5,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { Acp, errorText } from '../acp';
-import { valueOf } from '../resource';
+import { lastValueOf } from '../resource';
+import { Working } from '../session/working';
 import {
   Calendar,
   change,
@@ -41,6 +42,7 @@ const cacheHit = (t: Totals) => {
     ModelUsage,
     ProjectUsage,
     ProviderUsage,
+    Working,
   ],
   template: `
     <mat-toolbar>
@@ -56,7 +58,7 @@ const cacheHit = (t: Totals) => {
       <a
         matIconButton
         [routerLink]="['/stats', next()]"
-        [disabled]="current()"
+        [disabled]="latest()"
         aria-label="Next month"
         ><mat-icon>chevron_right</mat-icon></a
       >
@@ -65,6 +67,9 @@ const cacheHit = (t: Totals) => {
       <mat-progress-bar mode="indeterminate" />
     }
     <main>
+      @if (acp.status() !== 'online') {
+        <app-working class="note">{{ acp.reconnectText() }}</app-working>
+      }
       <p class="note">
         @if (current()) {
           Running · data up to {{ today }} ·
@@ -183,7 +188,9 @@ export class Stats {
 
   private readonly parsed = computed(() => parseMonth(this.month()));
   protected readonly days = computed(() => dayBounds(this.parsed()));
-  protected readonly current = computed(() => this.days()[this.days().length - 1] > Date.now());
+  /** The month is not over; no later one can have data. */
+  protected readonly latest = computed(() => this.days()[this.days().length - 1] > Date.now());
+  protected readonly current = computed(() => this.latest() && this.days()[0] <= Date.now());
   protected readonly title = computed(() =>
     new Date(this.days()[0]).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
   );
@@ -201,17 +208,18 @@ export class Stats {
   });
 
   protected readonly stats = resource({
-    params: () => ({ agent: this.acp.agent(), month: this.parsed() }),
-    loader: ({ params: { agent, month } }) => {
-      if (!agent) return Promise.reject(new Error('Not connected'));
-      return agent.request<StatsResponse>('_rho/stats', {
+    params: () => {
+      const agent = this.acp.agent();
+      return agent && { agent, month: this.parsed() };
+    },
+    loader: ({ params: { agent, month } }) =>
+      agent.request<StatsResponse>('_rho/stats', {
         days: dayBounds(month),
         compare: compareRange(month),
-      });
-    },
+      }),
   });
 
-  protected readonly value = computed(() => valueOf(this.stats));
+  protected readonly value = lastValueOf(this.stats, this.parsed);
 
   /** Cost per day over all providers. */
   protected readonly dailyCost = computed(() =>

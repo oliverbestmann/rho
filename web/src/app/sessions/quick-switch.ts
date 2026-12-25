@@ -1,7 +1,7 @@
 import { Component, ElementRef, afterRenderEffect, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import type * as acp from '@agentclientprotocol/sdk';
-import { Acp } from '../acp';
+import { Acp, errorText } from '../acp';
 import { Autofocus } from '../autofocus';
 import { dir, earlierIn, earlierLine, hidden, tagsOf, withEarlier } from './list';
 
@@ -61,7 +61,7 @@ export function searchSessions(sessions: acp.SessionInfo[], query: string) {
               }}</span>
             </li>
           } @empty {
-            <li class="empty">{{ sessions() ? 'No match' : 'Loading…' }}</li>
+            <li class="empty">{{ failed() ?? (sessions() ? 'No match' : 'Loading…') }}</li>
           }
         </ul>
       </div>
@@ -138,6 +138,10 @@ export class QuickSwitch {
   protected readonly selected = signal(0);
   /** Loaded each time the search opens; undefined while loading. */
   protected readonly sessions = signal<acp.SessionInfo[] | undefined>(undefined);
+  /** Why the sessions could not be loaded. */
+  protected readonly failed = signal<string | undefined>(undefined);
+  /** What had the focus before the search, to give it back. */
+  private before: Element | null = null;
   protected readonly results = computed(() =>
     searchSessions(this.sessions() ?? [], this.query()).slice(0, 50),
   );
@@ -153,21 +157,24 @@ export class QuickSwitch {
 
   protected toggle(e: Event) {
     const agent = this.acp.agent();
-    if (!agent) return;
+    if (!agent && !this.open()) return;
     e.preventDefault();
-    if (this.open()) return this.close();
+    if (!agent || this.open()) return this.close();
+    this.before = document.activeElement;
     this.query.set('');
     this.selected.set(0);
     this.sessions.set(undefined);
+    this.failed.set(undefined);
     this.open.set(true);
     this.acp.listSessions(agent).then(
       (all) => this.sessions.set(withEarlier(all)),
-      () => this.sessions.set([]),
+      (e: unknown) => this.failed.set(errorText(e)),
     );
   }
 
   protected close() {
     this.open.set(false);
+    if (this.before instanceof HTMLElement) this.before.focus();
   }
 
   protected search(query: string) {
@@ -176,6 +183,8 @@ export class QuickSwitch {
   }
 
   protected onKey(e: KeyboardEvent) {
+    // Enter and the arrows belong to the input method, e.g. for Japanese.
+    if (e.isComposing) return;
     const n = this.results().length;
     if (e.key === 'Escape') {
       this.close();
@@ -193,7 +202,7 @@ export class QuickSwitch {
   }
 
   protected go(s: acp.SessionInfo) {
-    this.close();
+    this.open.set(false);
     this.router.navigate(['/session', s.sessionId]);
   }
 }

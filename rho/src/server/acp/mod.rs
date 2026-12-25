@@ -812,6 +812,9 @@ async fn list_sessions(
             if hub.busy(&sid) {
                 rho.insert("running".into(), true.into());
             }
+            if hub.asking(&sid) {
+                rho.insert("waiting".into(), true.into());
+            }
             if s.unread {
                 rho.insert("unread".into(), true.into());
             }

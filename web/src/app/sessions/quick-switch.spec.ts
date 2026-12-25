@@ -63,4 +63,33 @@ describe('QuickSwitch', () => {
     await fixture.whenStable();
     expect(el.querySelector('input')).toBeNull();
   });
+
+  it('leaves keys to the input method, shows a failed load and gives the focus back', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const agent = { request: vi.fn().mockRejectedValue(new Error('no database')) };
+    TestBed.inject(Acp).agent.set(agent as never);
+    const before = document.body.appendChild(document.createElement('textarea'));
+    before.focus();
+
+    const fixture = TestBed.createComponent(QuickSwitch);
+    document.body.append(fixture.nativeElement);
+    const el = fixture.nativeElement as HTMLElement;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    await fixture.whenStable();
+    const input = el.querySelector('input')!;
+    expect(document.activeElement).toBe(input);
+    expect(el.querySelector('li')!.textContent).toBe('no database');
+
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('input')).not.toBeNull();
+
+    // Also without a connection.
+    TestBed.inject(Acp).agent.set(undefined);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    await fixture.whenStable();
+    expect(el.querySelector('input')).toBeNull();
+    expect(document.activeElement).toBe(before);
+    before.remove();
+  });
 });

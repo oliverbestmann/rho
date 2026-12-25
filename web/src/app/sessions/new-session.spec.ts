@@ -144,6 +144,31 @@ describe('NewSession', () => {
     expect(start().disabled).toBe(true);
   });
 
+  it('creates the folder on Enter once the user asked for a new one', async () => {
+    const { el, type, navigate, request, fixture } = await page('~/src');
+    const enter = async () => {
+      el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await fixture.whenStable();
+    };
+    await type('scr ');
+    await enter();
+    expect(navigate).toHaveBeenLastCalledWith([], { queryParams: { at: '~/src/old-scripts' } });
+    el.querySelector<HTMLElement>('[aria-label="New folder"]')!.click();
+    await type('scr ');
+    await enter();
+    expect(request).toHaveBeenCalledWith('_rho/mkdir', { path: '~/src/scr' });
+    expect(navigate).toHaveBeenLastCalledWith([], { queryParams: { at: '~/src/scr' } });
+  });
+
+  it('stays where the user went while a session starts', async () => {
+    const { fixture, start, request, navigate } = await page('~/src');
+    start().click();
+    fixture.destroy();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith('session/new', expect.anything()));
+    await new Promise((done) => setTimeout(done));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('creates a missing folder and opens it', async () => {
     const { el, type, fixture, request, navigate } = await page('~/src');
     await type('new');

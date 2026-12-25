@@ -34,3 +34,11 @@ session it opened on a connection, also from another page or a hidden tab.
 - A turn cut off by a daemon restart does not make its session unread.
 - An open list does not notice turns in sessions this page never opened until
   it is refreshed.
+
+## Amendment (2026-12-25): the open list follows sessions that run or wait
+
+After a reconnect the page has no session open, so the list missed the ends of
+turns and new questions. `session/list` also sends `_meta.rho.waiting: true`
+while a question of the session waits for an answer, and the web list loads
+again every 10 seconds while a session in it runs or waits. A turn that starts
+in a session this page never opened still shows only after a refresh.

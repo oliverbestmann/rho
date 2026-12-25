@@ -60,6 +60,11 @@ export function isRunning(s: acp.SessionInfo) {
   return rhoRunning(s._meta) === true;
 }
 
+/** A question in the session waits for the user, on this device or another. */
+export function isWaiting(s: acp.SessionInfo) {
+  return rhoMeta(s._meta)?.['waiting'] === true;
+}
+
 /** A turn ended and the user has not seen it (ADR 0096). */
 export function isUnread(s: acp.SessionInfo) {
   return rhoMeta(s._meta)?.['unread'] === true;
@@ -181,9 +186,20 @@ function isIn(path: string, folder: string) {
   return path === folder || path.startsWith(`${folder}/`);
 }
 
-/** The sessions in `folder` and below it, an absolute path, without the hidden ones. */
-export function sessionsIn(sessions: acp.SessionInfo[], folder: string) {
-  return sessions.filter((s) => !hidden(s) && isIn(s.cwd, folder));
+/**
+ * The shown sessions in each folder directly in `level` (an absolute path that ends with `/`) and
+ * below it, by the folder's name.
+ */
+export function sessionsByFolder(sessions: acp.SessionInfo[], level: string) {
+  const folders = new Map<string, acp.SessionInfo[]>();
+  for (const s of sessions) {
+    if (!s.cwd.startsWith(level) || hidden(s)) continue;
+    const [name] = s.cwd.slice(level.length).split('/', 1);
+    const inside = folders.get(name);
+    if (inside) inside.push(s);
+    else folders.set(name, [s]);
+  }
+  return folders;
 }
 
 /**

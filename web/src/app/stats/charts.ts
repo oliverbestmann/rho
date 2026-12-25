@@ -99,7 +99,9 @@ export function linePath(values: (number | null)[], slots: number): string {
   values.forEach((v, i) => {
     if (v === null) return;
     const y = H - Math.min(v, 1) * H;
-    d += `${last !== null && v >= last ? 'L' : 'M'}${(i * step).toFixed(1)} ${y.toFixed(1)}`;
+    const at = `${(i * step).toFixed(1)} ${y.toFixed(1)}`;
+    // `h0` draws a dot for a value without neighbours.
+    d += last !== null && v >= last ? `L${at}` : `M${at}h0`;
     last = v;
   });
   return d;
@@ -128,7 +130,7 @@ export interface Series {
       <svg [attr.viewBox]="'0 0 ' + W + ' ' + H" preserveAspectRatio="none" role="img">
         <line class="limit" x1="0" [attr.x2]="W" [attr.y1]="H * 0.1" [attr.y2]="H * 0.1" />
         @for (p of paths(); track $index) {
-          <path [attr.d]="p" [class.second]="$index > 0" />
+          <path [attr.d]="p" [class.second]="$index > 0" [class.dots]="!p.includes('L')" />
         }
       </svg>
       <span class="y top">100%</span>
@@ -166,6 +168,9 @@ export interface Series {
       stroke-width: 1;
       stroke-linecap: round;
       stroke-linejoin: round;
+    }
+    path.dots {
+      stroke-width: 4;
     }
     path.second {
       stroke: var(--mat-sys-tertiary);

@@ -1,4 +1,4 @@
-import { computed, inject, Injectable, resource, signal } from '@angular/core';
+import { computed, DestroyRef, inject, Injectable, resource, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import * as acp from '@agentclientprotocol/sdk';
 import { Acp, errorText } from '../acp';
@@ -16,6 +16,7 @@ export interface Dirs {
 export class Folders {
   private readonly acp = inject(Acp);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly homeDir = resource({
     params: () => this.acp.agent(),
@@ -46,7 +47,8 @@ export class Folders {
         mcpServers: [],
       });
       this.acp.remember({ sessionId, cwd });
-      await this.router.navigate(['/session', sessionId]);
+      // The user went elsewhere meanwhile.
+      if (!this.destroyRef.destroyed) await this.router.navigate(['/session', sessionId]);
       return sessionId;
     });
   }
