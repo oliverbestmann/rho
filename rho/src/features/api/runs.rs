@@ -201,6 +201,13 @@ pub(super) async fn follow_up(
     let wait = wait(req.wait)?;
     let id = SessionId::new(id);
     let session = api.own_session(&user, &id).await?;
+    // Stored canonical: another session of the user may have replaced it
+    // with a symlink that leads out of the user's directory.
+    if session.workdir.canonicalize().ok().as_ref() != Some(&session.workdir) {
+        return Err(Failure::bad_request(
+            "the session's directory was deleted or replaced",
+        ));
+    }
     check_prompt(&req.prompt)?;
     start::check_features(&api.agent, &user, &req.features)?;
     let presets = api.presets()?;
@@ -652,6 +659,29 @@ mod tests {
         let hub = Arc::new(Hub::default());
         let url = serve(&agent, &hub).await;
         (home, agent, store, hub, url)
+    }
+
+    #[tokio::test]
+    async fn no_run_in_a_directory_replaced_by_a_symlink() {
+        let (home, _agent, _store, _hub, url) = setup().await;
+        let sub = home.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let body = json!({"preset": "t", "prompt": "hi", "workdir": "sub", "wait": 10});
+        let url = format!("{url}/sessions");
+        let (_, run) = call(Method::POST, &url, "crm", Some(body)).await;
+        let url = format!("{url}/{}/runs", run["session_id"].as_str().unwrap());
+        let next = || {
+            call(
+                Method::POST,
+                &url,
+                "crm",
+                Some(json!({"prompt": "again", "wait": 10})),
+            )
+        };
+        assert_eq!(next().await.0, 200);
+        std::fs::remove_dir(&sub).unwrap();
+        std::os::unix::fs::symlink("/", &sub).unwrap();
+        assert_eq!(next().await.0, 400);
     }
 
     #[tokio::test]

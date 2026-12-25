@@ -68,6 +68,9 @@ pub(crate) async fn prepare(
     // shortcut: if the session start fails later, the empty directory stays
     // until `clean_temp`; remove it there if empty directories pile up.
     if temp {
+        if dir.join(TEMP_DIR).is_symlink() {
+            return Err(Failure::bad_request(format!("{TEMP_DIR} is a symlink")));
+        }
         std::fs::create_dir_all(&workdir).map_err(anyhow::Error::from)?;
     }
     Ok(Prepared {
@@ -180,12 +183,18 @@ fn workdir(dir: &Path, workdir: Option<&str>, id: &SessionId) -> Result<(PathBuf
 
 /// Deletes the temporary directories whose sessions were last updated
 /// more than `temp_days` ago, but never within `run_timeout`, so a running
-/// session keeps its directory.
+/// session keeps its directory. The agents can write here and this runs
+/// outside their sandbox, so it does not follow a symlink in place of
+/// `TEMP_DIR`, and deletes only empty directories if no session had them.
 async fn clean_temp(store: &Store, user: &ApiUser, dir: &Path) {
     let days = Duration::from_secs(u64::from(user.temp_days) * 86_400);
     let keep = days.max(Duration::from_secs(user.run_timeout.into()));
     let cutoff = now_ms() - keep.as_millis() as i64;
-    let Ok(mut entries) = tokio::fs::read_dir(dir.join(TEMP_DIR)).await else {
+    let temp = dir.join(TEMP_DIR);
+    if !(tokio::fs::symlink_metadata(&temp).await).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(mut entries) = tokio::fs::read_dir(&temp).await else {
         return;
     };
     while let Ok(Some(entry)) = entries.next_entry().await {
@@ -203,9 +212,15 @@ async fn clean_temp(store: &Store, user: &ApiUser, dir: &Path) {
                 }),
             Err(_) => continue,
         };
-        if updated < cutoff
-            && let Err(e) = tokio::fs::remove_dir_all(entry.path()).await
-        {
+        if updated >= cutoff {
+            continue;
+        }
+        let deleted = match store.api_session(&id).await {
+            Ok(Some(s)) if s.temp => tokio::fs::remove_dir_all(entry.path()).await,
+            Ok(None) => tokio::fs::remove_dir(entry.path()).await,
+            _ => continue,
+        };
+        if let Err(e) = deleted {
             eprintln!("rho: deleting {}: {e}", entry.path().display());
         }
     }
@@ -340,12 +355,24 @@ mod tests {
         assert!(session.ctx.cwd() == temp && temp.is_dir());
         // An old directory without a session goes, the new one stays.
         let old = dir.join(TEMP_DIR).join("old");
-        std::fs::create_dir(&old).unwrap();
-        let file = std::fs::File::open(&old).unwrap();
-        file.set_modified(std::time::SystemTime::UNIX_EPOCH)
-            .unwrap();
+        let make_old = |old: &Path| {
+            std::fs::create_dir(old).unwrap();
+            let file = std::fs::File::open(old).unwrap();
+            file.set_modified(std::time::SystemTime::UNIX_EPOCH)
+                .unwrap();
+        };
+        make_old(&old);
         start(choice("t", None)).await.unwrap();
         assert!(!old.exists() && temp.exists());
+
+        // A symlink in place of the directory is not followed.
+        let elsewhere = home.path().join("elsewhere");
+        std::fs::rename(dir.join(TEMP_DIR), &elsewhere).unwrap();
+        make_old(&elsewhere.join("old"));
+        std::os::unix::fs::symlink(&elsewhere, dir.join(TEMP_DIR)).unwrap();
+        start(choice("t", None)).await.unwrap();
+        assert!(elsewhere.join("old").exists());
+        assert_eq!(status(start(choice("t", Some(TEMP))).await), Some(400));
     }
 
     fn preset_config() -> BTreeMap<String, Preset> {
