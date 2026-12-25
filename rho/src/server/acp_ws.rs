@@ -26,6 +26,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use agent_client_protocol::{ConnectTo, Lines};
 use anyhow::{Context, Result};
@@ -41,9 +43,10 @@ use axum::routing::{get, post};
 use axum::serve::Listener;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use futures::{SinkExt, StreamExt, TryStreamExt, future, stream};
+use futures::{SinkExt, StreamExt, TryStreamExt, stream};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::time::MissedTickBehavior;
 use tokio_tungstenite::tungstenite;
 use tower_http::services::ServeDir;
 
@@ -52,6 +55,10 @@ use crate::server::acp::Hub;
 
 /// In the config dir, unless `RHO_ACP_TOKEN` is set.
 pub const TOKEN_FILE: &str = "acp-token";
+/// How often a client is pinged. One that answers none of `MAX_PINGS` is
+/// gone: a phone that lost its network never closes its connection.
+const PING: Duration = Duration::from_secs(30);
+const MAX_PINGS: u32 = 3;
 const SUBPROTOCOL: &str = "acp.v1";
 const BEARER: &str = "bearer.";
 
@@ -313,7 +320,9 @@ async fn upgrade(
             let web_limits = server.token.is_some();
             let acp =
                 crate::server::acp::agent_in(server.agent.clone(), server.hub.clone(), web_limits);
-            match acp.connect_to(lines(socket)).await {
+            // A peer on the Unix socket cannot vanish without closing it.
+            let ping = web_limits.then_some(PING);
+            match acp.connect_to(lines(socket, ping)).await {
                 Ok(()) => eprintln!("rho acp: connection closed"),
                 Err(e) => eprintln!("rho acp: connection ended: {e}"),
             }
@@ -499,18 +508,48 @@ fn authorized(headers: &HeaderMap, token: &str) -> bool {
 }
 
 /// The socket as JSON-RPC lines. A frame may hold several lines (stdio
-/// bridges forward stdout chunks as they come).
+/// bridges forward stdout chunks as they come). With `ping`, it ends when the
+/// client stops answering.
 fn lines(
     socket: WebSocket,
+    ping: Option<Duration>,
 ) -> Lines<
     impl futures::Sink<String, Error = io::Error> + Send + 'static,
     impl futures::Stream<Item = io::Result<String>> + Send + 'static,
 > {
-    let (tx, rx) = socket.split();
-    let tx = tx
-        .with(|line: String| future::ready(Ok::<_, axum::Error>(Message::Text(line.into()))))
-        .sink_map_err(io::Error::other);
-    let rx = rx.flat_map(|frame| {
+    let (mut tx, rx) = socket.split();
+    let (out, mut lines) = futures::channel::mpsc::channel::<String>(0);
+    let (alive, gone) = tokio::sync::oneshot::channel::<()>();
+    let unanswered = Arc::new(AtomicU32::new(0));
+    let answered = unanswered.clone();
+    tokio::spawn(async move {
+        // Dropped with the task, which ends the incoming side too.
+        let _alive = alive;
+        let mut tick = tokio::time::interval(ping.unwrap_or(PING));
+        // A send that takes long delays the pings, so a slow client that is
+        // still receiving does not count as gone.
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            let message = tokio::select! {
+                line = lines.next() => match line {
+                    Some(line) => Message::Text(line.into()),
+                    None => break,
+                },
+                _ = tick.tick(), if ping.is_some() => {
+                    if unanswered.fetch_add(1, Ordering::Relaxed) == MAX_PINGS {
+                        return;
+                    }
+                    Message::Ping(Default::default())
+                }
+            };
+            if tx.send(message).await.is_err() {
+                return;
+            }
+        }
+        let _ = tx.close().await;
+    });
+    let rx = rx.take_until(gone).flat_map(move |frame| {
+        answered.store(0, Ordering::Relaxed);
         stream::iter(match frame {
             Ok(Message::Text(text)) => text
                 .lines()
@@ -527,12 +566,46 @@ fn lines(
             Err(e) => vec![Err(io::Error::other(e))],
         })
     });
-    Lines::new(tx, rx)
+    Lines::new(out.sink_map_err(io::Error::other), rx)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_hashed;
+    use std::time::Duration;
+
+    use axum::Router;
+    use axum::extract::ws::WebSocketUpgrade;
+    use futures::StreamExt;
+    use tokio::sync::mpsc;
+
+    use super::{is_hashed, lines};
+
+    #[tokio::test]
+    async fn a_client_that_stops_answering_is_dropped() {
+        let ping = Duration::from_millis(50);
+        let (ended, mut end) = mpsc::channel(1);
+        let app = Router::new().fallback(async move |ws: WebSocketUpgrade| {
+            ws.on_upgrade(async move |socket| {
+                let agent = agent_client_protocol::Agent.v1();
+                let _ = agent.connect_to(lines(socket, Some(ping))).await;
+                ended.send(()).await.unwrap();
+            })
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, app).await });
+
+        // Reading the socket answers the pings.
+        let (mut client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let answering = async { while client.next().await.is_some() {} };
+        let kept = tokio::time::timeout(ping * 10, answering).await;
+        assert!(kept.is_err() && end.try_recv().is_err());
+
+        // Open, but no longer read.
+        let ended = tokio::time::timeout(ping * 100, end.recv()).await;
+        ended.expect("dropped").unwrap();
+        drop(client);
+    }
 
     #[test]
     fn only_hashed_build_files_are_cached() {
