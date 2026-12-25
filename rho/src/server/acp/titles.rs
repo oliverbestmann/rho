@@ -16,10 +16,10 @@ use crate::engine::agent::{Agent, AgentEvent};
 use crate::features::session_title::{fork_title, part};
 use crate::store::{self, Store, TitleStart};
 
+use super::State;
 use super::frontend::{AcpFrontend, Cursor, To};
 use super::hub::Hub;
 use super::load::record_history;
-use super::{ConnId, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonRpcRequest)]
 #[serde(rename_all = "camelCase")]
@@ -50,14 +50,15 @@ pub(super) struct ForkResponse {
     pub session_id: SessionId,
 }
 
-pub(super) async fn titles(hub: &Hub, conn: ConnId, req: TitlesRequest) -> Result<TitlesResponse> {
-    let (_, ctx, _) = hub
-        .session(&req.session_id, conn)
-        .context("unknown session")?;
-    let titles = match ctx.store() {
-        Some(store) => store.title_starts(ctx.session_id()).await?,
-        None => vec![],
+/// Reads the store only: `/cwd:change` closes the session for a moment, and
+/// the web client asks when that turn starts.
+pub(super) async fn titles(agent: &Agent, req: TitlesRequest) -> Result<TitlesResponse> {
+    let cwd = std::env::current_dir()?;
+    let Some(store) = agent.open_store(&cwd).await? else {
+        return Ok(TitlesResponse { titles: vec![] });
     };
+    let id = resolve(&store, store::SessionId::new(&*req.session_id.0)).await?;
+    let titles = store.title_starts(&id).await?;
     Ok(TitlesResponse { titles })
 }
 

@@ -2229,6 +2229,11 @@ async fn a_fork_of_a_title_goes_on_where_its_part_ended() {
                 let list = list.block_task().await?.sessions;
                 let info = list.iter().find(|s| s.session_id == fork).unwrap();
                 assert_eq!(info.title.as_deref(), Some("One"));
+                // Not open here, like a session that `/cwd:change` moves.
+                let titles = cx.send_request(Titles {
+                    session_id: fork.clone(),
+                });
+                assert_eq!(titles.block_task().await?.titles.len(), 1);
                 assert_eq!(
                     info.meta.as_ref().unwrap()["rho"]["forkedFrom"],
                     from.0.to_string()

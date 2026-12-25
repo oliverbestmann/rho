@@ -580,7 +580,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         cx: ConnectionTo<Client>| {
                 let state = titles_state.clone();
                 cx.spawn(async move {
-                    match titles::titles(&state.hub, state.conn, req).await {
+                    match titles::titles(&state.agent, req).await {
                         Ok(r) => responder.respond(r),
                         Err(e) => responder
                             .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
