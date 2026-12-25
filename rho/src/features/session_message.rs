@@ -16,7 +16,7 @@ use crate::engine::profile::Profile;
 use crate::engine::tools::{Tool, input_schema, parse};
 use crate::features::history::Scope;
 use crate::provider::{Content, ToolName, ToolSpec};
-use crate::server::acp::{Message, deliver};
+use crate::server::acp::{Message, deliver, fenced};
 use crate::store::SessionId;
 
 pub(crate) const NAME: ToolName = ToolName::from_static("SendMessage");
@@ -117,7 +117,10 @@ impl Tool for SendMessage {
         // A read-only session must not get its changes made by another one.
         let escapes = ctx.profile().read_only && info.profile != Profile::READ_ONLY;
         if escapes || !mentioned && !Scope::of(ctx).contains(&info) {
-            let question = format!("Send a message to session \"{to}\"?");
+            let question = format!(
+                "Send a message to session \"{to}\"?\n{}",
+                fenced("", &i.message)
+            );
             if !ctx.confirm(None, &question).await {
                 bail!("the user did not allow messages to session \"{to}\"");
             }

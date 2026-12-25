@@ -99,7 +99,11 @@ impl Extension for GitGate {
             .map(str::trim)
             .filter(|d| !d.is_empty())
             .unwrap_or(command);
-        if ctx.confirm(Some(&call.id), title).await {
+        let allow = "Allow git for this session";
+        if ctx
+            .confirm_with(Some(&call.id), title, allow, "Reject")
+            .await
+        {
             ctx.set_stored(ALLOWED, true);
             Decision::Allow
         } else {

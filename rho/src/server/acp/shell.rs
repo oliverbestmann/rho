@@ -12,9 +12,25 @@ enum Tok {
     End(&'static str),
 }
 
-/// `command` formatted, or as it is when it has what this does not handle:
-/// heredocs, `case` (its `)` patterns) or unbalanced quotes and brackets.
+/// `command` formatted, with control and text direction characters as
+/// escapes: they could hide a part of it from the user.
 pub(super) fn format(command: &str) -> String {
+    let mut shown = String::new();
+    for c in lines(command).chars() {
+        let hides = c.is_control() && !matches!(c, '\n' | '\t')
+            || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if hides {
+            shown.extend(c.escape_unicode());
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
+}
+
+/// `command` by lines, or as it is when it has what this does not handle:
+/// heredocs, `case` (its `)` patterns) or unbalanced quotes and brackets.
+fn lines(command: &str) -> String {
     let skip = command.contains("<<") || command.split_whitespace().any(|w| w == "case");
     let Some(tokens) = lex(command).filter(|_| !skip) else {
         return command.to_string();
@@ -189,6 +205,14 @@ mod tests {
             "cd web\n  && npm ci\n  | tail -3\n  || echo failed >&2\nls 2>&1"
         );
         assert_eq!(format("sleep 1 & wait"), "sleep 1 &\nwait");
+    }
+
+    #[test]
+    fn shows_characters_that_hide_text() {
+        assert_eq!(
+            format("evil\t# \r\u{1b}[2Kls\n\u{202e}x"),
+            "evil # \\u{d}\\u{1b}[2Kls\n\\u{202e}x"
+        );
     }
 
     #[test]

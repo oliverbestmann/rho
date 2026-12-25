@@ -52,3 +52,7 @@ as a text note with `_meta.rho.class = "message"`, and the web client shows
 it expanded, on the right like a prompt, on a neutral background with an
 outline in the prompt colour. Messages delivered before this change keep
 the collapsed card.
+
+## Amendment (2026-12-25): the question shows the message
+
+When the user is asked, the question has the text of the message.

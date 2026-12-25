@@ -5,9 +5,17 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import type { PermissionAsk } from '../acp';
 import { MarkdownPipe } from '../markdown';
+import { fence } from '../text';
 import { DiffSummary } from '../review/diff-summary';
 import { blockText, rhoTool } from './session-state';
 import { toolBody } from './tool-body';
+
+/** `command` with control and text direction characters as escapes, as they can hide a part of it. */
+const visible = (command: string) =>
+  command.replace(
+    /[^\P{Cc}\n\t]|\p{Bidi_Control}/gu,
+    (c) => `\\u{${c.charCodeAt(0).toString(16)}}`,
+  );
 
 /** A permission request as a card, e.g. for a command, or for a diff to review on its own page. */
 @Component({
@@ -81,13 +89,19 @@ export class AskPermission {
     return !!call && rhoTool(call) === 'PresentDiff';
   });
 
-  /** The permission request's tool call content, else that of the call it is about. */
+  /**
+   * The permission request's content, else the command or content of the call
+   * it is about. The model writes the title, so the command itself has to show.
+   */
   protected readonly details = computed(() => {
     const a = this.ask();
     const own = (a.request.toolCall.content ?? [])
       .map((c) => (c.type === 'content' ? blockText(c.content) : ''))
       .join('\n\n');
+    if (own) return own;
     const call = this.call();
-    return own || (call ? toolBody(call) : '');
+    const command = (call?.rawInput as { command?: unknown } | undefined)?.command;
+    if (typeof command === 'string') return fence(visible(command), 'sh');
+    return call ? toolBody(call) : '';
   });
 }

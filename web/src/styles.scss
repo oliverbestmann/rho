@@ -141,6 +141,20 @@ pre {
   }
 }
 
+// A question can appear under the finger: for a moment, a tap meant for what was
+// there before does not answer it.
+.footer-actions button,
+app-ask-card mat-card-actions button {
+  animation: settle 0.5s;
+}
+
+@keyframes settle {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+
 .comment-actions {
   display: flex;
   justify-content: flex-end;

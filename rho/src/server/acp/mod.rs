@@ -52,6 +52,7 @@ use hub::Entry;
 pub use hub::Hub;
 use load::{Replay, attach};
 pub(crate) use message::{Message, daemon, deliver};
+pub(crate) use update::fenced;
 use update::{image_block, meta, to_stop, turn_usage};
 
 /// The answer to a command that ends or changes a session with work left.

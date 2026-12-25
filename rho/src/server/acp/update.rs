@@ -320,17 +320,20 @@ pub(super) fn terminal_output(id: &provider::ToolCallId, data: &str) -> SessionU
     )
 }
 
-/// The command as a fenced `sh` block, so Zed highlights it. The fence is
-/// longer than any backtick run in the command.
+/// The command as a fenced `sh` block, so Zed highlights it.
 pub(super) fn command_block(command: &str) -> String {
-    let command = super::shell::format(command);
+    fenced("sh", &super::shell::format(command))
+}
+
+/// `text` as a fenced block, with a fence longer than any backtick run in it.
+pub(crate) fn fenced(lang: &str, text: &str) -> String {
     let (mut run, mut longest) = (0, 0);
-    for c in command.chars() {
+    for c in text.chars() {
         run = if c == '`' { run + 1 } else { 0 };
         longest = longest.max(run);
     }
     let fence = "`".repeat((longest + 1).max(3));
-    format!("{fence}sh\n{command}\n{fence}")
+    format!("{fence}{lang}\n{text}\n{fence}")
 }
 
 /// Exit code from the `[exit status: N]` line that `Bash` appends to the

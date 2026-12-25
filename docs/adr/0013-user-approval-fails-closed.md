@@ -45,3 +45,14 @@ with a UI (ACP) and without one (one-shot CLI, tests).
 
 Code: `RequestAccess` in `rho/src/tools.rs`, `GrantCommands` in
 `rho/src/sandbox.rs`, `agent/src/git_gate.rs`, `AcpFrontend::confirm`.
+
+## Amendment (2026-12-25): the user sees what the approval covers
+
+- The title of a git question is the model's description, so the web client
+  also shows the command of the call. Control characters and characters that
+  change the text direction appear as escapes (`\u{1b}`) there and in the
+  terminal view, because they can hide a part of the command.
+- The button says "Allow git for this session", as one approval covers all
+  later commits, pushes, and tags of the session.
+- For half a second after a question appears, its buttons ignore taps, so a
+  tap meant for the button that was there before does not answer it.
