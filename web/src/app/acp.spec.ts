@@ -377,7 +377,9 @@ describe('Acp prompts', () => {
 
   it('queues and unqueues in rho', async () => {
     const { a, request } = await setup();
-    await a.enqueue('s', 'two');
+    expect(await a.enqueue('s', 'two')).toBe(true);
+    request.mockRejectedValueOnce(new Error('refused'));
+    expect(await a.enqueue('s', '/cwd:change /x')).toBe(false);
     await a.unqueue('s', 7);
     expect(request).toHaveBeenCalledWith('_rho/queue', { sessionId: 's', text: 'two' });
     expect(request).toHaveBeenCalledWith('_rho/unqueue', { sessionId: 's', id: 7 });

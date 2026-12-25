@@ -307,10 +307,11 @@ export class Acp {
 
   /**
    * Queues a prompt in rho, which sends it after the current turn even when
-   * this client is gone; it starts right away if the session is idle.
+   * this client is gone; it starts right away if the session is idle. False
+   * if rho did not take it.
    */
   async enqueue(sessionId: string, text: string) {
-    await this.extRequest('_rho/queue', { sessionId, text });
+    return this.extRequest('_rho/queue', { sessionId, text });
   }
 
   /**
@@ -490,11 +491,14 @@ export class Acp {
     }
   }
 
+  /** Whether rho accepted the request; an error is shown. */
   private async extRequest(method: string, params: Record<string, unknown>) {
     try {
       await this.agent()?.request(method, params);
+      return true;
     } catch (e) {
       this.report(e);
+      return false;
     }
   }
 

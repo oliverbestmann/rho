@@ -401,7 +401,7 @@ export class Session {
   }
 
   /** Sends the draft, or queues it while a turn runs. */
-  protected send() {
+  protected async send() {
     const files = this.files();
     if (files.some((f) => !f.path)) return;
     const paths = files.map((f) => `- \`${f.path}\``).join('\n');
@@ -413,8 +413,11 @@ export class Session {
       this.draft.set('');
       this.files.set([]);
     }
-    if (this.running()) void this.acp.enqueue(this.id(), text);
-    else this.prompt(text);
+    if (!this.running()) return this.prompt(text);
+    const id = this.id();
+    const queued = await this.acp.enqueue(id, text);
+    // Refused, like `/cwd:change`: back to the composer, unless it is in use again.
+    if (!queued && this.id() === id && !this.draft()) this.draft.set(text);
   }
 
   protected sendNow(queued: Queued) {
