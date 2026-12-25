@@ -1,10 +1,12 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { afterRenderEffect, Directive, ElementRef, inject, input } from '@angular/core';
 import type { HLJSApi } from 'highlight.js';
 
 /**
  * Highlights the `language-*` code blocks in its element. highlight.js, with all
  * its languages, loads on first use, so only when such a block is shown.
- * Unknown languages stay plain. `mermaid` blocks become diagrams.
+ * Unknown languages stay plain. `mermaid` blocks become diagrams. Every code block gets a
+ * copy button.
  */
 @Directive({ selector: '[appHighlight]' })
 export class HighlightCode {
@@ -13,9 +15,12 @@ export class HighlightCode {
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
+    const clipboard = inject(Clipboard);
     afterRenderEffect(() => {
       this.appHighlight();
       const el = this.el.nativeElement;
+      // First, so diagrams are drawn inside the wrapper.
+      el.querySelectorAll('pre').forEach((pre) => addCopyButton(pre, clipboard));
       el.querySelectorAll<HTMLElement>('code.language-mermaid').forEach(drawDiagram);
       const blocks = [
         ...el.querySelectorAll<HTMLElement>(
@@ -29,6 +34,35 @@ export class HighlightCode {
       else void loadHighlighter().then((h) => highlight(h, blocks));
     });
   }
+}
+
+/** Wraps `pre`, which scrolls sideways, so the button stays in its corner. */
+function addCopyButton(pre: HTMLPreElement, clipboard: Clipboard) {
+  const fence = document.createElement('div');
+  fence.className = 'fence';
+  pre.replaceWith(fence);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy';
+  button.title = button.ariaLabel = 'Copy code';
+  button.innerHTML = '<span class="material-symbols-outlined">content_copy</span>';
+  button.onclick = (e) => {
+    // Not a tap on the block, which selects it in comment mode.
+    e.stopPropagation();
+    if (!clipboard.copy(codeText(pre))) return;
+    const icon = button.firstElementChild!;
+    icon.textContent = 'check';
+    setTimeout(() => (icon.textContent = 'content_copy'), 1500);
+  };
+  fence.append(pre, button);
+}
+
+/** The code without its last line break, with which a terminal would run a pasted command. */
+function codeText(pre: HTMLElement) {
+  // Diff lines are blocks without line breaks, see `markdown.ts`.
+  const diff = pre.querySelector('.language-diff');
+  if (diff) return [...diff.children].map((line) => line.textContent).join('\n');
+  return (pre.textContent ?? '').replace(/\n$/, '');
 }
 
 let hljs: HLJSApi | undefined;

@@ -186,9 +186,54 @@ app-ask-card app-plan-comments :is(h1, h2) {
 .markdown {
   overflow-wrap: anywhere;
 
+  // A code block and its copy button, see `HighlightCode`.
+  .fence {
+    position: relative;
+    margin: 1em 0;
+
+    > pre,
+    > .diagram {
+      margin: 0;
+    }
+    // A diagram has its own button; its source is in the full screen view.
+    > pre[hidden] ~ .copy {
+      display: none;
+    }
+    // With a mouse, only on the block it is over.
+    @media (hover: hover) {
+      &:not(:hover) > .copy:not(:focus-visible) {
+        opacity: 0;
+      }
+    }
+  }
+
+  .copy,
+  .expand {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--mat-sys-surface-container-highest);
+    color: var(--mat-sys-on-surface-variant);
+    cursor: pointer;
+    // Selected text must not include the icon's name.
+    user-select: none;
+
+    span {
+      font-size: 18px;
+    }
+  }
+
   pre {
     overflow-x: auto;
-    padding: 12px;
+    // Right: room for the copy button once scrolled to the end.
+    padding: 12px 44px 12px 12px;
     border-radius: var(--mat-sys-corner-small);
     // Translucent, so the block takes on the tint of the card it is in.
     background: color-mix(in srgb, var(--mat-sys-on-surface) 6%, transparent);
@@ -200,9 +245,16 @@ app-ask-card app-plan-comments :is(h1, h2) {
   }
 
   // An opened step output's panel is the code block's box already.
-  app-step-output > & pre {
-    padding: 0;
-    background: none;
+  app-step-output > & {
+    pre {
+      padding: 0 40px 0 0;
+      background: none;
+    }
+    // Within the panel's padding, also next to a single line.
+    .copy {
+      top: -6px;
+      right: -6px;
+    }
   }
 
   // Diagrams of ```mermaid blocks (ADR 0092), shrunk to the bubble's width. The
@@ -221,25 +273,6 @@ app-ask-card app-plan-comments :is(h1, h2) {
       max-width: 100%;
       height: auto;
       margin: 0 auto;
-    }
-    .expand {
-      position: absolute;
-      top: 6px;
-      right: 6px;
-      display: grid;
-      place-items: center;
-      width: 32px;
-      height: 32px;
-      padding: 0;
-      border: none;
-      border-radius: 50%;
-      background: var(--mat-sys-surface-container-highest);
-      color: var(--mat-sys-on-surface-variant);
-      cursor: pointer;
-
-      span {
-        font-size: 18px;
-      }
     }
   }
 

@@ -176,7 +176,7 @@ export class AgentMessage {
     if (!server) return;
     // The rendered text, with code blocks fenced: rho has them described.
     const text = this.body().nativeElement.cloneNode(true) as HTMLElement;
-    text.querySelectorAll('.diagram').forEach((diagram) => diagram.remove());
+    text.querySelectorAll('.diagram, .copy').forEach((el) => el.remove());
     text
       .querySelectorAll('pre')
       .forEach((pre) => pre.replaceWith(`\n\`\`\`\n${pre.textContent}\n\`\`\`\n`));

@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Acp } from '../acp';
@@ -104,6 +105,22 @@ describe('AgentMessage mermaid', () => {
     await vi.waitFor(() =>
       expect(el.querySelector('app-plan-comments .selected .diagram')).not.toBeNull(),
     );
+  });
+});
+
+describe('AgentMessage code blocks', () => {
+  it('copies the code of a block', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: Acp, useValue: { title: () => undefined } }],
+    });
+    const copy = vi.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(true);
+    const { el } = await render(
+      '```sh\necho "<a>"\nls\n```\n\n```diff\n-old\n\n+new\n```\n\n```\nplain\n```',
+    );
+    const buttons = [...el.querySelectorAll<HTMLElement>('.fence .copy')];
+    buttons.forEach((b) => b.click());
+    expect(copy.mock.calls).toEqual([['echo "<a>"\nls'], ['-old\n\n+new'], ['plain']]);
+    expect(buttons[0].textContent).toBe('check');
   });
 });
 
