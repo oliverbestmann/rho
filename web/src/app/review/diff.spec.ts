@@ -48,6 +48,43 @@ describe('parseDiff', () => {
     expect(files[3].oldPath).toBe('x');
   });
 
+  it('reads quoted names, other prefixes, and renames with changes', () => {
+    const files = parseDiff(
+      'diff --git "a/f\\303\\274r \\"x\\".txt" "b/f\\303\\274r \\"x\\".txt"\n' +
+        '--- "a/f\\303\\274r \\"x\\".txt"\n+++ "b/f\\303\\274r \\"x\\".txt"\n@@ -1 +1 @@\n-a\n+b\n' +
+        'diff --git "a/\\303\\244.png" "b/\\303\\244.png"\nBinary files differ\n' +
+        'diff --git i/m n.txt w/m n.txt\n--- i/m n.txt\t\n+++ w/m n.txt\t\n@@ -1 +1 @@\n-a\n+b\n' +
+        'diff --git i/x w/y\nrename from x\nrename to y\n--- i/x\n+++ w/y\n@@ -1 +1 @@\n-a\n+b\n',
+    );
+    expect(files.map((f) => [f.oldPath, f.path, f.status, f.adds])).toEqual([
+      ['für "x".txt', 'für "x".txt', 'modified', 1],
+      ['ä.png', 'ä.png', 'modified', 0],
+      ['m n.txt', 'm n.txt', 'modified', 1],
+      ['x', 'y', 'renamed', 1],
+    ]);
+  });
+
+  it("reads a merge's combined diff", () => {
+    const files = parseDiff(
+      'diff --git a/x b/y\nrename from x\nrename to y\n' +
+        'diff --cc c.ts\nindex 1,2..3\n--- a/c.ts\n+++ b/c.ts\n' +
+        '@@@ -1,3 -5,2 +1,3 @@@ fn\n  keep\n- ours\n--both\n +theirs\n++new\n' +
+        'diff --git a/z b/z\n--- a/z\n+++ b/z\n@@ -1 +1 @@\n-a\n+b\n',
+    );
+    expect(files.map((f) => [f.path, f.status, f.adds, f.dels])).toEqual([
+      ['y', 'renamed', 0, 0],
+      ['c.ts', 'modified', 2, 2],
+      ['z', 'modified', 1, 1],
+    ]);
+    expect(files[1].hunks[0].lines).toEqual([
+      { kind: 'ctx', text: 'keep', old: 1, new: 1 },
+      { kind: 'del', text: 'ours', old: 2 },
+      { kind: 'del', text: 'both', old: 3 },
+      { kind: 'add', text: 'theirs', new: 2 },
+      { kind: 'add', text: 'new', new: 3 },
+    ]);
+  });
+
   it('reads plain unified diffs with several files', () => {
     const files = parseDiff(
       '--- a.txt\t2024-01-01\n+++ a.txt\t2024-01-02\n@@ -1 +1 @@\n-a\n+b\n' +

@@ -225,10 +225,15 @@ function ext(path: string) {
   return (dot > 0 ? name.slice(dot + 1) : name).toLowerCase();
 }
 
+const mark = (text: string, sign: string) => text.replace(/^/gm, sign);
+
 /** The unified diff hunks of an edit, without the file header. */
 function diff(path: string, old: string, next: string) {
-  return structuredPatch(path, path, old, next, '', '', { context: 3 })
-    .hunks.map((h) =>
+  const patch = structuredPatch(path, path, old, next, '', '', { context: 3, timeout: 300 });
+  // Took too long, as it would block the page: all old lines, then all new ones.
+  if (!patch) return `${mark(old, '-')}\n${mark(next, '+')}`;
+  return patch.hunks
+    .map((h) =>
       [`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`, ...h.lines].join('\n'),
     )
     .join('\n');

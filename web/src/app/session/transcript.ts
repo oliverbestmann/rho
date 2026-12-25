@@ -65,6 +65,7 @@ export interface Brief {
                 [text]="entry.text()"
                 [sessionId]="sessionId()"
                 [turn]="entry.turn?.()"
+                [streaming]="running() && entry === items().at(-1)"
               />
             }
             @case ('note') {
@@ -160,6 +161,8 @@ export interface Brief {
 export class Transcript {
   readonly sessionId = input.required<string>();
   readonly items = input.required<Item[]>();
+  /** A turn runs, so the last entry may still grow. */
+  readonly running = input(false);
   /** The steps the running turn works on. */
   readonly live = input<Item>();
   /** The line of a turn that ended early, which offers Continue. */

@@ -32,6 +32,11 @@ function load<T>(key: string): Record<string, T> {
   }
 }
 
+/** The drafts' key for the comments on a `PresentDiff` call. */
+export function reviewKey(sessionId: string, callId: string) {
+  return `rho.review-comments.${sessionId}.${callId}`;
+}
+
 /** `comments` without the empty ones. */
 export function written(comments: Comments) {
   return Object.entries(comments).filter(([, t]) => t.trim());

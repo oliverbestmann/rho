@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, resource, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, resource, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,7 +10,7 @@ import { valueOf } from '../resource';
 import { fence } from '../text';
 import type { DiffFile } from './diff';
 import { diffLink, Diffs, totals } from './diffs';
-import { Comments, drafts, written } from './drafts';
+import { Comments, drafts, reviewKey, written } from './drafts';
 import { lineKey, ReviewFile } from './review-file';
 
 /** The key of the overall comment in the drafts. */
@@ -39,7 +39,7 @@ export class Review {
   readonly id = input.required<string>();
   readonly callId = input.required<string>();
 
-  private readonly acp = inject(Acp);
+  protected readonly acp = inject(Acp);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly diffs = inject(Diffs);
@@ -49,15 +49,26 @@ export class Review {
     return agent && this.acp.session(agent, this.id());
   });
 
-  /** The share link to the diff file, from the call's content. */
-  protected readonly link = computed(() => {
-    const state = this.opened()?.state;
-    // `call` reads a map: new entries are what changes it.
-    state?.entries();
-    return diffLink(state?.call(this.callId()));
+  /**
+   * The share link to the diff file, from the call's content. The last one stays while
+   * offline, so the page keeps its place and its Viewed marks.
+   */
+  protected readonly link = linkedSignal<
+    { callId: string; link: string | undefined },
+    string | undefined
+  >({
+    source: () => {
+      const state = this.opened()?.state;
+      // `call` reads a map: new entries are what changes it.
+      state?.entries();
+      return { callId: this.callId(), link: diffLink(state?.call(this.callId())) };
+    },
+    computation: ({ callId, link }, prev) =>
+      link ?? (prev?.source.callId === callId ? prev.value : undefined),
   });
 
-  protected readonly loading = computed(() => !!this.opened()?.loading());
+  /** Offline, or the session is not loaded yet: whether the review was answered is not known. */
+  protected readonly loading = computed(() => this.opened()?.loading() ?? true);
 
   protected readonly diff = resource({
     params: () => this.link(),
@@ -78,7 +89,7 @@ export class Review {
       ),
   );
 
-  protected readonly comments = drafts(() => `rho.review-comments.${this.id()}.${this.callId()}`);
+  protected readonly comments = drafts(() => reviewKey(this.id(), this.callId()));
   protected readonly count = computed(() => written(this.comments()).length);
   protected readonly sending = signal(false);
   /** The line with the open comment box, by `lineKey`. */

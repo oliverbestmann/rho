@@ -67,15 +67,17 @@ import { SpeechPlayer } from './speech-player';
           >
             <mat-icon>{{ done() ? 'check' : 'content_copy' }}</mat-icon>
           </button>
-          <button
-            class="edit"
-            type="button"
-            title="Comment"
-            aria-label="Comment on response"
-            (click)="commenting.set(true)"
-          >
-            <mat-icon>rate_review</mat-icon>
-          </button>
+          @if (!streaming()) {
+            <button
+              class="edit"
+              type="button"
+              title="Comment"
+              aria-label="Comment on response"
+              (click)="commenting.set(true)"
+            >
+              <mat-icon>rate_review</mat-icon>
+            </button>
+          }
           <!-- Hidden while the player shows; after an error it tries again. -->
           @if (!speech() || speech()?.error()) {
             <button
@@ -140,6 +142,8 @@ export class AgentMessage {
   readonly sessionId = input.required<string>();
   /** What the turn used, on its answer. */
   readonly turn = input<TurnUsage>();
+  /** The text may still grow. Its comments are kept by the text, so they have to wait. */
+  readonly streaming = input(false);
   protected readonly done = signal(false);
   /** 400+ characters in more than one paragraph; shorter answers get no copy, comment or read aloud. */
   protected readonly long = computed(() => {
@@ -203,7 +207,7 @@ export class AgentMessage {
   /** A diagram opened full screen offers a comment on its block. */
   protected commentable(diagram: Diagram) {
     const i = diagramBlock(this.text(), diagram);
-    if (i < 0) return;
+    if (i < 0 || this.streaming()) return;
     diagram.comment = () => {
       this.commenting.set(true);
       this.selected.set(i);

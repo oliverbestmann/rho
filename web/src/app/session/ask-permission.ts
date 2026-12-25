@@ -7,6 +7,7 @@ import type { PermissionAsk } from '../acp';
 import { MarkdownPipe } from '../markdown';
 import { fence } from '../text';
 import { DiffSummary } from '../review/diff-summary';
+import { drafts, reviewKey, written } from '../review/drafts';
 import { blockText, rhoTool } from './session-state';
 import { toolBody } from './tool-body';
 
@@ -41,10 +42,17 @@ const visible = (command: string) =>
         <mat-card-content class="markdown" [innerHTML]="details | markdown" />
       }
       <mat-card-actions align="end">
+        @let n = commented();
         @if (review()) {
-          <a class="open" matButton="filled" [routerLink]="['review', callId]"> Open review </a>
+          <a class="open" matButton="filled" [routerLink]="['review', callId]">
+            Open review
+            @if (n) {
+              ({{ n }} {{ n === 1 ? 'comment' : 'comments' }})
+            }
+          </a>
         }
-        @for (o of a.request.options; track o.optionId) {
+        <!-- An answer from here would leave out the comments. -->
+        @for (o of n ? [] : a.request.options; track o.optionId) {
           <button
             [matButton]="o.kind.startsWith('allow') && !review() ? 'filled' : 'outlined'"
             (click)="a.answer({ outcome: { outcome: 'selected', optionId: o.optionId } })"
@@ -88,6 +96,13 @@ export class AskPermission {
     const call = this.call();
     return !!call && rhoTool(call) === 'PresentDiff';
   });
+
+  private readonly comments = drafts(() => {
+    const { sessionId, toolCall } = this.ask().request;
+    return reviewKey(sessionId, toolCall.toolCallId);
+  });
+  /** The comments written on the review page and not sent yet. */
+  protected readonly commented = computed(() => written(this.comments()).length);
 
   /**
    * The permission request's content, else the command or content of the call

@@ -10,12 +10,20 @@ import {
 } from '@angular/core';
 import type { Terminal as Xterm } from '@xterm/xterm';
 
+/** The lines xterm keeps above the visible ones. */
+const SCROLLBACK = 10_000;
+
 /** Terminal output rendered by xterm.js, which loads on first use. */
 @Component({
   selector: 'app-terminal',
   template: `@if (failed()) {
-    <span role="alert">Could not load the terminal view. Reload the page to see the output.</span>
-  }`,
+      <span role="alert">
+        Could not load the terminal view. Reload the page to see the output.
+      </span>
+    }
+    @if (cut()) {
+      <p>Long output: only the last lines are shown.</p>
+    }`,
   host: {
     // xterm's touch handling (on document) blocks page scrolling over it.
     '(touchstart)': '$event.stopPropagation()',
@@ -30,6 +38,11 @@ import type { Terminal as Xterm } from '@xterm/xterm';
       background: var(--mat-sys-surface-container-highest);
       color: var(--mat-sys-on-surface);
     }
+    p {
+      margin: 0 0 8px;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-body-small);
+    }
   `,
 })
 export class TerminalView {
@@ -37,6 +50,8 @@ export class TerminalView {
   readonly data = input.required<string>();
 
   protected readonly failed = signal(false);
+  /** The output is longer than what xterm keeps. */
+  protected readonly cut = signal(false);
   private term?: Xterm;
   private written = 0;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -61,7 +76,8 @@ export class TerminalView {
         cursorInactiveStyle: 'none',
         fontFamily: 'Iosevka, monospace',
         fontSize: 13,
-        scrollback: 10_000,
+        scrollback: SCROLLBACK,
+        minimumContrastRatio: 4.5,
         tabStopWidth: 2,
         theme: {
           background: style.backgroundColor,
@@ -69,6 +85,8 @@ export class TerminalView {
           cursor: style.backgroundColor,
         },
       });
+      // Output only: keys like Tab and Ctrl+K belong to the page.
+      this.term.attachCustomKeyEventHandler(() => false);
       this.term.open(host);
       const resize = new ResizeObserver(() => this.resize());
       resize.observe(host);
@@ -104,8 +122,15 @@ export class TerminalView {
     const cell = cellWidth(term);
     const cols = cell ? Math.floor(width / cell) : 0;
     if (cols < 1) return;
-    const rows = Math.max(term.buffer.active.length, 1);
-    if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+    if (term.buffer.active.length >= term.rows + SCROLLBACK) this.cut.set(true);
+    // The width first: it wraps the lines anew.
+    if (cols !== term.cols) term.resize(cols, term.rows);
+    const { active } = term.buffer;
+    const cursor = active.baseY + active.cursorY + 1;
+    let rows = active.length;
+    // Empty rows from a time when the lines wrapped more.
+    while (rows > cursor && !active.getLine(rows - 1)?.translateToString(true)) rows--;
+    if (rows !== term.rows) term.resize(cols, rows);
   }
 }
 

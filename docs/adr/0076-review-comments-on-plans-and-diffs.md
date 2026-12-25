@@ -57,3 +57,14 @@ comments with a permission answer.
 Code: `agent/src/review.rs`, `rho/src/acp/update.rs`,
 `web/src/app/review/`, `web/src/app/session/plan-comments.ts`,
 `web/src/app/session/agent-message.ts`.
+
+## Amendment (2026-12-25): the review page offline, and answers from the card
+
+- While the connection is down, the review page keeps its files, "Viewed" marks
+  and scroll position. Its buttons come back when the session is loaded again.
+- While comments are written on the review page, the card in the session offers
+  only "Open review (n comments)". An answer from the card would leave them out.
+- A file with more than 2,000 changed and context lines starts closed. Above
+  5,000 lines it shows without syntax colours.
+- Combined diffs of merges (`diff --cc`) are shown. A line's old number is the
+  one in the first parent that has it.

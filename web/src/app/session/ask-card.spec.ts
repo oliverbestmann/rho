@@ -263,6 +263,37 @@ describe('AskCard', () => {
     expect(fetched).toBe('/share/x.patch?call=r');
   });
 
+  it('only offers the review page while comments are written there', async () => {
+    localStorage.setItem('rho.review-comments.s.r', JSON.stringify({ overall: 'Not yet.' }));
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), { provide: Diffs, useValue: { get: async () => [] } }],
+    });
+    const { el } = await render(
+      {
+        kind: 'permission',
+        id: 1,
+        sessionId: 's',
+        answer: vi.fn(),
+        request: {
+          sessionId: 's',
+          toolCall: { toolCallId: 'r', title: 'Approve?' },
+          options: [{ optionId: 'allow', name: 'Approve', kind: 'allow_once' }],
+        },
+      },
+      {
+        toolCallId: 'r',
+        title: 'Review the fix',
+        content: [
+          { type: 'content', content: { type: 'resource_link', name: 'x', uri: '/share/x' } },
+        ],
+        _meta: { rho: { tool: 'PresentDiff' } },
+      },
+    );
+    expect(el.querySelector('.open')?.textContent).toMatch(/Open review\s+\(1 comment\)/);
+    expect(el.querySelector('mat-card-actions button')).toBeNull();
+    localStorage.clear();
+  });
+
   it('says so when the diff of a review cannot be fetched', async () => {
     TestBed.configureTestingModule({
       providers: [

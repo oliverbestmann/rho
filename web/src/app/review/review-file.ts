@@ -1,4 +1,4 @@
-import { Component, computed, input, model, resource, signal } from '@angular/core';
+import { Component, computed, input, linkedSignal, model, resource, signal } from '@angular/core';
 import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -6,7 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { Autofocus } from '../autofocus';
 import { loadHighlighter } from '../highlight';
 import { valueOf } from '../resource';
-import { DiffFile, highlightFile } from './diff';
+import { DiffFile, highlightFile, lineCount } from './diff';
 import { Comments } from './drafts';
 
 /** The key of a line's comment in the drafts, by the indexes of its file, hunk and line. */
@@ -30,7 +30,9 @@ export class ReviewFile {
   /** The line with the open comment box, over all files. */
   readonly selected = model.required<string | undefined>();
 
-  protected readonly collapsed = signal(false);
+  /** So many lines that showing them blocks the page for a while. */
+  protected readonly large = computed(() => lineCount(this.file()) > 2_000);
+  protected readonly collapsed = linkedSignal(() => this.large());
   protected readonly viewed = signal(false);
   protected readonly lineKey = lineKey;
 
@@ -40,7 +42,7 @@ export class ReviewFile {
 
   /** About the height of the lines, held while they are not rendered yet. */
   protected readonly estimate = computed(
-    () => this.file().hunks.reduce((n, h) => n + 1 + h.lines.length, 0) * 19,
+    () => (this.file().hunks.length + lineCount(this.file())) * 19,
   );
 
   /** A viewed file collapses, like on GitHub. */

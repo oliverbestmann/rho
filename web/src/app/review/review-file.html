@@ -21,6 +21,9 @@
       Viewed
     </mat-checkbox>
   </div>
+  @if (large() && collapsed() && !viewed()) {
+    <div class="note">Large diff, tap to show</div>
+  }
 </header>
 @if (!collapsed()) {
   <div class="code markdown" animate.enter="expand-enter" animate.leave="expand-leave">

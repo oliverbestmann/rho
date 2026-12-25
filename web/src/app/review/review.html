@@ -52,6 +52,10 @@
         }
       </button>
       <button matButton="filled" [disabled]="sending()" (click)="approve()">Approve</button>
+    } @else if (loading()) {
+      <span class="answered">
+        {{ acp.status() === 'online' ? 'Loading…' : acp.reconnectText() }}
+      </span>
     } @else {
       <span class="answered">Already answered</span>
       <button matButton="filled" [disabled]="!count() || sending()" (click)="send()">

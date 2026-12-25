@@ -31,11 +31,13 @@ export function parseDiff(text: string): DiffFile[] {
   const files: DiffFile[] = [];
   let file: DiffFile | undefined;
   let hunk: Hunk | undefined;
-  // Lines left in the hunk per side: a removed `--- x` line is not a header.
-  let oldLeft = 0;
+  // Per old side, of which a merge's combined diff has several: the next line number and the
+  // lines left in the hunk, as a removed `--- x` line is not a header.
+  let olds: { no: number; left: number }[] = [];
   let newLeft = 0;
-  let oldNo = 0;
   let newNo = 0;
+  // Of the paths in `---` and `+++` lines; git's `diff.mnemonicPrefix` has others.
+  let prefixes = ['a/', 'b/'];
   const start = () => {
     file = {
       path: '',
@@ -48,77 +50,104 @@ export function parseDiff(text: string): DiffFile[] {
     };
     files.push(file);
     hunk = undefined;
+    prefixes = ['a/', 'b/'];
     return file;
   };
   for (const line of text.split('\n')) {
-    if (hunk && file && (oldLeft > 0 || newLeft > 0)) {
-      const c = line[0];
-      const body = line.slice(1);
-      if (c === '+') {
-        hunk.lines.push({ kind: 'add', text: body, new: newNo++ });
+    if (hunk && file && (newLeft > 0 || olds.some((o) => o.left > 0))) {
+      if (line.startsWith('\\')) continue; // "\ No newline at end of file"
+      // One column per old side. Some tools strip the space of an empty context line.
+      const marks = line.slice(0, olds.length);
+      const kind = marks.includes('-') ? 'del' : marks.includes('+') ? 'add' : 'ctx';
+      const inOld = olds.filter((_, i) => (kind === 'del' ? marks[i] === '-' : marks[i] !== '+'));
+      hunk.lines.push({
+        kind,
+        text: line.slice(olds.length),
+        old: kind === 'add' ? undefined : inOld[0].no,
+        new: kind === 'del' ? undefined : newNo,
+      });
+      for (const o of inOld) {
+        o.no++;
+        o.left--;
+      }
+      if (kind === 'del') file.dels++;
+      else {
+        newNo++;
         newLeft--;
-        file.adds++;
-      } else if (c === '-') {
-        hunk.lines.push({ kind: 'del', text: body, old: oldNo++ });
-        oldLeft--;
-        file.dels++;
-      } else if (c === '\\') {
-        // "\ No newline at end of file"
-      } else {
-        // Some tools strip the space of an empty context line.
-        hunk.lines.push({ kind: 'ctx', text: body, old: oldNo++, new: newNo++ });
-        oldLeft--;
-        newLeft--;
+        if (kind === 'add') file.adds++;
       }
       continue;
     }
-    if (line.startsWith('diff --git ')) {
+    const combined = /^diff --(?:cc|combined) (.*)$/.exec(line);
+    if (combined) {
       const f = start();
-      const m = /^diff --git a\/(.*) b\/(.*)$/.exec(line);
-      if (m) [f.oldPath, f.path] = [m[1], m[2]];
+      f.oldPath = f.path = unquote(combined[1]);
+    } else if (line.startsWith('diff --git ')) {
+      const f = start();
+      // The same name behind two prefixes, quoted or not. A rename has its own lines.
+      const m = /^("?)(\w\/)(.*)\1 \1(\w\/)\3\1$/.exec(line.slice('diff --git '.length));
+      if (m && m[2] !== m[4]) {
+        prefixes = [m[2], m[4]];
+        f.oldPath = f.path = unquote(m[1] + m[3] + m[1]);
+      }
     } else if (line.startsWith('--- ')) {
       // Without `diff --git`, each file starts here.
       const f = file && !file.hunks.length && !file.binary ? file : start();
-      f.oldPath = path(line.slice(4), 'a/');
+      if (f.status === 'renamed') continue;
+      f.oldPath = path(line.slice(4), prefixes[0]);
       if (f.oldPath === NULL) f.status = 'added';
     } else if (line.startsWith('+++ ') && file) {
-      file.path = path(line.slice(4), 'b/');
+      if (file.status === 'renamed') continue;
+      file.path = path(line.slice(4), prefixes[1]);
       if (file.path === NULL) {
         file.status = 'deleted';
         file.path = file.oldPath;
       }
     } else if (line.startsWith('@@') && file) {
-      const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+      const m = /^@@+((?: -\d+(?:,\d+)?)+) \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (!m) continue;
-      oldNo = +m[1];
-      oldLeft = m[2] === undefined ? 1 : +m[2];
-      newNo = +m[3];
-      newLeft = m[4] === undefined ? 1 : +m[4];
+      olds = m[1]
+        .trim()
+        .split(' ')
+        .map((side) => side.slice(1).split(','))
+        .map(([no, left = 1]) => ({ no: +no, left: +left }));
+      newNo = +m[2];
+      newLeft = +(m[3] ?? 1);
       hunk = { header: line, lines: [] };
       file.hunks.push(hunk);
     } else if (line.startsWith('new file mode') && file) {
       file.status = 'added';
     } else if (line.startsWith('deleted file mode') && file) {
       file.status = 'deleted';
-    } else if (line.startsWith('rename from ') && file) {
-      file.oldPath = line.slice('rename from '.length);
-    } else if (line.startsWith('rename to ') && file) {
-      file.path = line.slice('rename to '.length);
+    } else if (/^(rename|copy) from /.test(line) && file) {
+      file.status = 'renamed';
+      file.oldPath = unquote(line.replace(/^\w+ from /, ''));
+    } else if (/^(rename|copy) to /.test(line) && file) {
+      file.path = unquote(line.replace(/^\w+ to /, ''));
     } else if ((line.startsWith('Binary files ') || line === 'GIT binary patch') && file) {
       file.binary = true;
     }
   }
   for (const f of files) {
     if (!f.path) f.path = f.oldPath;
-    if (f.status === 'modified' && f.oldPath && f.oldPath !== f.path) f.status = 'renamed';
   }
   return files;
 }
 
 /** A path from a `---`/`+++` line, without its `a/` or `b/` and a trailing date. */
 function path(raw: string, prefix: string) {
-  const p = raw.split('\t')[0];
+  const p = unquote(raw.split('\t')[0]);
   return p.startsWith(prefix) ? p.slice(prefix.length) : p;
+}
+
+/** A path as it is; git quotes one like `"f\303\274r.txt"`, its bytes in octal. Other escapes stay. */
+function unquote(path: string) {
+  if (!/^".*"$/.test(path)) return path;
+  return path.slice(1, -1).replace(/(?:\\[0-7]{3})+|\\(.)/g, (escape, char?: string) => {
+    if (char) return char === '"' || char === '\\' ? char : escape;
+    const bytes = escape.slice(1).split('\\');
+    return new TextDecoder().decode(Uint8Array.from(bytes, (b) => parseInt(b, 8)));
+  });
 }
 
 /** The highlight.js language for a file, by extension or name; undefined if unknown. */
@@ -128,12 +157,16 @@ export function language(hljs: HLJSApi, path: string) {
   return [ext, name].find((l) => hljs.getLanguage(l));
 }
 
+/** The diff lines of a file, over all hunks. */
+export const lineCount = (file: DiffFile) => file.hunks.reduce((n, h) => n + h.lines.length, 0);
+
 /**
  * The HTML of every line, by hunk. Each hunk's old and new side are highlighted
  * as one text, so strings and comments over several lines come out right.
  */
 export function highlightFile(hljs: HLJSApi | undefined, file: DiffFile): string[][] {
-  const lang = hljs && language(hljs, file.path);
+  // Highlighting blocks the page, for a second at 50,000 lines on a desktop.
+  const lang = hljs && lineCount(file) <= 5_000 && language(hljs, file.path);
   const html = (lines: DiffLine[]) => {
     const text = lines.map((l) => l.text).join('\n');
     return lang
