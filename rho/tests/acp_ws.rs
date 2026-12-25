@@ -150,6 +150,8 @@ async fn serves_the_web_client_without_token() {
     ] {
         let r = reqwest::get(format!("http://{addr}{path}")).await.unwrap();
         assert_eq!(r.status(), 200, "{path}");
+        let csp = r.headers()["content-security-policy"].to_str().unwrap();
+        assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
         assert_eq!(r.text().await.unwrap(), body, "{path}");
     }
     // Asked with a token, the page says whether that is the right one.
@@ -294,6 +296,7 @@ async fn shared_files_get_signed_links_for_the_browser() {
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["content-type"], "text/html; charset=utf-8");
     assert_eq!(r.headers()["content-security-policy"], "sandbox");
+    assert_eq!(r.headers()["cache-control"], "no-store");
     assert_eq!(r.text().await.unwrap(), "<p>hi</p>");
 
     // The mac is for this file in this session only.

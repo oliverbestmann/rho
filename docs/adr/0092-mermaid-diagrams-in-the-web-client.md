@@ -52,3 +52,10 @@ browser DOM, so the tests run it in jsdom.
 - Diagram types not checked in a browser (ER, state, gantt, journey, xychart
   and others) may use derived colours that fit the app less well.
 - `flake.nix` has a new `npmDepsHash`.
+
+## Amendment (2026-12-25): diagrams load nothing
+
+mermaid runs with `securityLevel: 'stricter'`. With `strict`, an image from
+the network in a diagram (`A@{ img: "https://..." }`) loaded as soon as the
+diagram showed, and its URL could carry data of the session away. `stricter`
+also drops the links of a diagram.

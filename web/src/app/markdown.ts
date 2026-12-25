@@ -1,8 +1,21 @@
 import { Pipe, PipeTransform } from '@angular/core';
-import { Marked, Renderer } from 'marked';
+import { Marked, Renderer, type Tokens } from 'marked';
 import { escapeHtml } from './text';
 
 const DIFF_LINES: Record<string, string> = { '+': 'add', '-': 'del', '@': 'hunk' };
+
+/**
+ * An image from the network, which must not load by itself: its URL can carry data of the session
+ * away, and a request reaches hosts in the user's network.
+ */
+const isRemote = (href: string) => !/^data:image\//i.test(href);
+
+/** The text shown for a remote image. */
+const imageText = ({ raw, text, href }: Tokens.Image): Tokens.Text => ({
+  type: 'text',
+  raw,
+  text: `Image: ${text || href}`,
+});
 
 const marked = new Marked({
   gfm: true,
@@ -23,9 +36,18 @@ const marked = new Marked({
     },
     // Links open in a new tab, so the session stays open; session links open in the app.
     link(token) {
-      const html = Renderer.prototype.link.call(this, token) as string;
+      // No link in a link, as in `[![badge](image)](page)`.
+      const tokens = token.tokens.map((t) =>
+        t.type === 'image' && isRemote(t.href) ? imageText(t as Tokens.Image) : t,
+      );
+      const html = Renderer.prototype.link.call(this, { ...token, tokens }) as string;
       if (token.href.startsWith(SESSION_LINK)) return html;
       return html.replace(/^<a /, '<a target="_blank" rel="noopener noreferrer" ');
+    },
+    image(token) {
+      if (!isRemote(token.href)) return false;
+      const { raw, href, title, text } = token;
+      return this.link({ type: 'link', raw, href, title, text, tokens: [imageText(token)] });
     },
     // Angular strips `<input>`, so task list boxes are characters.
     checkbox: ({ checked }) => (checked ? '☑ ' : '☐ '),

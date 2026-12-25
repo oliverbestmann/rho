@@ -51,3 +51,15 @@ gets no special API.
   a missing hashed file is a 404 rather than the page.)
 - Features that ACP lacks (busy state, usage details) need rho metadata
   in `_meta.rho`. Other clients don't show them.
+
+## Amendment (2026-12-25): the page loads nothing from other hosts
+
+- Markdown images show as links, except `data:` images. An image loads
+  without a tap, so its URL could carry data of the session away, or reach a
+  host in the user's network.
+- The daemon sends the page with a content security policy (`PAGE_CSP` in
+  `acp_ws.rs`): scripts only from the daemon, images only from the daemon and
+  from memory, no framing by other pages. Connections may go to any host,
+  because the login page takes the address of another daemon. The build
+  does not inline critical styles, as that needs an inline script.
+- Files under `/share/` are sent with `no-store`.

@@ -123,7 +123,7 @@ where
         let files = ServeDir::new(dir).fallback(index.into_service());
         app = app
             .fallback_service(files)
-            .layer(middleware::from_fn(cache_control));
+            .layer(middleware::from_fn(web_headers));
     }
     let app = app.with_state(Arc::new(Server {
         agent,
@@ -372,6 +372,7 @@ async fn shared_file(
             (header::CONTENT_TYPE, mime.as_str()),
             (header::CONTENT_SECURITY_POLICY, "sandbox"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "no-store"),
         ],
         body,
     )
@@ -448,10 +449,21 @@ async fn page(dir: &Path) -> Response {
     }
 }
 
+/// What the web client's page may load, so text from a model or a tool that
+/// gets past its sanitizers cannot run or load anything. Its server can be
+/// another host (`connect-src`), the icons come from Google.
+const PAGE_CSP: &str = "default-src 'self'; \
+    style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; \
+    font-src 'self' data: https://fonts.gstatic.com; \
+    img-src 'self' data: blob:; media-src 'self' data: blob:; \
+    connect-src * ws: wss:; object-src 'none'; base-uri 'self'; \
+    form-action 'self'; frame-ancestors 'none'";
+
 /// Files named with a content hash (`main-TW4DQLKJ.js`) never change, so the
 /// browser may keep them. Everything else, like `index.html`, is checked again
 /// on each load; the client's routes fall back to it, so they are included.
-async fn cache_control(req: Request, next: Next) -> Response {
+/// Headers a route has set stay, like those of a shared file.
+async fn web_headers(req: Request, next: Next) -> Response {
     let hashed = is_hashed(req.uri().path());
     let mut res = next.run(req).await;
     let value = if hashed && res.status().is_success() {
@@ -459,7 +471,20 @@ async fn cache_control(req: Request, next: Next) -> Response {
     } else {
         HeaderValue::from_static("no-cache")
     };
-    res.headers_mut().insert(header::CACHE_CONTROL, value);
+    let headers = res.headers_mut();
+    for (name, value) in [
+        (header::CACHE_CONTROL, value),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(PAGE_CSP),
+        ),
+        (
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ),
+    ] {
+        headers.entry(name).or_insert(value);
+    }
     res
 }
 

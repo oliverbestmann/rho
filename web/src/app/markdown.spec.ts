@@ -31,6 +31,17 @@ describe('MarkdownPipe', () => {
     );
   });
 
+  it('links remote images instead of loading them', () => {
+    const link = '<a target="_blank" rel="noopener noreferrer" href=';
+    expect(md.transform('![<c>](https://x.org/a.png?s=1)')).toBe(
+      `<p>${link}"https://x.org/a.png?s=1">Image: &lt;c&gt;</a></p>\n`,
+    );
+    expect(md.transform('[![ci](//x.org/a.svg)](https://y.org)')).toBe(
+      `<p>${link}"https://y.org">Image: ci</a></p>\n`,
+    );
+    expect(md.transform('![a](data:image/png;base64,AA)')).toContain('<img src="data:image/png');
+  });
+
   it('marks diff lines', () => {
     expect(md.transform('```diff\n@@ -1 +1 @@\n-<a>\n+b\n c\n```')).toBe(
       '<pre><code class="language-diff"><span class="hunk">@@ -1 +1 @@</span>' +

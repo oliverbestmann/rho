@@ -125,7 +125,8 @@ async function draw(key: string, source: string) {
   try {
     // shortcut: a failed load is not retried until a page reload.
     const m = await (mermaid ??= import('mermaid').then((m) => {
-      m.default.initialize({ securityLevel: 'strict' });
+      // Without links and images from the network, which would load by themselves.
+      m.default.initialize({ securityLevel: 'stricter' });
       // Diagrams on the page take the colours of the new scheme.
       dark?.addEventListener('change', () =>
         document.querySelectorAll<HTMLElement>('code.language-mermaid').forEach(drawDiagram),
@@ -198,7 +199,7 @@ function show(code: HTMLElement, svg: string | undefined) {
     diagram.className = 'diagram';
     pre.before(diagram);
   }
-  diagram.innerHTML = svg; // mermaid's SVG under securityLevel strict
+  diagram.innerHTML = svg; // mermaid's SVG under securityLevel stricter
   pre.hidden = true;
   const expand = diagram.appendChild(document.createElement('button'));
   expand.type = 'button';
