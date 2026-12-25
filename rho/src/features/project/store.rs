@@ -283,6 +283,7 @@ impl Store {
                 [&phrase, &mask],
             )?;
             tx.commit()?;
+            c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
             Ok(n)
         })
         .await

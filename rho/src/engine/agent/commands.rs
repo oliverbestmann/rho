@@ -127,6 +127,7 @@ impl Agent {
                 .ctx
                 .restore_title(Some(title.replace(phrase, crate::store::MASK)));
         }
+        session.ctx.redact_stored(phrase);
         let mut lines = vec![];
         if let Some(p) = &session.persist {
             let (messages, sessions) = p.store.redact(phrase).await?;

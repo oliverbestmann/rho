@@ -381,6 +381,9 @@ impl Store {
 
     fn init(mut conn: Connection, path: PathBuf) -> Result<Store> {
         conn.busy_timeout(Duration::from_secs(5))?;
+        // One that reads first and then writes fails at once if another
+        // process wrote in between, so all wait for the lock at their start.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         conn.execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
         )?;
@@ -388,7 +391,7 @@ impl Store {
         if !fk {
             bail!("SQLite was built without foreign key support");
         }
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = conn.transaction()?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let version = usize::try_from(version)?;
         if version > migrations::MIGRATIONS.len() {
@@ -894,8 +897,8 @@ impl Store {
         .await
     }
 
-    /// Replaces `phrase` with `MASK` in all items, diffs and titles of all
-    /// sessions, see `redact_content`. Deleted bytes are zeroed and the WAL
+    /// Replaces `phrase` with `MASK` in everything stored for all sessions, see
+    /// `redact_content`. Deleted bytes are zeroed and the WAL
     /// is checkpointed, so no copy stays in the files. Returns the number of
     /// changed blocks and sessions.
     pub(crate) async fn redact(&self, phrase: &str) -> Result<(usize, usize)> {
@@ -961,18 +964,36 @@ impl Store {
                 sessions.insert(id?);
             }
             drop(stmt);
-            // As JSON, the phrase is escaped like in the blocks.
             let mut stmt = tx.prepare(
-                "UPDATE items SET display = replace(display, ?1, ?2) WHERE instr(display, ?1) > 0
-                 RETURNING session_id",
+                "UPDATE api_runs SET text = replace(text, ?1, ?2), error = replace(error, ?1, ?2)
+                 WHERE instr(text, ?1) > 0 OR instr(error, ?1) > 0 RETURNING session_id",
             )?;
-            for id in stmt.query_map([escaped.as_str(), MASK], |r| r.get(0))? {
+            for id in stmt.query_map([phrase.as_str(), MASK], |r| r.get(0))? {
                 sessions.insert(id?);
             }
             drop(stmt);
+            for (table, id, column) in [
+                ("items", "session_id", "display"),
+                ("sessions", "id", "extension_state"),
+                ("api_runs", "session_id", "output"),
+                ("api_runs", "session_id", "result"),
+                // No longer read, but still there.
+                ("messages", "session_id", "content"),
+            ] {
+                sessions.extend(redact_json(&tx, table, id, column, &phrase, &escaped)?);
+            }
+            tx.execute(
+                "UPDATE messages SET text = replace(text, ?1, ?2) WHERE instr(text, ?1) > 0",
+                [phrase.as_str(), MASK],
+            )?;
+            // Changed thinking has no valid signature.
+            tx.execute(
+                "DELETE FROM api_thinking WHERE instr(blocks, ?1) > 0",
+                [&escaped],
+            )?;
             // Saved transcripts may hold the phrase; the open ones are not saved again.
             tx.execute("DELETE FROM transcripts", [])?;
-            // A new `updated_at` makes the History index rebuild the session.
+            // The History index reads the changed sessions again.
             let now = now_ms();
             for id in &sessions {
                 tx.execute(
@@ -1457,21 +1478,6 @@ fn read_info(r: &Row) -> rusqlite::Result<Result<SessionInfo>> {
 /// would break its signature, and keeping the block count keeps the stored
 /// items in line with the history. Returns whether anything changed.
 pub(crate) fn redact_content(content: &mut [Content], phrase: &str) -> bool {
-    fn replace(s: &mut String, phrase: &str) -> bool {
-        let hit = s.contains(phrase);
-        if hit {
-            *s = s.replace(phrase, MASK);
-        }
-        hit
-    }
-    fn walk(v: &mut serde_json::Value, phrase: &str) -> bool {
-        match v {
-            serde_json::Value::String(s) => replace(s, phrase),
-            serde_json::Value::Array(a) => a.iter_mut().fold(false, |h, v| walk(v, phrase) | h),
-            serde_json::Value::Object(o) => o.values_mut().fold(false, |h, v| walk(v, phrase) | h),
-            _ => false,
-        }
-    }
     let mut changed = false;
     for c in content.iter_mut() {
         changed |= match c {
@@ -1481,12 +1487,63 @@ pub(crate) fn redact_content(content: &mut [Content], phrase: &str) -> bool {
             }
             Content::Text { text } | Content::SystemNote { text } => replace(text, phrase),
             Content::UserNote { title, text, .. } => replace(title, phrase) | replace(text, phrase),
-            Content::ToolUse { input, .. } => walk(input, phrase),
+            Content::ToolUse { input, .. } => redact_value(input, phrase),
             Content::ToolResult { content, .. } => replace(content, phrase),
             _ => false,
         };
     }
     changed
+}
+
+fn replace(s: &mut String, phrase: &str) -> bool {
+    let hit = s.contains(phrase);
+    if hit {
+        *s = s.replace(phrase, MASK);
+    }
+    hit
+}
+
+/// Replaces `phrase` with `MASK` in the strings of `v`, not in object keys.
+pub(crate) fn redact_value(v: &mut serde_json::Value, phrase: &str) -> bool {
+    use serde_json::Value;
+    match v {
+        Value::String(s) => replace(s, phrase),
+        Value::Array(a) => (a.iter_mut()).fold(false, |hit, v| redact_value(v, phrase) | hit),
+        Value::Object(o) => (o.values_mut()).fold(false, |hit, v| redact_value(v, phrase) | hit),
+        _ => false,
+    }
+}
+
+/// `redact_value` for a JSON column; `escaped` is `phrase` as in JSON.
+/// Returns the changed rows' sessions, from the column `id`.
+fn redact_json(
+    tx: &rusqlite::Transaction,
+    table: &str,
+    id: &str,
+    column: &str,
+    phrase: &str,
+    escaped: &str,
+) -> Result<Vec<SessionId>> {
+    let mut select = tx.prepare(&format!(
+        "SELECT rowid, {id}, {column} FROM {table} WHERE instr({column}, ?1) > 0"
+    ))?;
+    let mut changed = vec![];
+    let mut rows = select.query([escaped])?;
+    while let Some(r) = rows.next()? {
+        let mut value = serde_json::from_str(r.get_ref(2)?.as_str()?)?;
+        if redact_value(&mut value, phrase) {
+            changed.push((r.get::<_, i64>(0)?, r.get(1)?, value.to_string()));
+        }
+    }
+    let mut update = tx.prepare(&format!(
+        "UPDATE {table} SET {column} = ?2 WHERE rowid = ?1"
+    ))?;
+    let mut ids = vec![];
+    for (row, id, json) in changed {
+        update.execute(params![row, json])?;
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 /// Text and tool calls of a message, for search. Thinking and tool output
@@ -1773,8 +1830,34 @@ pub(crate) mod tests {
             )
             .await
             .unwrap();
+        let blocks = vec![Content::text("s3cr\"et")];
+        store.save_api_thinking("k".into(), blocks).await.unwrap();
+        let more = r#"
+            UPDATE sessions SET extension_state = '{"s3cr\"et": 1, "x": ["s3cr\"et"]}';
+            UPDATE items SET display = '{"terminal": "s3cr\"et"}' WHERE seq = 0;
+            INSERT INTO api_runs (id, session_id, user, status, output, result, text, error, created_at)
+                VALUES ('r', 's', 'u', 'done', '["s3cr\"et"]', '"s3cr\"et"', 's3cr"et', 's3cr"et', 0);
+            INSERT INTO messages (session_id, seq, epoch, role, content, text, created_at)
+                VALUES ('s', 0, 0, 'user', '["s3cr\"et"]', 's3cr"et', 0);"#;
+        store
+            .call(move |c| Ok(c.execute_batch(more)?))
+            .await
+            .unwrap();
 
         assert_eq!(store.redact("s3cr\"et").await.unwrap(), (5, 1));
+        let left: String = store
+            .call(|c| {
+                let sql = "SELECT extension_state || display || output || result || r.text || error
+                        || m.content || m.text || (SELECT count(*) FROM api_thinking)
+                    FROM sessions s, items i, api_runs r, messages m WHERE i.seq = 0";
+                Ok(c.query_row(sql, [], |r| r.get(0))?)
+            })
+            .await
+            .unwrap();
+        // Keys stay, their owner looks for them.
+        assert_eq!(left.matches("s3cr").count(), 1, "{left}");
+        assert_eq!(left.matches(MASK).count(), 8, "{left}");
+        assert!(left.ends_with('0'), "{left}");
         let all = store.messages(&id).await.unwrap();
         let json =
             serde_json::to_string(&all.iter().map(|m| &m.message).collect::<Vec<_>>()).unwrap();

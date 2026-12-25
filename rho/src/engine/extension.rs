@@ -940,6 +940,13 @@ impl Context {
         self.0.stored.lock().unwrap().clone()
     }
 
+    /// For `/redact`: replaces `phrase` in the stored values.
+    pub(crate) fn redact_stored(&self, phrase: &str) {
+        for value in self.0.stored.lock().unwrap().values_mut() {
+            crate::store::redact_value(value, phrase);
+        }
+    }
+
     pub(crate) fn restore_stored(&self, values: serde_json::Map<String, Value>) {
         *self.0.stored.lock().unwrap() = values;
         let saved: Vec<PathBuf> = self.stored(SAVED_GRANTS).unwrap_or_default();

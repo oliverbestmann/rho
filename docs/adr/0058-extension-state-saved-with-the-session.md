@@ -32,7 +32,7 @@ reloading the web tab, a reconnect). Switches like `/go:check` and
   restarts. Sandbox grants are still not stored (ADR 0012).
 - Sessions saved before this change resume with no values: the go check
   is on and git mutations ask again.
-- `/redact` does not look at `extension_state`.
+- `/redact` masks the phrase in the values, not in the keys (since 2026-12-25).
 
 Code: `Context::stored` / `set_stored` in `rho/src/extension.rs`,
 `rho/src/store.rs`, `rho/src/agent/persist.rs`, `agent/src/go_check.rs`,

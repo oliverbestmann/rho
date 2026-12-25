@@ -23,11 +23,13 @@ session mutably and writes rows only the core may write.
   block containing the phrase is dropped: its signature covers the text. A
   message left empty gets the marker as text.
 - `Store::redact` updates all sessions in the database, all epochs and
-  titles, and sets `updated_at` so `History` re-indexes them.
+  titles, and sets `updated_at` so `History` re-indexes them. It also covers
+  live output, `extension_state` (string values, not keys), API runs and the
+  old `messages` table, and deletes stored API thinking with the phrase.
 - Then the core runs the `redact` command of every extension (not only the
   first that answers) and shows all replies. (Since ADR 0053 it runs the
-  `redact` hook instead.) `History` drops the index of
-  matching sessions, `Memory` deletes matching memories.
+  `redact` hook instead.) `History` indexes the
+  changed sessions again from their start, `Memory` deletes matching memories.
 - Every write runs with `secure_delete` and ends with
   `wal_checkpoint(TRUNCATE)`; the FTS index is optimized. Old text does not
   linger in free pages or the WAL.
