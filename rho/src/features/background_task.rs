@@ -20,10 +20,12 @@ use futures::future::AbortHandle;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
 pub const BACKGROUND_TASK: ToolName = ToolName::from_static("BackgroundTask");
 const TAIL_LINES: usize = 10;
+/// Longer lines are cut into several, so output without newlines stays small.
+const MAX_LINE: u64 = 4096;
 
 crate::id_type! {
     /// A background task's id, unique within its session.
@@ -301,7 +303,10 @@ async fn collect(stream: Option<impl AsyncRead + Unpin>, tail: &Mutex<VecDeque<S
     let Some(stream) = stream else { return };
     let mut reader = BufReader::new(stream);
     let mut buf = Vec::new();
-    while let Ok(n) = reader.read_until(b'\n', &mut buf).await
+    while let Ok(n) = (&mut reader)
+        .take(MAX_LINE)
+        .read_until(b'\n', &mut buf)
+        .await
         && n > 0
     {
         let line = String::from_utf8_lossy(&buf)
@@ -477,6 +482,16 @@ mod tests {
         // Without a description, the command titles the task.
         assert_eq!(*notices.1.lock().unwrap(), [vec![cmd], vec![]]);
         wait_for(|| !ctx.kept_alive()).await;
+    }
+
+    #[tokio::test]
+    async fn endless_lines_are_cut() {
+        let tail = Tail::default();
+        let output = [vec![b'x'; 1 << 20], b"\nend\n".to_vec()].concat();
+        collect(Some(&output[..]), &tail).await;
+        let tail = tail.lock().unwrap();
+        assert!(tail.iter().all(|line| line.len() <= MAX_LINE as usize));
+        assert_eq!(tail.back().unwrap(), "end");
     }
 
     #[tokio::test]
