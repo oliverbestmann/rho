@@ -287,6 +287,19 @@ fn cache_last<T>(blocks: &mut [Cached<T>]) {
     }
 }
 
+/// The API rejects a message that ends with thinking, which an answer cut off
+/// by its token limit does.
+fn without_last_thinking(content: &[Content]) -> &[Content] {
+    let thinking = |c: &Content| {
+        matches!(
+            c,
+            Content::Thinking { .. } | Content::RedactedThinking { .. }
+        )
+    };
+    let end = content.iter().rposition(|c| !thinking(c));
+    &content[..end.map_or(0, |i| i + 1)]
+}
+
 pub fn build_body(request: &Request) -> Body<'_> {
     let mut system: Vec<_> = [IDENTITY]
         .into_iter()
@@ -300,13 +313,13 @@ pub fn build_body(request: &Request) -> Body<'_> {
         .iter()
         .map(|m: &Message| WireMessage {
             role: m.role,
-            content: m
-                .content
+            content: without_last_thinking(&m.content)
                 .iter()
                 .filter(|c| !crate::openai::is_reasoning(c))
                 .map(|c| Cached::new(c.into()))
                 .collect(),
         })
+        .filter(|m| !m.content.is_empty())
         .collect();
     if let Some(last) = messages.last_mut().filter(|m| m.role == Role::User) {
         cache_last(&mut last.content);
@@ -890,6 +903,31 @@ mod tests {
 
         let body = wire(&request("claude-opus-4-8", Thinking::Off));
         assert!(body.get("thinking").is_none() && body.get("output_config").is_none());
+    }
+
+    #[test]
+    fn messages_do_not_end_with_thinking() {
+        let thinking = || Content::Thinking {
+            thinking: "hmm".into(),
+            signature: "sig".into(),
+        };
+        let mut req = request("claude-opus-4-8", Thinking::Medium);
+        let answer = |content| Message {
+            role: Role::Assistant,
+            content,
+        };
+        req.messages = vec![
+            answer(vec![thinking(), Content::text("a"), thinking()]),
+            answer(vec![
+                thinking(),
+                Content::RedactedThinking { data: "xx".into() },
+            ]),
+        ];
+        let body = wire(&req);
+        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        let blocks = body["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[1]["text"], "a");
     }
 
     #[test]
