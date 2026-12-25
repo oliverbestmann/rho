@@ -82,7 +82,8 @@ export class SessionState {
     this.at = undefined;
     switch (u.sessionUpdate) {
       case 'user_message_chunk':
-        this.chunk('user', u.content, at);
+        // rho marks where a message starts; images it adds to one follow.
+        this.chunk('user', u.content, at, rhoMeta(u._meta)?.['start'] === true);
         break;
       case 'agent_message_chunk': {
         // A note comes whole, in one chunk: never merged with its neighbors.
@@ -153,19 +154,15 @@ export class SessionState {
     }
   }
 
-  /** A prompt sent by this client; rho echoes it only to the other clients. */
-  addUser(text: string) {
-    this.add('user', text);
-  }
-
-  private add(kind: 'user', text: string) {
-    this.entries.update((e) => [...e, { kind, text: signal(text) }]);
-  }
-
-  private chunk(kind: 'user' | 'agent' | 'thought', content: acp.ContentBlock, at?: number) {
+  private chunk(
+    kind: 'user' | 'agent' | 'thought',
+    content: acp.ContentBlock,
+    at?: number,
+    start = false,
+  ) {
     const text = blockText(content);
     const last = this.entries().at(-1);
-    if (last?.kind === kind) last.text.update((t) => t + text);
+    if (last?.kind === kind && !start) last.text.update((t) => t + text);
     else {
       const turn = kind === 'agent' ? signal<TurnUsage | undefined>(undefined) : undefined;
       this.entries.update((e) => [...e, { kind, text: signal(text), at, turn }]);

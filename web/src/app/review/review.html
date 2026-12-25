@@ -45,16 +45,16 @@
 @if (files().length) {
   <footer animate.enter="rise-enter">
     @if (ask()) {
-      <button matButton="outlined" (click)="send()">
+      <button matButton="outlined" [disabled]="sending()" (click)="send()">
         Request changes
         @if (count()) {
           ({{ count() }})
         }
       </button>
-      <button matButton="filled" (click)="approve()">Approve</button>
+      <button matButton="filled" [disabled]="sending()" (click)="approve()">Approve</button>
     } @else {
       <span class="answered">Already answered</span>
-      <button matButton="filled" [disabled]="!count()" (click)="send()">
+      <button matButton="filled" [disabled]="!count() || sending()" (click)="send()">
         Send comments ({{ count() }})
       </button>
     }

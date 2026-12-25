@@ -14,6 +14,7 @@ use crate::engine::agent::Agent;
 use super::State;
 use super::frontend::{Cursor, To};
 use super::load::{Opened, Replay, open_stored, ready};
+use super::update::reload_update;
 
 pub(super) const COMMAND: &str = "session:join";
 
@@ -48,8 +49,8 @@ pub(super) async fn join(
 
 /// Makes `sid` an alias of `target` in the store and the hub, ends the
 /// session `sid` was, and opens `target` for the connection with a full
-/// replay. Other connections that look at `sid` lose it until they load it
-/// again.
+/// replay. Other connections that look at `sid` lose it and are told to load
+/// it again.
 async fn open_joined(
     agent: &Arc<Agent>,
     state: &Arc<State>,
@@ -88,6 +89,8 @@ async fn open_joined(
         };
         let joined = SessionId::new(info.id.as_str());
         state.hub.alias(sid, &joined);
+        let others = To::Except(state.conn);
+        entry.frontend.send_update(reload_update(), others);
         (info, joined)
     };
     // The last reference: the session ends here.

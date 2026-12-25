@@ -23,7 +23,7 @@ interface Session {
   options: acp.SessionConfigOption[];
   updates: acp.SessionUpdate[];
   running: boolean;
-  queue: { id: number; text: string }[];
+  queue: { id: number; text: string; first?: boolean }[];
   /** Background tasks with their last output line, which rho only sends on `_rho/tasks`. */
   tasks: RunningTask[];
   /** Prompts steered into the running turn, shown at its next step. */
@@ -121,8 +121,20 @@ class World {
     this.state(s, { queue });
   }
 
-  enqueue(s: Session, text: string) {
-    this.setQueue(s, [...s.queue, { id: ++this.seq, text }]);
+  enqueue(s: Session, text: string, first = false) {
+    const item = { id: ++this.seq, text, first };
+    this.setQueue(s, first ? [item, ...s.queue] : [...s.queue, item]);
+  }
+
+  /** A turn, or the note that answers a command. */
+  async prompt(s: Session, text: string, from?: Connection): Promise<acp.StopReason> {
+    if (!text.startsWith('/')) return this.turn(s, text, undefined, 1, from);
+    this.emit(s, {
+      sessionUpdate: 'agent_message_chunk',
+      content: { type: 'text', text: `**/${text.slice(1).split(' ')[0]}**\n\nDone (mock).` },
+      _meta: { rho: { note: true } },
+    });
+    return 'end_turn';
   }
 
   /** Runs a turn for `prompt`, then the queued prompts; resolves with the stop reason. */
@@ -147,7 +159,7 @@ class World {
     s.info = { ...s.info, _meta: { rho: { ...rhoOf(s.info), unread: true } } };
     this.setRunning(s, false);
     // rho holds its queue after a stop.
-    const next = reason === 'end_turn' ? s.queue[0] : undefined;
+    const next = reason === 'end_turn' || s.queue[0]?.first ? s.queue[0] : undefined;
     if (next) {
       this.setQueue(s, s.queue.slice(1));
       void this.turn(s, next.text);
@@ -460,15 +472,7 @@ class Connection {
         const text = ((params['prompt'] as acp.ContentBlock[]) ?? [])
           .map((b) => (b.type === 'text' ? b.text : ''))
           .join('');
-        if (text.startsWith('/')) {
-          w.emit(s, {
-            sessionUpdate: 'agent_message_chunk',
-            content: { type: 'text', text: `**/${text.slice(1).split(' ')[0]}**\n\nDone (mock).` },
-            _meta: { rho: { note: true } },
-          });
-          return { stopReason: 'end_turn' };
-        }
-        return { stopReason: await w.turn(s, text, undefined, 1, this) };
+        return { stopReason: await w.prompt(s, text, this) };
       }
       case 'session/set_config_option': {
         const s = this.session(params);
@@ -480,9 +484,9 @@ class Connection {
       case '_rho/queue': {
         const s = this.session(params);
         const text = params['text'] as string;
-        if (!s.running) void w.turn(s, text);
+        if (!s.running) void w.prompt(s, text);
         else if (params['steer']) s.steered.push(text);
-        else w.enqueue(s, text);
+        else w.enqueue(s, text, !!params['first']);
         return {};
       }
       case '_rho/unqueue': {
@@ -494,6 +498,10 @@ class Connection {
           s.queue.filter((q) => q !== item),
         );
         if (params['steer']) s.steered.push(item.text);
+        if (params['now']) {
+          w.setQueue(s, [{ ...item, first: true }, ...s.queue]);
+          s.stop?.abort();
+        }
         return {};
       }
       case 'session/close':
@@ -615,7 +623,11 @@ function rhoOf(info: { _meta?: Json | null }) {
 }
 
 function userChunk(text: string): acp.SessionUpdate {
-  return { sessionUpdate: 'user_message_chunk', content: { type: 'text', text } };
+  return {
+    sessionUpdate: 'user_message_chunk',
+    content: { type: 'text', text },
+    _meta: { rho: { start: true } },
+  };
 }
 
 /** Text in pieces of a few words, like a model streams it. */

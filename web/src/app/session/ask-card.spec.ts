@@ -82,6 +82,8 @@ describe('AskCard', () => {
 
   it('turns plan comments into Request changes', async () => {
     localStorage.clear();
+    const rejectWith = vi.fn().mockResolvedValue(true);
+    TestBed.configureTestingModule({ providers: [{ provide: Acp, useValue: { rejectWith } }] });
     const answer = vi.fn();
     const { el, stable } = await render(
       {
@@ -120,13 +122,16 @@ describe('AskCard', () => {
     expect(el.querySelector('.comment-text')?.textContent).toBe('why?');
     const request = footerButtons().find((b) => b.textContent?.includes('Request changes (1)'))!;
     request.click();
-    expect(answer).toHaveBeenCalledWith({ outcome: { outcome: 'selected', optionId: 'reject' } });
+    await stable();
+    const comments = expect.stringMatching(/> 2\. two\n\nwhy\?$/);
+    expect(rejectWith).toHaveBeenCalledWith(expect.objectContaining({ answer }), comments);
+    expect(localStorage.length).toBe(0);
   });
 
   it('steers plan comments in before an approval', async () => {
     localStorage.clear();
-    const steer = vi.fn(() => Promise.resolve());
-    TestBed.configureTestingModule({ providers: [{ provide: Acp, useValue: { steer } }] });
+    const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    TestBed.configureTestingModule({ providers: [{ provide: Acp, useValue: { send } }] });
     const answer = vi.fn();
     const { el, stable } = await render(
       {
@@ -156,13 +161,21 @@ describe('AskCard', () => {
     area.value = 'carefully';
     area.dispatchEvent(new Event('input'));
     await stable();
-    footerButtons()
-      .find((b) => b.textContent?.includes('Approve'))!
-      .click();
+    const approve = () =>
+      footerButtons()
+        .find((b) => b.textContent?.includes('Approve'))!
+        .click();
+    approve();
     await stable();
-    expect(steer).toHaveBeenCalledWith(
+    // rho did not take them: neither the comments nor the question are gone.
+    expect(answer).not.toHaveBeenCalled();
+    expect(el.querySelector('textarea')?.value).toBe('carefully');
+    approve();
+    await stable();
+    expect(send).toHaveBeenLastCalledWith(
       's',
       expect.stringMatching(/approved[\s\S]*> Do it\.\n\ncarefully$/),
+      { steer: true },
     );
     expect(answer).toHaveBeenCalledWith({ outcome: { outcome: 'selected', optionId: 'allow' } });
   });

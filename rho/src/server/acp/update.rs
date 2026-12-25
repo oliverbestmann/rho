@@ -157,6 +157,14 @@ pub(super) fn reset_update() -> SessionUpdate {
     )
 }
 
+/// `_meta.rho.reload`: the session moved or joined another one, so the client
+/// does not view it anymore and has to load it again.
+pub(super) fn reload_update() -> SessionUpdate {
+    SessionUpdate::SessionInfoUpdate(
+        SessionInfoUpdate::new().meta(meta(serde_json::json!({ "rho": { "reload": true } }))),
+    )
+}
+
 /// `_meta.rho.api_run`: a run of the API is active, see `AcpFrontend::set_api_run`.
 pub(super) fn api_run_update(on: bool) -> SessionUpdate {
     SessionUpdate::SessionInfoUpdate(

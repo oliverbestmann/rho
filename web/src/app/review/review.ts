@@ -80,6 +80,7 @@ export class Review {
 
   protected readonly comments = drafts(() => `rho.review-comments.${this.id()}.${this.callId()}`);
   protected readonly count = computed(() => written(this.comments()).length);
+  protected readonly sending = signal(false);
   /** The line with the open comment box, by `lineKey`. */
   protected readonly selected = signal<string | undefined>(undefined);
   protected readonly OVERALL = OVERALL;
@@ -94,22 +95,35 @@ export class Review {
     if (!ask || !allow) return;
     // Sent first, so the model gets them with the approval.
     if (this.count()) {
-      await this.acp.steer(
-        this.id(),
-        `I approved the changes, with comments:\n\n${this.message()}`,
-      );
+      const text = `I approved the changes, with comments:\n\n${this.message()}`;
+      if (!(await this.sent(this.acp.send(this.id(), text, { steer: true })))) return;
     }
     ask.answer({ outcome: { outcome: 'selected', optionId: allow.optionId } });
     this.done();
   }
 
   /** Request changes while the call waits, else send the comments as a prompt. */
-  protected send() {
+  protected async send() {
     const ask = this.ask();
-    const text = this.message();
-    if (ask) void this.acp.rejectWith(ask, text);
-    else if (this.count()) void this.acp.send(this.id(), text);
+    if (this.count()) {
+      const text = this.message();
+      const sending = ask ? this.acp.rejectWith(ask, text) : this.acp.send(this.id(), text);
+      if (!(await this.sent(sending))) return;
+    } else if (ask) {
+      const reject = ask.request.options.find((o) => o.kind.startsWith('reject'));
+      if (!reject) return;
+      ask.answer({ outcome: { outcome: 'selected', optionId: reject.optionId } });
+    }
     this.done();
+  }
+
+  /** Whether rho took the comments; they stay if not. */
+  private async sent(sending: Promise<boolean>) {
+    this.sending.set(true);
+    const sent = await sending;
+    this.sending.set(false);
+    if (sent) this.comments.set({});
+    return sent;
   }
 
   private message() {
@@ -117,7 +131,6 @@ export class Review {
   }
 
   private done() {
-    this.comments.set({});
     void this.router.navigate(['../..'], { relativeTo: this.route });
   }
 }

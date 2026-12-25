@@ -13,9 +13,10 @@ comments with a permission answer.
 ## Decision
 
 - Comments go back as the user's next prompt. The web client answers the
-  pending permission request with its reject option, waits for the turn to
-  end, and sends one markdown message that quotes each commented block or
-  line with its comment.
+  pending permission request with its reject option and sends one markdown
+  message that quotes each commented block or line with its comment. It
+  queues the message first, to run next (ADR 0062), so a lost connection
+  loses neither.
 - Approve with comments: the client first sends them with
   `_rho/queue {steer: true}`, then approves. The daemon shows them as a
   user message (a "Comment" note at first) and puts them into the

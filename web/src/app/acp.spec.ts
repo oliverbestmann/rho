@@ -1,9 +1,8 @@
 import { computed } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import * as acp from '@agentclientprotocol/sdk';
-import { Acp, errorText } from './acp';
+import { Acp, errorText, PermissionAsk } from './acp';
 import { Settings } from './settings';
-import { HistoryDb } from './session/history-db';
 import { MatSnackBar } from '@angular/material/snack-bar';
 
 describe('Acp.session', () => {
@@ -81,15 +80,35 @@ describe('Acp session lookup', () => {
     });
   });
 
-  it('fails for a session rho does not list', async () => {
-    const request = vi.fn().mockResolvedValue({ sessions: [] });
+  it('asks rho for a session that is not in the list', async () => {
+    const request = vi.fn(async (method: string) => {
+      if (method === acp.methods.agent.session.load) throw new Error('no such session');
+      return { sessions: [] };
+    });
     const agent = { request } as unknown as acp.ClientContext;
     const a = TestBed.inject(Acp);
     TestBed.tick(); // the connecting effect, which starts with an empty cache
 
     const opened = a.session(agent, 's');
-    await vi.waitFor(() => expect(opened.error()).toBe('Unknown session'));
+    await vi.waitFor(() => expect(opened.error()).toBe('no such session'));
     expect(opened.loading()).toBe(false);
+  });
+
+  it('loads again when another client moved the session', async () => {
+    const request = vi.fn().mockResolvedValue({ configOptions: [] });
+    const agent = { request } as unknown as acp.ClientContext;
+    const a = TestBed.inject(Acp);
+    TestBed.tick(); // the connecting effect, which starts with an empty cache
+    a.remember({ sessionId: 's', cwd: '/x' });
+    const opened = computed(() => a.session(agent, 's'));
+    const first = opened();
+    await vi.waitFor(() => expect(first.loading()).toBe(false));
+    const reload = { sessionUpdate: 'session_info_update', _meta: { rho: { reload: true } } };
+    (a as unknown as { update(n: unknown): void }).update({ sessionId: 's', update: reload });
+    expect(opened()).not.toBe(first);
+    expect(opened().state).toBe(first.state);
+    await vi.waitFor(() => expect(opened().loading()).toBe(false));
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -291,12 +310,10 @@ describe('Acp reconnect policy', () => {
 });
 
 describe('Acp prompts', () => {
-  /** An Acp with a loaded session `s`; prompts never end. */
+  /** An Acp with a loaded session `s`. */
   async function setup() {
-    const request = vi.fn((method: string) =>
-      method === acp.methods.agent.session.prompt
-        ? new Promise(() => {})
-        : Promise.resolve({ configOptions: [] }),
+    const request = vi.fn((_method: string, _params?: unknown) =>
+      Promise.resolve<unknown>({ configOptions: [] }),
     );
     const agent = { request, notify: vi.fn() } as unknown as acp.ClientContext;
     const a = TestBed.inject(Acp);
@@ -308,26 +325,59 @@ describe('Acp prompts', () => {
     return { a, request, opened };
   }
 
-  it('shows a prompt but not a known command', async () => {
-    const { a, opened } = await setup();
-    opened.state.commands.set([{ name: 'usage', description: '' }]);
-    void a.prompt('s', '/usage');
-    void a.prompt('s', '/other x');
-    void a.prompt('s', 'hi /usage');
-    const users = opened.state.entries().filter((e) => e.kind === 'user');
-    expect(users.map((e) => (e.kind === 'user' ? e.text() : ''))).toEqual([
-      '/other x',
-      'hi /usage',
-    ]);
+  it('sends through the queue of rho and says whether rho took it', async () => {
+    const { a, request, opened } = await setup();
+    const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+    expect(await a.send('s', 'two')).toBe(true);
+    expect(request).toHaveBeenLastCalledWith('_rho/queue', { sessionId: 's', text: 'two' });
+    await a.send('s', 'three', { steer: true });
+    const steered = { sessionId: 's', text: 'three', steer: true };
+    expect(request).toHaveBeenLastCalledWith('_rho/queue', steered);
+    // rho answers it on this connection, so it cannot wait in the queue.
+    await a.send('s', '/cwd:change /x');
+    expect(request).toHaveBeenLastCalledWith(acp.methods.agent.session.prompt, {
+      sessionId: 's',
+      prompt: [{ type: 'text', text: '/cwd:change /x' }],
+    });
+    // Shown when rho sends it, as to every client.
+    expect(opened.state.entries()).toEqual([]);
+
+    expect(open).not.toHaveBeenCalled();
+    request.mockRejectedValueOnce(new Event('error'));
+    expect(await a.send('s', 'four')).toBe(false);
+    expect(open).toHaveBeenLastCalledWith('Connection lost', 'OK');
+    a.agent.set(undefined);
+    expect(await a.send('s', 'five')).toBe(false);
+    expect(open).toHaveBeenLastCalledWith('Not connected', 'OK');
   });
 
-  it('shows the image that rho adds to a sent prompt with its text', async () => {
-    const { a, opened } = await setup();
-    void a.prompt('s', 'look');
-    const image = { type: 'image' as const, mimeType: 'image/png', data: 'AA' };
-    opened.state.apply({ sessionUpdate: 'user_message_chunk', content: image });
-    const user = opened.state.entries().at(-1)!;
-    expect(user.kind === 'user' && user.text()).toMatch(/^look\s+!\[image\]\(data:image/);
+  it('rejects with comments only if rho took them, and before the turn ends', async () => {
+    const { a, request } = await setup();
+    const answer = vi.fn();
+    const options = [{ optionId: 'no', kind: 'reject_once', name: 'No' }];
+    const ask = { sessionId: 's', request: { options }, answer } as unknown as PermissionAsk;
+    request.mockRejectedValueOnce(new Event('error'));
+    expect(await a.rejectWith(ask, 'fix it')).toBe(false);
+    expect(answer).not.toHaveBeenCalled();
+    expect(await a.rejectWith(ask, 'fix it')).toBe(true);
+    const params = { sessionId: 's', text: 'fix it', first: true };
+    expect(request).toHaveBeenLastCalledWith('_rho/queue', params);
+    expect(answer).toHaveBeenCalledWith({ outcome: { outcome: 'selected', optionId: 'no' } });
+  });
+
+  it('asks for an image once rho has the session open', async () => {
+    const { a, request, opened } = await setup();
+    opened.loading.set(true);
+    const image = a.image('s', 'rho-image:1');
+    TestBed.tick();
+    expect(request).not.toHaveBeenCalledWith('_rho/image', expect.anything());
+    opened.loading.set(false);
+    TestBed.tick();
+    await image;
+    expect(request).toHaveBeenLastCalledWith('_rho/image', {
+      sessionId: 's',
+      uri: 'rho-image:1',
+    });
   });
 
   it('uploads a file and returns its path', async () => {
@@ -356,35 +406,6 @@ describe('Acp prompts', () => {
     expect(inner.infos.get('s')?.cwd).toBe('/y');
   });
 
-  it('keeps the echo of its own prompt as the prompt', async () => {
-    const { a, opened } = await setup();
-    const inner = a as unknown as {
-      history: HistoryDb;
-      update(n: acp.SessionNotification): void;
-    };
-    const record = vi.spyOn(inner.history, 'record');
-    void a.prompt('s', 'hi');
-    const cursor = { transcript: 't', entry: 4, len: 0 };
-    const echo = { sessionUpdate: 'session_info_update' } as const;
-    inner.update({ sessionId: 's', update: echo, _meta: { rho: { cursor } } });
-    const prompt = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'hi' } };
-    expect(record).toHaveBeenLastCalledWith(expect.any(String), prompt, cursor);
-    // Once per block: a later empty update stays as it is.
-    inner.update({ sessionId: 's', update: echo, _meta: { rho: { cursor } } });
-    expect(record).toHaveBeenLastCalledWith(expect.any(String), echo, cursor);
-    expect(opened.state.entries().filter((e) => e.kind === 'user')).toHaveLength(1);
-  });
-
-  it('queues and unqueues in rho', async () => {
-    const { a, request } = await setup();
-    expect(await a.enqueue('s', 'two')).toBe(true);
-    request.mockRejectedValueOnce(new Error('refused'));
-    expect(await a.enqueue('s', '/cwd:change /x')).toBe(false);
-    await a.unqueue('s', 7);
-    expect(request).toHaveBeenCalledWith('_rho/queue', { sessionId: 's', text: 'two' });
-    expect(request).toHaveBeenCalledWith('_rho/unqueue', { sessionId: 's', id: 7 });
-  });
-
   it('counts ended turns', async () => {
     const { a } = await setup();
     const update = (running: boolean) =>
@@ -399,34 +420,16 @@ describe('Acp prompts', () => {
     expect(a.turnsEnded()).toBe(1);
   });
 
-  it('steers a queued prompt with one request', async () => {
+  it('steers a queued prompt or sends it now with one request', async () => {
     const { a, request } = await setup();
     await a.steerQueued('s', 7);
-    expect(request).toHaveBeenCalledWith('_rho/unqueue', { sessionId: 's', id: 7, steer: true });
-  });
-
-  it('sends a queued prompt now: unqueue, stop, prompt once the turn ended', async () => {
-    const { a, request, opened } = await setup();
-    opened.state.running.set(true);
-    const sent = a.sendNow('s', 7, 'two');
-    await vi.waitFor(() =>
-      expect(a.agent()!.notify).toHaveBeenCalledWith(acp.methods.agent.session.cancel, {
-        sessionId: 's',
-      }),
-    );
-    expect(request).toHaveBeenCalledWith('_rho/unqueue', { sessionId: 's', id: 7 });
-    TestBed.tick();
-    expect(request).not.toHaveBeenCalledWith(acp.methods.agent.session.prompt, expect.anything());
-
-    opened.state.running.set(false);
-    TestBed.tick();
-    await vi.waitFor(() =>
-      expect(request).toHaveBeenCalledWith(acp.methods.agent.session.prompt, {
-        sessionId: 's',
-        prompt: [{ type: 'text', text: 'two' }],
-      }),
-    );
-    void sent;
+    expect(request).toHaveBeenLastCalledWith('_rho/unqueue', {
+      sessionId: 's',
+      id: 7,
+      steer: true,
+    });
+    await a.sendNow('s', 7);
+    expect(request).toHaveBeenLastCalledWith('_rho/unqueue', { sessionId: 's', id: 7, now: true });
   });
 });
 
@@ -477,7 +480,7 @@ describe('Acp earlier tasks', () => {
     const { params, fork } = await setup();
     expect(await fork()).toEqual({ id: 'f', sent: true });
     expect(params('_rho/fork')).toEqual([{ sessionId: 's', seq: 3 }]);
-    expect(params(prompt)).toEqual([{ sessionId: 'f', prompt: [{ type: 'text', text: 'go on' }] }]);
+    expect(params('_rho/queue')).toEqual([{ sessionId: 'f', text: 'go on' }]);
   });
 
   it('sends nothing if the fork was not made', async () => {

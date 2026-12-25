@@ -45,6 +45,7 @@ import { SessionToolbar } from './session-toolbar';
 import { SettingsSheet } from './settings-sheet';
 import { TaskTab } from './task-tab';
 import { TitlePill } from './title-pill';
+import { Uploads } from './uploads';
 import { placeTitles, Title } from './titles';
 import { Brief, Transcript } from './transcript';
 import { groupSteps } from './step-groups';
@@ -87,11 +88,9 @@ export class Session {
 
   /** Kept in localStorage per session, so it survives a reload. */
   protected readonly draft = linkedSignal(() => localStorage.getItem(draftKey(this.id())) ?? '');
-  /** Attached to the draft, sent as paths in the text (ADR 0101); not kept over a reload. */
-  protected readonly files = linkedSignal<string, Upload[]>({
-    source: this.id,
-    computation: () => [],
-  });
+  /** Attached to the draft, sent as paths in the text (ADR 0101). */
+  private readonly uploads = inject(Uploads);
+  protected readonly files = computed(() => this.uploads.of(this.id()));
 
   protected readonly commands = computed(() => this.shown()?.state.commands() ?? []);
   /** Synchronous, unlike a resource: a session opened before shows at once. */
@@ -160,14 +159,13 @@ export class Session {
 
   /** Sends a prompt so the model goes on where the turn stopped. */
   protected continueTurn() {
-    if (!this.ready()) return;
-    this.prompt('Continue.');
+    if (this.ready() && !this.busy()) void this.prompt('Continue.');
   }
 
   /** Running background tasks, shown as a tab on the composer. */
   protected readonly tasks = computed(() => this.opened()?.state.tasks() ?? []);
 
-  /** Typed while a turn ran; sent after it, see `Acp.prompt`. */
+  /** Typed while a turn ran; sent after it, see `Acp.send`. */
   protected readonly queued = computed(() => this.opened()?.state.queue() ?? []);
 
   protected readonly asks = computed(() =>
@@ -302,31 +300,36 @@ export class Session {
     void this.router.navigate(['/session', taskId(this.id(), seq)]);
   }
 
+  /** Sessions with a prompt that rho did not take yet. */
+  private readonly sending = signal<string[]>([]);
+  /** The prompt is on its way to rho; the composer keeps it until rho has it. */
+  protected readonly busy = computed(() => this.sending().includes(this.id()));
   /** The earlier task gets its first prompt: a fork is made for it. */
-  protected readonly forking = signal(false);
+  protected readonly forking = computed(() => this.busy() && !!this.task());
 
-  /** Sends a prompt to the session; one to an earlier task goes to a new fork, shown instead. */
-  private prompt(text: string) {
+  /**
+   * Sends a prompt to the session; one to an earlier task goes to a new fork,
+   * shown instead. Whether rho has it, or it is the fork's draft.
+   */
+  private async prompt(text: string) {
+    const id = this.id();
     const task = this.task();
-    if (task) void this.continueTask(task.sessionId, task.seq, text);
-    else void this.acp.prompt(this.id(), text);
     this.follow().toEnd();
+    this.sending.update((ids) => [...ids, id]);
+    const sent = task ? await this.continueTask(id, task, text) : await this.acp.send(id, text);
+    this.sending.update((ids) => ids.filter((i) => i !== id));
+    return sent;
   }
 
-  private async continueTask(sessionId: string, seq: number, text: string) {
-    if (this.forking()) return;
-    this.forking.set(true);
-    const from = this.id();
-    const fork = await this.acp.fork(sessionId, seq, text);
-    this.forking.set(false);
-    // The draft is still there to try again.
-    if (!fork) return;
-    localStorage.removeItem(draftKey(from));
+  private async continueTask(id: string, task: { sessionId: string; seq: number }, text: string) {
+    const fork = await this.acp.fork(task.sessionId, task.seq, text);
+    if (!fork) return false;
     if (!fork.sent) localStorage.setItem(draftKey(fork.id), text);
     // The user may have gone elsewhere meanwhile.
-    if (this.destroyed || this.id() !== from) return;
+    if (this.destroyed || this.id() !== id) return true;
     this.sessions.reload();
     void this.router.navigate(['/session', fork.id], { replaceUrl: true });
+    return true;
   }
 
   private destroyed = false;
@@ -342,9 +345,7 @@ export class Session {
   });
 
   /** A turn runs, so a send goes to rho's queue. */
-  protected readonly running = computed(
-    () => this.acp.prompting().has(this.id()) || !!this.opened()?.state.running(),
-  );
+  protected readonly running = computed(() => !!this.opened()?.state.running());
 
   private readonly follow = viewChild.required(FollowEnd);
 
@@ -388,12 +389,13 @@ export class Session {
 
   /** Uploads `files` for the draft; one that fails is dropped. */
   protected upload(files: File[]) {
+    const attached = this.files();
     for (const file of files) {
       const pending: Upload = { file };
-      this.files.update((all) => [...all, pending]);
+      attached.update((all) => [...all, pending]);
       void this.acp.upload(file).then((path) => {
-        // Not there anymore if it was removed or another session is shown.
-        this.files.update((all) =>
+        // Not there anymore if it was removed.
+        attached.update((all) =>
           all.flatMap((f) => (f !== pending ? [f] : path ? [{ ...f, path }] : [])),
         );
       });
@@ -402,26 +404,28 @@ export class Session {
 
   /** Sends the draft, or queues it while a turn runs. */
   protected async send() {
-    const files = this.files();
-    if (files.some((f) => !f.path)) return;
+    const [id, attached, draft] = [this.id(), this.files(), this.draft()];
+    const files = attached();
+    if (this.busy() || files.some((f) => !f.path)) return;
     const paths = files.map((f) => `- \`${f.path}\``).join('\n');
-    const text = [this.draft().trim(), paths && `Uploaded files:\n${paths}`]
-      .filter(Boolean)
-      .join('\n\n');
+    const text = [draft.trim(), paths && `Uploaded files:\n${paths}`].filter(Boolean).join('\n\n');
     if (!this.ready() || !text) return;
-    if (!this.task()) {
-      this.draft.set('');
-      this.files.set([]);
+    // Refused, like `/cwd:change` during a turn, or no connection: it stays in the composer.
+    if (!(await this.prompt(text))) return;
+    attached.update((all) => all.filter((f) => !files.includes(f)));
+    // What was typed meanwhile stays, also if another session or page shows now.
+    const rest = (now: string) => (now.startsWith(draft) ? now.slice(draft.length) : now);
+    if (this.id() === id && !this.destroyed) this.draft.update(rest);
+    else {
+      const key = draftKey(id);
+      const left = rest(localStorage.getItem(key) ?? '');
+      if (left) localStorage.setItem(key, left);
+      else localStorage.removeItem(key);
     }
-    if (!this.running()) return this.prompt(text);
-    const id = this.id();
-    const queued = await this.acp.enqueue(id, text);
-    // Refused, like `/cwd:change`: back to the composer, unless it is in use again.
-    if (!queued && this.id() === id && !this.draft()) this.draft.set(text);
   }
 
   protected sendNow(queued: Queued) {
-    void this.acp.sendNow(this.id(), queued.id, queued.text);
+    void this.acp.sendNow(this.id(), queued.id);
     this.follow().toEnd();
   }
 

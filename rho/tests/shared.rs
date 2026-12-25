@@ -890,6 +890,7 @@ struct Queue {
     session_id: SessionId,
     text: String,
     steer: bool,
+    first: bool,
 }
 
 #[derive(
@@ -900,8 +901,8 @@ struct Queue {
 struct Unqueue {
     session_id: SessionId,
     id: u64,
-    #[serde(default)]
     steer: bool,
+    now: bool,
 }
 
 #[derive(
@@ -914,6 +915,7 @@ fn queue(sid: &SessionId, text: &str) -> Queue {
         session_id: sid.clone(),
         text: text.into(),
         steer: false,
+        first: false,
     }
 }
 
@@ -1071,6 +1073,7 @@ async fn queued_prompts_run_after_the_turn_without_the_client() {
                     session_id: sid.clone(),
                     id,
                     steer: false,
+                    now: false,
                 })
                 .block_task()
                 .await?;
@@ -1223,6 +1226,7 @@ async fn a_queued_prompt_can_be_steered_into_the_running_turn() {
                     session_id: sid.clone(),
                     id,
                     steer: true,
+                    now: false,
                 };
                 cx.send_request(steer).block_task().await?;
                 go.notify_one();
@@ -1241,6 +1245,82 @@ async fn a_queued_prompt_can_be_steered_into_the_running_turn() {
     assert_eq!(queued(&updates), Some(vec![]));
     // Shown like a prompt, also to the connection that steered it.
     assert_eq!(chunks(&updates), ["user: two", "agent: Done."]);
+}
+
+#[tokio::test]
+async fn a_queued_prompt_runs_now_or_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let cwd = dir.path().to_path_buf();
+    let (started, go) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let inner = Scripted::new((0..5).map(|_| answer("Ok.")).collect());
+    let provider = Arc::new(Gated {
+        inner: inner.clone(),
+        started: started.clone(),
+        go: go.clone(),
+    });
+    let agent = agent(provider, &dir.path().join("sessions.db"));
+    let updates = Updates::default();
+    let seen = updates.clone();
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        client!(updates).connect_with(
+            rho::server::acp::agent_in(agent, Arc::new(Hub::default()), false),
+            async |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let sid = cx
+                    .send_request(NewSessionRequest::new(cwd))
+                    .block_task()
+                    .await?
+                    .session_id;
+                cx.send_request(queue(&sid, "one")).block_task().await?;
+                started.notified().await;
+                for text in ["two", "three"] {
+                    cx.send_request(queue(&sid, text)).block_task().await?;
+                }
+                wait_for(|| queued(&seen).is_some_and(|q| q.len() == 2)).await;
+                let now = Unqueue {
+                    session_id: sid.clone(),
+                    id: queued(&seen).unwrap()[1].0,
+                    steer: false,
+                    now: true,
+                };
+                // The second one finds nothing: no turn is stopped twice.
+                cx.send_request(now.clone()).block_task().await?;
+                started.notified().await;
+                cx.send_request(now).block_task().await?;
+                // Held after the stop, but this one goes first.
+                let first = Queue {
+                    first: true,
+                    ..queue(&sid, "four")
+                };
+                cx.send_request(first).block_task().await?;
+                cx.send_notification(CancelNotification::new(sid.clone()))?;
+                started.notified().await;
+                // It ends normally, so the queue goes on.
+                go.notify_one();
+                started.notified().await;
+                go.notify_one();
+                wait_for(|| {
+                    let chunks = chunks(&seen);
+                    chunks.last().is_some_and(|c| c == "agent: Ok.") && chunks.len() == 6
+                })
+                .await;
+                Ok(())
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(prompts(&inner), ["one", "three", "four", "two"]);
+    let updates = updates.lock().unwrap();
+    let starts = updates.iter().filter(|u| {
+        matches!(u, SessionUpdate::UserMessageChunk(c)
+            if c.meta.as_ref().is_some_and(|m| m["rho"]["start"] == true))
+    });
+    assert_eq!(starts.count(), 4);
 }
 
 #[tokio::test]
@@ -1941,6 +2021,16 @@ async fn cwd_commands_move_a_session_and_add_directories() {
     let hub = Arc::new(Hub::default());
 
     let cwd = a.clone();
+    // Another client looks at the session while it moves.
+    let (other_agent, updates) = (agent.clone(), Updates::default());
+    let seen = updates.clone();
+    let rho = move |field: &str| {
+        let updates = seen.lock().unwrap();
+        updates.iter().find_map(|u| match u {
+            SessionUpdate::SessionInfoUpdate(i) => i.meta.as_ref()?["rho"].get(field).cloned(),
+            _ => None,
+        })
+    };
     let (sid, listed) = tokio::time::timeout(
         Duration::from_secs(10),
         Client.v1().connect_with(
@@ -1955,11 +2045,25 @@ async fn cwd_commands_move_a_session_and_add_directories() {
                     .await?
                     .session_id;
                 let send = |text: &str| cx.send_request(prompt(&sid, text)).block_task();
-                send("hi").await?;
-                assert!(send("/cwd:change missing").await.is_err());
-                send("/cwd:add ../extra").await?;
-                assert!(send("/cwd:add ../extra").await.is_err(), "added twice");
-                send("/cwd:change ../b").await?;
+                let other = rho::server::acp::agent_in(other_agent, hub.clone(), false);
+                let other = client!(updates).connect_with(other, async |cx: ConnectionTo<_>| {
+                    cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                        .block_task()
+                        .await?;
+                    // Not saved yet, so this client cannot know where it is.
+                    cx.send_request(LoadSessionRequest::new(sid.clone(), "/"))
+                        .block_task()
+                        .await?;
+                    wait_for(|| rho("cwd").is_some()).await;
+                    send("hi").await?;
+                    assert!(send("/cwd:change missing").await.is_err());
+                    send("/cwd:add ../extra").await?;
+                    assert!(send("/cwd:add ../extra").await.is_err(), "added twice");
+                    send("/cwd:change ../b").await?;
+                    wait_for(|| rho("reload").is_some()).await;
+                    Ok(())
+                });
+                other.await?;
                 // The move cleared it, so it can be added again.
                 send("/cwd:add ../extra").await?;
                 send("/tag:add web").await?;

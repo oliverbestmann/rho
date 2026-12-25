@@ -90,12 +90,11 @@ export class Acp {
   readonly agent = signal<acp.ClientContext | undefined>(undefined);
   /** Permission requests and forms waiting for an answer, over all sessions. */
   readonly asks = signal<Ask[]>([]);
-  /** Sessions with a `session/prompt` from this client still running. */
-  readonly prompting = signal<ReadonlySet<string>>(new Set());
-
   /** Counts the turns that ended in the opened sessions, so lists reload. */
   readonly turnsEnded = signal(0);
 
+  /** Counts the sessions to load again on the same connection, so `session` readers do. */
+  private readonly reloads = signal(0);
   /** Sessions loaded over this connection; rho keeps sending their updates. */
   private readonly opened = new Map<string, Opened>();
   /** Sessions of lost connections to the same server; loading one again sends only what it missed. */
@@ -104,8 +103,6 @@ export class Acp {
   private readonly images = new Map<string, Promise<Image>>();
   /** The transcripts kept in the browser, for reloads (ADR 0074). */
   private readonly history = new HistoryDb();
-  /** Blocks of prompts sent from here: rho answers each with an empty update, kept as the block. */
-  private readonly echoes = new Map<string, acp.ContentBlock[]>();
   /** Updates that came while `earlier` read the kept entries, to apply again. */
   private readonly buffers = new Map<string, acp.SessionNotification[]>();
   /** Entries read from the kept copy, per session; `earlier` reads more. */
@@ -180,9 +177,11 @@ export class Acp {
 
   /**
    * The session, loaded with `session/load` the first time it is asked for
-   * on this connection. Later calls return the same, kept current.
+   * on this connection. Later calls return the same, kept current; another
+   * one after a failed load (`retry`) or when rho moved the session.
    */
   session(agent: acp.ClientContext, sessionId: string): Opened {
+    this.reloads();
     const cached = this.opened.get(sessionId);
     if (cached) return cached;
     const kept = this.kept.get(sessionId);
@@ -196,6 +195,11 @@ export class Acp {
     this.opened.set(sessionId, opened);
     void this.load(agent, opened, sessionId, !kept);
     return opened;
+  }
+
+  /** Loads a session again whose load failed. */
+  retry() {
+    this.reloads.update((n) => n + 1);
   }
 
   /** All sessions, most recently updated first; their directories and titles are kept. */
@@ -248,15 +252,9 @@ export class Acp {
     const { state } = opened;
     // Awaited even when known: `session` runs inside a `computed`, which must not write signals.
     const info = await this.info(agent, sessionId);
-    if (!info) {
-      // Not kept, so the next visit lists again.
-      if (this.opened.get(sessionId) === opened) this.opened.delete(sessionId);
-      opened.error.set('Unknown session');
-      opened.loading.set(false);
-      return;
-    }
-    state.cwd.set(info.cwd);
-    if (!state.title()) state.title.set(info.title ?? undefined);
+    // Not in the list, e.g. without a message yet: rho knows whether it exists, and where.
+    if (info) state.cwd.set(info.cwd);
+    if (!state.title()) state.title.set(info?.title ?? undefined);
     // rho reads an earlier task anew each time, so no copy of it is kept.
     if (restore && !taskOf(sessionId)) {
       const kept = await this.history.load(this.key(sessionId), WINDOW);
@@ -272,7 +270,7 @@ export class Acp {
     await agent
       .request(acp.methods.agent.session.load, {
         sessionId,
-        cwd: info.cwd,
+        cwd: info?.cwd ?? '/',
         mcpServers: [],
         ...(since !== undefined && { _meta: { rho: { since } } }),
       })
@@ -292,7 +290,7 @@ export class Acp {
   /** Shows `WINDOW` more of the entries kept in the browser. */
   async earlier(sessionId: string) {
     const opened = this.opened.get(sessionId);
-    if (!opened || this.buffers.has(sessionId)) return;
+    if (!opened || opened.loading() || this.buffers.has(sessionId)) return;
     const buffer: acp.SessionNotification[] = [];
     this.buffers.set(sessionId, buffer);
     const window = (this.windows.get(sessionId) ?? WINDOW) + WINDOW;
@@ -306,25 +304,25 @@ export class Acp {
   }
 
   /**
-   * Queues a prompt in rho, which sends it after the current turn even when
-   * this client is gone; it starts right away if the session is idle. False
-   * if rho did not take it.
+   * Sends a prompt; whether rho took it, else the caller keeps the text. rho
+   * starts it, or queues it while a turn runs, also when this client is gone.
+   * Every client gets the message from rho, this one too. `steer`: into the
+   * running turn, the model gets it with the next tool results. `first`: next
+   * after the running turn, even if that is stopped.
    */
-  async enqueue(sessionId: string, text: string) {
-    return this.extRequest('_rho/queue', { sessionId, text });
-  }
-
-  /**
-   * Sends `text` into the running turn: the model gets it with the next tool
-   * results. Starts a turn if the session is idle.
-   */
-  async steer(sessionId: string, text: string) {
-    await this.extRequest('_rho/queue', { sessionId, text, steer: true });
+  async send(sessionId: string, text: string, how: { steer?: true; first?: true } = {}) {
+    // These answer the connection that sent them, so they cannot wait in the queue.
+    const command = /^\s*\/(cwd:(change|add)|session:join)(\s|$)/.test(text);
+    if (command && !this.opened.get(sessionId)?.state.running()) {
+      const prompt = [{ type: 'text', text }];
+      return this.request(acp.methods.agent.session.prompt, { sessionId, prompt });
+    }
+    return this.request('_rho/queue', { sessionId, text, ...how });
   }
 
   /** Removes a queued prompt; one that started already is not an error. */
   async unqueue(sessionId: string, id: number) {
-    await this.extRequest('_rho/unqueue', { sessionId, id });
+    await this.request('_rho/unqueue', { sessionId, id });
   }
 
   /**
@@ -332,12 +330,19 @@ export class Acp {
    * step in rho, so a prompt that started meanwhile is not sent twice.
    */
   async steerQueued(sessionId: string, id: number) {
-    await this.extRequest('_rho/unqueue', { sessionId, id, steer: true });
+    await this.request('_rho/unqueue', { sessionId, id, steer: true });
+  }
+
+  /** Stops the turn and starts a queued prompt next, in one step like `steerQueued`. */
+  async sendNow(sessionId: string, id: number) {
+    await this.request('_rho/unqueue', { sessionId, id, now: true });
   }
 
   /** The user sees the idle session: it is not unread anymore (ADR 0096). */
   async seen(sessionId: string) {
-    await this.extRequest('_rho/seen', { sessionId });
+    await this.agent()
+      ?.request('_rho/seen', { sessionId })
+      .catch((e: unknown) => this.report(e));
   }
 
   /** The titles the model set in the session, oldest first (ADR 0098); none if that failed. */
@@ -365,9 +370,7 @@ export class Acp {
       const id = r.sessionId;
       const opened = this.session(agent, id);
       await this.until(() => !opened.loading());
-      const sent = !opened.error();
-      if (sent) void this.prompt(id, text);
-      return { id, sent };
+      return { id, sent: !opened.error() && (await this.send(id, text)) };
     } catch (e) {
       this.report(e);
       return undefined;
@@ -399,49 +402,23 @@ export class Acp {
 
   /** Stops a background task; the model gets no message for it. */
   async cancelTask(sessionId: string, id: string) {
-    await this.extRequest('_rho/task/cancel', { sessionId, id });
-  }
-
-  /**
-   * Takes a queued prompt out, stops the turn and sends the prompt once the
-   * turn ended; rho holds the rest of the queue after a stop.
-   */
-  async sendNow(sessionId: string, id: number, text: string) {
-    const state = this.opened.get(sessionId)?.state;
-    if (!state) return;
-    await this.unqueue(sessionId, id);
-    this.cancel(sessionId);
-    await this.idle(sessionId);
-    await this.prompt(sessionId, text);
+    await this.request('_rho/task/cancel', { sessionId, id });
   }
 
   /**
    * Answers a permission request with its reject option and sends `text`
-   * once the turn ended: review comments that go with "Request changes".
+   * after the turn: review comments that go with "Request changes". Neither
+   * if rho did not take the text.
    */
   async rejectWith(ask: PermissionAsk, text: string) {
+    if (!(await this.send(ask.sessionId, text, { first: true }))) return false;
     const reject = ask.request.options.find((o) => o.kind.startsWith('reject'));
     ask.answer({
       outcome: reject
         ? { outcome: 'selected', optionId: reject.optionId }
         : { outcome: 'cancelled' },
     });
-    await this.idle(ask.sessionId);
-    await this.prompt(ask.sessionId, text);
-  }
-
-  /** Sends a prompt, or queues it in rho while a turn runs. */
-  async send(sessionId: string, text: string) {
-    const state = this.opened.get(sessionId)?.state;
-    if (this.prompting().has(sessionId) || state?.running()) await this.enqueue(sessionId, text);
-    else await this.prompt(sessionId, text);
-  }
-
-  /** Resolves when no turn of the session runs. */
-  private idle(sessionId: string) {
-    const state = this.opened.get(sessionId)?.state;
-    // shortcut: waits forever if the connection drops first, the prompt is then lost.
-    return this.until(() => !this.prompting().has(sessionId) && !state?.running());
+    return true;
   }
 
   private until(reached: () => boolean) {
@@ -463,7 +440,11 @@ export class Acp {
     if (!image) {
       const agent = this.agent();
       if (!agent) return Promise.reject(new Error('Not connected'));
-      image = agent.request('_rho/image', { sessionId, uri }) as Promise<Image>;
+      // The browser's copy shows before rho has the session open for us.
+      const opened = this.opened.get(sessionId);
+      image = this.until(() => !opened?.loading()).then(
+        () => agent.request('_rho/image', { sessionId, uri }) as Promise<Image>,
+      );
       // A failed fetch is tried again the next time.
       image.catch(() => this.images.delete(uri));
       this.images.set(uri, image);
@@ -491,51 +472,16 @@ export class Acp {
     }
   }
 
-  /** Whether rho accepted the request; an error is shown. */
-  private async extRequest(method: string, params: Record<string, unknown>) {
+  /** Whether rho accepted what the user did; an error is shown, also a lost connection. */
+  private async request(method: string, params: Record<string, unknown>) {
     try {
-      await this.agent()?.request(method, params);
+      const agent = this.agent();
+      if (!agent) throw new Error('Not connected');
+      await agent.request(method, params);
       return true;
     } catch (e) {
-      this.report(e);
+      this.snackBar.open(errorText(e), 'OK');
       return false;
-    }
-  }
-
-  /** Sends a prompt to an opened session; rho adds the images among the uploads it names (ADR 0101). */
-  async prompt(sessionId: string, text: string) {
-    const agent = this.agent();
-    const opened = this.opened.get(sessionId);
-    if (!agent || !opened) return;
-    const prompting = (on: boolean) =>
-      this.prompting.update((s) => {
-        const next = new Set(s);
-        if (on) next.add(sessionId);
-        else next.delete(sessionId);
-        return next;
-      });
-    // A command shows only as the note it replies with, like rho shows it to other clients.
-    const name = text.trim().match(/^\/(\S+)/)?.[1];
-    const prompt: acp.ContentBlock[] = [{ type: 'text', text }];
-    if (!opened.state.commands().some((c) => c.name === name)) {
-      opened.state.addUser(text);
-      this.echoes.set(sessionId, [...prompt]);
-    }
-    prompting(true);
-    try {
-      const res = await agent.request(acp.methods.agent.session.prompt, {
-        sessionId,
-        prompt,
-      });
-      if (res.stopReason !== 'end_turn' && res.stopReason !== 'cancelled') {
-        this.snackBar.open(`Stopped: ${res.stopReason}`, 'OK', { duration: 5000 });
-      }
-    } catch (e) {
-      this.report(e);
-    } finally {
-      // rho echoes before the turn starts.
-      this.echoes.delete(sessionId);
-      prompting(false);
     }
   }
 
@@ -554,6 +500,13 @@ export class Acp {
       this.history.clear(key);
       this.windows.delete(sessionId);
     }
+    // Moved or joined to another by another client: rho does not send us its updates anymore.
+    if (u.sessionUpdate === 'session_info_update' && rhoMeta(u._meta)?.['reload'] === true) {
+      this.opened.delete(sessionId);
+      this.kept.set(sessionId, opened.state);
+      this.reloads.update((n) => n + 1);
+      return;
+    }
     // `/cwd:change` moved the session.
     const cwd = u.sessionUpdate === 'session_info_update' ? rhoMeta(u._meta)?.['cwd'] : undefined;
     if (typeof cwd === 'string') {
@@ -562,20 +515,8 @@ export class Acp {
       if (info) this.infos.set(sessionId, { ...info, cwd });
     }
     const cursor = cursorOf(params);
-    if (cursor && !taskOf(sessionId)) {
-      // The echo of our own prompt: kept as the block it stands for.
-      const echo = Object.keys(u).every((k) => k === 'sessionUpdate')
-        ? this.echoes.get(sessionId)?.shift()
-        : undefined;
-      const update: acp.SessionUpdate = echo
-        ? { sessionUpdate: 'user_message_chunk', content: echo }
-        : u;
-      this.history.record(key, update, cursor);
-      // Shown already by `prompt`, but not in what `earlier` reads.
-      this.buffers.get(sessionId)?.push({ ...params, update });
-    } else {
-      this.buffers.get(sessionId)?.push(params);
-    }
+    if (cursor && !taskOf(sessionId)) this.history.record(key, u, cursor);
+    this.buffers.get(sessionId)?.push(params);
     if (opened.loading()) {
       opened.replay.push(params);
       return;

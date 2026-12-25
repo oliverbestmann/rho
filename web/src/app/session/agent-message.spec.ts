@@ -25,7 +25,7 @@ describe('AgentMessage comments', () => {
   beforeEach(() => localStorage.clear());
 
   it('comments on a block, keeps the draft and sends it', async () => {
-    const send = vi.fn().mockResolvedValue(undefined);
+    const send = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     TestBed.configureTestingModule({
       providers: [{ provide: Acp, useValue: { send, title: () => undefined } }],
     });
@@ -50,10 +50,15 @@ describe('AgentMessage comments', () => {
     await stable();
     expect(el.querySelector('app-plan-comments')).toBeNull();
 
-    // Cancel and Send take the composer's place.
-    footerButtons()
-      .find((b) => b.textContent?.includes('Send 1 comment'))!
-      .click();
+    // Cancel and Send take the composer's place; the draft stays until rho has it.
+    const press = () =>
+      footerButtons()
+        .find((b) => b.textContent?.includes('Send 1 comment'))!
+        .click();
+    press();
+    await again.stable();
+    expect(again.el.querySelector('.comment-text')?.textContent).toBe('why?');
+    press();
     expect(send).toHaveBeenCalledWith('s', 'Comments on your response:\n\n> - item\n\nwhy?');
     await again.stable();
     expect(again.el.querySelector('app-plan-comments')).toBeNull();

@@ -44,6 +44,12 @@ impl Entry {
         self.idle() && !self.ctx.kept_alive() && self.frontend.viewers.lock().unwrap().is_empty()
     }
 
+    fn abort_runs(&mut self) {
+        for (_, abort) in self.running.drain(..) {
+            abort.abort();
+        }
+    }
+
     fn publish_queue(&self) {
         self.frontend
             .set_queue(self.queue.iter().cloned().collect());
@@ -253,16 +259,41 @@ impl Hub {
         ))
     }
 
-    /// Adds a prompt to the queue of `sid`, if `conn` opened it.
-    pub(super) fn enqueue(&self, sid: &SessionId, conn: ConnId, text: String) -> bool {
+    /// Adds a prompt to the queue of `sid`, if `conn` opened it: to its
+    /// front if it is to run `first` or nothing runs, else to its end.
+    pub(super) fn enqueue(&self, sid: &SessionId, conn: ConnId, text: String, first: bool) -> bool {
         let sid = &self.resolve(sid);
         let mut sessions = self.sessions.lock().unwrap();
         let Some(entry) = sessions.get_mut(sid).filter(|e| e.frontend.viewing(conn)) else {
             return false;
         };
         let id = self.next_queued.fetch_add(1, Ordering::Relaxed);
-        entry.queue.push_back(Queued { id, text });
+        if first || entry.running.is_empty() {
+            let first = true;
+            entry.queue.push_front(Queued { id, text, first });
+        } else {
+            entry.queue.push_back(Queued { id, text, first });
+        }
         entry.publish_queue();
+        true
+    }
+
+    /// Moves queued prompt `id` of `sid` to the front and aborts the runs,
+    /// if `conn` opened it; the ended run starts it. `false`: not opened. A
+    /// prompt that started or is gone already changes nothing.
+    pub(super) fn run_now(&self, sid: &SessionId, conn: ConnId, id: u64) -> bool {
+        let sid = &self.resolve(sid);
+        let mut sessions = self.sessions.lock().unwrap();
+        let Some(entry) = sessions.get_mut(sid).filter(|e| e.frontend.viewing(conn)) else {
+            return false;
+        };
+        let pos = entry.queue.iter().position(|q| q.id == id);
+        if let Some(mut next) = pos.and_then(|i| entry.queue.remove(i)) {
+            next.first = true;
+            entry.queue.push_front(next);
+            entry.publish_queue();
+            entry.abort_runs();
+        }
         true
     }
 
@@ -278,7 +309,7 @@ impl Hub {
         Some(text)
     }
 
-    /// The next queued prompt, unless the queue is held. `ended`: a turn
+    /// The next queued prompt; from a held queue only one to run first. `ended`: a turn
     /// just ended, normally or not; `None`: only if nothing runs.
     pub(super) fn take_queued(&self, sid: &SessionId, ended: Option<bool>) -> Option<String> {
         let sid = &self.resolve(sid);
@@ -289,7 +320,7 @@ impl Hub {
             None if !entry.running.is_empty() => return None,
             None => {}
         }
-        if entry.held {
+        if entry.held && !entry.queue.front().is_some_and(|q| q.first) {
             return None;
         }
         let next = entry.queue.pop_front()?;
@@ -325,9 +356,7 @@ impl Hub {
             && entry.frontend.viewing(conn)
         {
             entry.held = true;
-            for (_, abort) in entry.running.drain(..) {
-                abort.abort();
-            }
+            entry.abort_runs();
         }
     }
 
@@ -348,9 +377,7 @@ impl Hub {
         drop(viewers);
         // Nobody is left to see the queue run.
         entry.queue.clear();
-        for (_, abort) in entry.running.drain(..) {
-            abort.abort();
-        }
+        entry.abort_runs();
         // A run saves it when it ends, see `Run::drop`.
         if entry.unused() {
             self.save(sid);

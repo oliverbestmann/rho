@@ -47,7 +47,7 @@ import { SpeechPlayer } from './speech-player';
       <ng-template [appFooterActions]="endComments">
         <button matButton="outlined" (click)="endComments()">Cancel</button>
         @let n = commented();
-        <button matButton="filled" [disabled]="!n" (click)="sendComments()">
+        <button matButton="filled" [disabled]="!n || sending()" (click)="sendComments()">
           <mat-icon>send</mat-icon>Send {{ n || '' }} {{ n === 1 ? 'comment' : 'comments' }}
         </button>
       </ng-template>
@@ -157,6 +157,7 @@ export class AgentMessage {
     this.key();
     return untracked(() => this.commented() > 0);
   });
+  protected readonly sending = signal(false);
   /** The block whose comment is open in comment mode. */
   protected readonly selected = signal<number | undefined>(undefined);
   protected readonly speech = signal<Speech | undefined>(undefined);
@@ -190,9 +191,13 @@ export class AgentMessage {
       this.comments(),
       'Comments on your response:',
     );
+    this.sending.set(true);
+    const sent = await this.acp.send(this.sessionId(), text);
+    this.sending.set(false);
+    // The drafts stay if rho did not take them.
+    if (!sent) return;
     this.comments.set({});
     this.commenting.set(false);
-    await this.acp.send(this.sessionId(), text);
   }
 
   /** A diagram opened full screen offers a comment on its block. */

@@ -808,12 +808,15 @@ and clears its queue.
 The daemon also keeps a prompt queue per session (ADR 0062), so a message
 queued from a phone is still sent after its screen turns off.
 `_rho/queue {sessionId, text}` adds a prompt (it starts at once if the
-session is idle), `_rho/unqueue {sessionId, id}` removes one. Queued prompts
+session is idle), `_rho/unqueue {sessionId, id}` removes one. `steer: true`
+on either sends the prompt into the running turn instead. `first: true` queues
+a prompt before the others, and `now: true` on `_rho/unqueue` stops the turn and
+runs that prompt next. Queued prompts
 run one by one as turns end, also with no client connected; a stopped or
 failed turn holds the queue until a turn ends normally or the last client
 leaves. Every viewer gets
 the queue as `_meta.rho.queue` in `session_info_update`. The web client
-queues here; Zed keeps its own queue. The queue is in memory only: a daemon
+sends all prompts this way; Zed keeps its own queue. The queue is in memory only: a daemon
 restart loses it.
 
 A session whose turn ended while nobody watched is unread (ADR 0096):

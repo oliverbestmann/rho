@@ -19,7 +19,7 @@ use super::State;
 use super::dirs;
 use super::frontend::{Cursor, To};
 use super::load::{Opened, Replay, open_stored, ready};
-use super::update::meta;
+use super::update::{meta, reload_update};
 
 pub(super) const CHANGE: &str = "cwd:change";
 pub(super) const ADD: &str = "cwd:add";
@@ -116,7 +116,7 @@ async fn add(agent: &Agent, state: &State, sid: &SessionId, arg: &str) -> anyhow
 
 /// Moves the session `sid` stands for to `arg` in the store, ends it and
 /// opens it there for the connection with a full replay. Other connections
-/// that look at it lose it until they load it again. Returns the old and
+/// that look at it lose it and are told to load it again. Returns the old and
 /// new cwd too.
 async fn change(
     agent: &Arc<Agent>,
@@ -143,6 +143,8 @@ async fn change(
             state.hub.restore(target, entry);
             return Err(e);
         }
+        let others = To::Except(state.conn);
+        entry.frontend.send_update(reload_update(), others);
         drop(entry);
         let client_mcps = session
             .ctx

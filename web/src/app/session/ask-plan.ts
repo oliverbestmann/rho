@@ -26,6 +26,7 @@ import { diagramBlock, PlanComments, planBlocks, planMessage } from './plan-comm
         @if (!o.kind.startsWith('allow')) {
           <button
             matButton="outlined"
+            [disabled]="sending()"
             (click)="
               n
                 ? sendComments()
@@ -38,7 +39,7 @@ import { diagramBlock, PlanComments, planBlocks, planMessage } from './plan-comm
       }
       @for (o of ask().request.options; track o.optionId) {
         @if (o.kind.startsWith('allow')) {
-          <button matButton="filled" (click)="approve(o.optionId)">
+          <button matButton="filled" [disabled]="sending()" (click)="approve(o.optionId)">
             <mat-icon>check</mat-icon>{{ o.name }}
           </button>
         }
@@ -55,6 +56,7 @@ export class AskPlan {
   protected readonly comments = drafts(
     () => `rho.plan-comments.${this.ask().sessionId}.${this.ask().request.toolCall.toolCallId}`,
   );
+  protected readonly sending = signal(false);
   protected readonly count = computed(() => written(this.comments()).length);
   /** The block whose comment is open. */
   protected readonly selected = signal<number | undefined>(undefined);
@@ -68,9 +70,8 @@ export class AskPlan {
       this.comments(),
       'I approved the plan. Take these comments into account while implementing it:',
     );
-    this.comments.set({});
     // Sent first, so they are in the inbox when the approved call ends.
-    await this.acp.steer(a.sessionId, text);
+    if (!(await this.sent(this.acp.send(a.sessionId, text, { steer: true })))) return;
     a.answer({ outcome: { outcome: 'selected', optionId } });
   }
 
@@ -83,7 +84,15 @@ export class AskPlan {
   protected sendComments() {
     const a = this.ask();
     const text = planMessage(planBlocks(this.plan()), this.comments());
-    this.comments.set({});
-    void this.acp.rejectWith(a, text);
+    void this.sent(this.acp.rejectWith(a, text));
+  }
+
+  /** Whether rho took the comments; they stay if not. */
+  private async sent(sending: Promise<boolean>) {
+    this.sending.set(true);
+    const sent = await sending;
+    this.sending.set(false);
+    if (sent) this.comments.set({});
+    return sent;
   }
 }

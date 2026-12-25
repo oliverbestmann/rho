@@ -56,3 +56,22 @@ A slash command cannot add to a queue: while a turn runs, every
   they answer the connection that sent them with another session, and a
   queued prompt has no such connection. They also never run at the same time
   as a prompt.
+- The web client sends every prompt with `_rho/queue`. rho answers at once
+  whether it took the text, so the draft, files, or comments go only then.
+  Before, `session/prompt` answered at the end of the turn: a prompt sent over
+  a dead connection stayed in the transcript as if sent and was lost. The
+  client gets its own message back from rho like every other client. Only
+  the three commands above still use `session/prompt`.
+- A prompt queued while nothing runs starts at once, also before prompts that
+  a stop holds. `_rho/queue {first: true}` puts a prompt before the others and
+  starts it even if the turn is stopped; "Request changes" sends its comments
+  this way before it answers the question.
+- `_rho/unqueue {now: true}` stops the turn and runs the queued prompt next, in
+  one request. The web client used to remove it, stop, wait and send it again,
+  which could send it twice or lose it.
+- The first block of a message has `_meta.rho.start`, so two messages in a
+  row are not shown as one.
+- When `/cwd:change` or `/session:join` moves a session, the other clients get
+  `_meta.rho.reload` and load it again.
+- Known limit: if the connection drops after rho took a prompt and before the
+  answer arrives, the text stays in the composer although it was sent.

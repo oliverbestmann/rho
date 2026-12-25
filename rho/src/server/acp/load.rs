@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use agent_client_protocol::v1::schema::{
     AvailableCommand, ContentBlock, ContentChunk, McpServer, SessionConfigOption, SessionId,
-    SessionUpdate,
+    SessionInfoUpdate, SessionUpdate,
 };
 use agent_client_protocol::{Client, Error, JsonRpcResponse, v1::ConnectionTo, v1::Responder};
 
@@ -19,7 +19,7 @@ use crate::store;
 
 use super::config::config_options;
 use super::frontend::{AcpFrontend, Cursor, To};
-use super::update::image_block;
+use super::update::{image_block, meta};
 use super::{State, commands, register, run_unprompted, send_commands};
 
 /// What a connection that opens a session gets before the response.
@@ -56,6 +56,7 @@ pub(super) async fn attach<T: JsonRpcResponse>(
     responder: Responder<T>,
     response: impl FnOnce(Vec<SessionConfigOption>) -> T,
 ) -> Result<(), Error> {
+    let asked = cwd.clone();
     let opened = async {
         // A stored session opens where it is, whatever the client says: it
         // may have moved (`/cwd:change`), or be an alias of another one.
@@ -71,7 +72,12 @@ pub(super) async fn attach<T: JsonRpcResponse>(
                 (sid.clone(), info.cwd, info.additional_dirs)
             }
             Some(info) => (sid.clone(), info.cwd, additional_dirs),
-            None => (sid.clone(), cwd, additional_dirs),
+            // Open and not saved yet.
+            None => {
+                let open = state.hub.context(&sid.0);
+                let cwd = open.map_or(cwd, |ctx| ctx.cwd().to_path_buf());
+                (sid.clone(), cwd, additional_dirs)
+            }
         };
         open_stored(agent, state, cx, &target, &sid, cwd, dirs, replay).await
     };
@@ -84,6 +90,11 @@ pub(super) async fn attach<T: JsonRpcResponse>(
             ctx,
         }) => {
             super::mcp::set(&ctx, mcp_servers);
+            if ctx.cwd() != asked {
+                let cwd = meta(serde_json::json!({ "rho": { "cwd": ctx.cwd() } }));
+                let info = SessionUpdate::SessionInfoUpdate(SessionInfoUpdate::new().meta(cwd));
+                frontend.send_update(info, To::Only(state.conn));
+            }
             responder.respond(response(options))?;
             ready(agent, state, cx, &sid, &frontend, commands, resume)
         }

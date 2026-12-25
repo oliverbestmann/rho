@@ -1,3 +1,4 @@
+import type * as acp from '@agentclientprotocol/sdk';
 import { agentResult, blockText, rhoTool, SessionState } from './session-state';
 
 describe('SessionState', () => {
@@ -214,5 +215,21 @@ describe('SessionState', () => {
   it('renders an image block as a markdown data URL', () => {
     const md = blockText({ type: 'image', mimeType: 'image/png', data: 'AAAA' });
     expect(md.trim()).toBe('![image](data:image/png;base64,AAAA)');
+  });
+
+  it('keeps two user messages in a row apart, and images with their text', () => {
+    const state = new SessionState();
+    const text = (t: string, start = false): acp.SessionUpdate => ({
+      sessionUpdate: 'user_message_chunk',
+      content: { type: 'text', text: t },
+      ...(start && { _meta: { rho: { start } } }),
+    });
+    const image = { type: 'image' as const, mimeType: 'image/png', data: 'AA' };
+    state.apply(text('look at ', true));
+    state.apply(text('this'));
+    state.apply({ sessionUpdate: 'user_message_chunk', content: image });
+    state.apply(text('and that', true));
+    const users = state.entries().map((e) => (e.kind === 'user' ? e.text() : ''));
+    expect(users).toEqual(['look at this\n\n![image](data:image/png;base64,AA)\n\n', 'and that']);
   });
 });

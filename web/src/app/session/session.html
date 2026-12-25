@@ -32,10 +32,6 @@
   }
   <div class="scroller" [appFollowEnd]="id()" #follow="followEnd" #scroller>
     <main [class.titled]="titles().length > 1">
-      @if (shown()?.error(); as error) {
-        <p class="error">{{ error }}</p>
-      }
-
       <!-- A spinner until loaded (Acp applies the replay in one step); the browser's copy shows at once. -->
       @if (shown()?.loading() && !items().length) {
         <mat-spinner class="loading" diameter="40" aria-label="Loading" />
@@ -56,6 +52,11 @@
         <!-- An open question is what the turn waits for, so it shows instead; steps show their own. -->
         @if (reconnecting()) {
           <app-working>{{ acp.reconnectText() }}</app-working>
+        } @else if (shown()?.error(); as error) {
+          <!-- At the end, as the messages of the browser's copy can be above. -->
+          <p class="error" role="alert">
+            {{ error }} <button matButton (click)="acp.retry()">Try again</button>
+          </p>
         } @else if (shown()?.loading()) {
           <!-- Below the browser's copy while rho sends what is new. -->
           <app-working>Loading…</app-working>
@@ -95,12 +96,13 @@
   } @else {
     <app-composer
       [(draft)]="draft"
-      [(files)]="files"
+      [files]="files()()"
+      (filesChange)="files().set($event)"
       (upload)="upload($event)"
       [commands]="commands()"
       [sessions]="others()"
       [running]="running()"
-      [ready]="ready() && !forking()"
+      [ready]="ready() && !busy()"
       [locked]="locked()"
       (send)="send()"
       (cancel)="acp.cancel(id())"

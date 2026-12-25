@@ -491,7 +491,7 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                     }
                     return responder.respond(queue::QueueResponse {});
                 }
-                if !hub.enqueue(sid, queue_state.conn, req.text) {
+                if !hub.enqueue(sid, queue_state.conn, req.text, req.first) {
                     return responder
                         .respond_with_error(Error::invalid_params().data("unknown session"));
                 }
@@ -506,8 +506,17 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                         responder: Responder<queue::QueueResponse>,
                         _cx| {
                 let (hub, sid, conn) = (&unqueue_state.hub, &req.session_id, unqueue_state.conn);
-                if req.steer && hub.api_run(sid) {
+                if (req.steer || req.now) && hub.api_run(sid) {
                     return responder.respond_with_error(api_run_error());
+                }
+                if req.now {
+                    if !hub.run_now(sid, conn, req.id) {
+                        return responder
+                            .respond_with_error(Error::invalid_params().data("unknown session"));
+                    }
+                    // If nothing ran.
+                    next_queued(&unqueue_state.agent, hub, sid, None, None);
+                    return responder.respond(queue::QueueResponse {});
                 }
                 let Some(text) = hub.unqueue(sid, conn, req.id) else {
                     return responder
@@ -899,8 +908,11 @@ pub(super) async fn run_unprompted(
         seen::turn_ended(&session, &frontend).await;
     }
     drop(session);
-    // Nothing ran: the queue did not wait for this.
-    if ended.is_some() {
+    if ended.is_none() {
+        // Nothing ran, but a prompt queued meanwhile waited for this.
+        drop(run);
+        next_queued(agent, hub, sid, None, None);
+    } else {
         next_queued(agent, hub, sid, ended, Some(run));
     }
     true
@@ -1000,10 +1012,7 @@ async fn steer(hub: &Hub, sid: &SessionId, conn: ConnId, text: String) -> bool {
         return false;
     };
     let block = ContentBlock::from(text.as_str());
-    frontend.echo(
-        SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
-        None,
-    );
+    frontend.echo(user_chunk(block, true), None);
     let named = uploads::grant_named(&ctx, &uploads::dir(), &text);
     let mut content = vec![Content::text(text)];
     content.extend(uploaded_images(&frontend, named).await);
@@ -1024,10 +1033,16 @@ fn echo_prompt(
     if slash_command(prompt).is_some_and(|(name, _)| hub.is_command(sid, name)) {
         return;
     }
-    for block in prompt {
-        let update = SessionUpdate::UserMessageChunk(ContentChunk::new(block.clone()));
-        frontend.echo(update, conn);
+    for (i, block) in prompt.iter().enumerate() {
+        frontend.echo(user_chunk(block.clone(), i == 0), conn);
     }
+}
+
+/// A block of a user message. `_meta.rho.start` marks a message's first, so
+/// the web client does not join two in a row.
+fn user_chunk(block: ContentBlock, start: bool) -> SessionUpdate {
+    let mark = start.then(|| meta(serde_json::json!({ "rho": { "start": true } })));
+    SessionUpdate::UserMessageChunk(ContentChunk::new(block).meta(mark))
 }
 
 /// Starts the next queued prompt, unless the queue is held: after a turn
