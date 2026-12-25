@@ -59,6 +59,9 @@ pub const TOKEN_FILE: &str = "acp-token";
 /// gone: a phone that lost its network never closes its connection.
 const PING: Duration = Duration::from_secs(30);
 const MAX_PINGS: u32 = 3;
+/// How many pings long one message may take: a slow client gets a large one, a
+/// gone one whose buffers are full does not hold the connection for long.
+const MAX_SEND: u32 = 10;
 const SUBPROTOCOL: &str = "acp.v1";
 const BEARER: &str = "bearer.";
 
@@ -573,8 +576,11 @@ fn lines(
                     Message::Ping(Default::default())
                 }
             };
-            if tx.send(message).await.is_err() {
-                return;
+            // Without `ping` a client may take as long as it likes.
+            let limit = ping.map_or(Duration::MAX, |ping| ping * MAX_SEND);
+            match tokio::time::timeout(limit, tx.send(message)).await {
+                Ok(Ok(())) => {}
+                _ => return,
             }
         }
         let _ = tx.close().await;
@@ -604,6 +610,7 @@ fn lines(
 mod tests {
     use std::time::Duration;
 
+    use agent_client_protocol::UntypedMessage;
     use axum::Router;
     use axum::extract::ws::WebSocketUpgrade;
     use futures::StreamExt;
@@ -634,6 +641,31 @@ mod tests {
 
         // Open, but no longer read.
         let ended = tokio::time::timeout(ping * 100, end.recv()).await;
+        ended.expect("dropped").unwrap();
+        drop(client);
+    }
+
+    #[tokio::test]
+    async fn a_client_that_does_not_take_a_message_is_dropped() {
+        let ping = Duration::from_millis(50);
+        let (ended, mut end) = mpsc::channel(1);
+        let app = Router::new().fallback(async move |ws: WebSocketUpgrade| {
+            ws.on_upgrade(async move |socket| {
+                let agent = agent_client_protocol::Agent.v1().with_spawned(async |cx| {
+                    // More than the buffers of both ends hold.
+                    let text = "x".repeat(64 << 20);
+                    cx.send_notification(UntypedMessage::new("_rho/test", [text])?)
+                });
+                let _ = agent.connect_to(lines(socket, Some(ping))).await;
+                ended.send(()).await.unwrap();
+            })
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async { axum::serve(listener, app).await });
+
+        let (client, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let ended = tokio::time::timeout(ping * 200, end.recv()).await;
         ended.expect("dropped").unwrap();
         drop(client);
     }
