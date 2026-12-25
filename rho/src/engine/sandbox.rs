@@ -177,11 +177,12 @@ impl Policy {
         }
     }
 
+    /// Symlinks in `path` are followed now, not when the rule is used: the
+    /// agent may put a symlink in the path's place (see `prepare`).
     pub fn allow(&mut self, path: impl Into<PathBuf>, access: Access) {
-        self.rules.push(Rule {
-            path: path.into(),
-            access,
-        });
+        let path = path.into();
+        let path = path.canonicalize().unwrap_or(path);
+        self.rules.push(Rule { path, access });
     }
 
     /// Restricts `cmd` to this policy once it is spawned. The rules are
@@ -228,11 +229,15 @@ impl Policy {
                 Access::Read => AccessMode::Read,
                 Access::ReadWrite => AccessMode::ReadWrite,
             };
-            caps.add_fs(if rule.path.is_dir() {
+            let cap = if rule.path.is_dir() {
                 FsCapability::new_dir(&rule.path, mode)?
             } else {
                 FsCapability::new_file(&rule.path, mode)?
-            });
+            };
+            // A symlink took the path's place since the rule was added.
+            if cap.resolved == rule.path {
+                caps.add_fs(cap);
+            }
         }
         let abi = nono::Sandbox::detect_abi()?;
         Ok(nono::sandbox::prepare_landlock_with_abi(&caps, &abi)?)
@@ -349,6 +354,32 @@ fn grant(ctx: &Context, path: &str, access: Access, what: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_symlink_in_place_of_a_granted_path_allows_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [granted, secret, link] = ["granted", "secret", "link"].map(|d| tmp.path().join(d));
+        for d in [&granted, &secret] {
+            std::fs::create_dir(d).unwrap();
+            std::fs::write(d.join("f"), "x").unwrap();
+        }
+        std::os::unix::fs::symlink(&granted, &link).unwrap();
+        let mut policy = Policy::default();
+        policy.allow(&link, Access::Read);
+        let read = async |dir: &Path| {
+            let file = dir.join("f");
+            policy
+                .run(move || std::fs::read(file).is_ok())
+                .await
+                .unwrap()
+        };
+        assert!(read(&link).await, "a symlink is followed when granted");
+
+        std::fs::rename(&granted, tmp.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&secret, &granted).unwrap();
+        assert!(!read(&granted).await && !read(&secret).await);
+    }
 
     #[test]
     fn config_expands_home_and_rejects_relative() {
