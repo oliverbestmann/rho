@@ -31,7 +31,7 @@ struct Input {
     pattern: String,
     /// Glob to filter filenames, e.g. '*.go' or 'src/**/*.ts'
     glob: Option<String>,
-    /// Directory to search (default: cwd)
+    /// Directory to search (default: cwd). Globs with a / still start at the cwd
     path: Option<String>,
     /// files_with_matches (default): only the file names; content: the matching lines as path:line:text; count: matches per file
     #[serde(default)]
@@ -63,7 +63,7 @@ enum OutputMode {
 struct GlobInput {
     /// Glob for file names, e.g. '**/*.go' or 'src/**/*.ts'
     pattern: String,
-    /// Directory to search (default: cwd)
+    /// Directory to search (default: cwd). Globs with a / still start at the cwd
     path: Option<String>,
     /// Max files to return (default: 50)
     #[schemars(range(min = 1))]
@@ -149,10 +149,17 @@ async fn rg(args: Vec<String>, max: Option<usize>, ctx: &Context) -> Result<Tool
         .context("setting up the sandbox")?;
     let out = cmd.output().await.context("running rg")?;
     let stdout = String::from_utf8_lossy(&out.stdout);
+    let max = max.unwrap_or(DEFAULT_MAX_RESULTS);
     // rg exits 1 when there are no matches: an empty result, not an error.
     let code = out.status.code();
     if !matches!(code, Some(0 | 1)) {
         let stderr = String::from_utf8_lossy(&out.stderr);
+        // It could not read some files, but found matches in others.
+        if code == Some(2) && !stdout.trim().is_empty() {
+            let errors: Vec<&str> = stderr.lines().take(3).collect();
+            let errors = truncate(errors.join("\n"));
+            return Ok(format!("{}\n\nNot all searched:\n{errors}", limit(&stdout, max)).into());
+        }
         let text = if stderr.trim().is_empty() {
             &stdout
         } else {
@@ -160,15 +167,16 @@ async fn rg(args: Vec<String>, max: Option<usize>, ctx: &Context) -> Result<Tool
         };
         bail!("rg failed ({}): {}", out.status, text.trim());
     }
-    Ok(limit(&stdout, max.unwrap_or(DEFAULT_MAX_RESULTS)).into())
+    Ok(limit(&stdout, max).into())
 }
 
 fn args(i: &Input) -> Vec<String> {
     // `--regexp` so a pattern starting with `-` is not taken for a flag.
     let mut args = vec!["--regexp".into(), i.pattern.clone()];
-    if let Some(glob) = i.glob.as_ref().filter(|g| !g.is_empty()) {
-        args.extend(["--glob".into(), glob.clone()]);
-    }
+    let path = match i.glob.as_deref().filter(|g| !g.is_empty()) {
+        Some(glob) => add_glob(&mut args, glob, i.path.as_deref()),
+        None => i.path.as_deref(),
+    };
     match i.output_mode {
         OutputMode::FilesWithMatches => args.push("--files-with-matches".into()),
         OutputMode::Count => args.push("--count".into()),
@@ -180,18 +188,35 @@ fn args(i: &Input) -> Vec<String> {
             }
         }
     }
-    finish(args, i.path.as_deref())
+    finish(args, path)
+}
+
+/// Adds `glob` to `args` and returns the path to search. A glob for all files
+/// is left out: `--glob` overrides .gitignore, so `**` would also list
+/// `node_modules`. If it names a directory, that is the path.
+fn add_glob<'a>(args: &mut Vec<String>, glob: &'a str, path: Option<&'a str>) -> Option<&'a str> {
+    let all = glob.strip_suffix("**/*").or(glob.strip_suffix("**"));
+    match all.or(glob.strip_suffix('*')) {
+        Some("" | "./") => return path,
+        Some(dir)
+            if path.is_none_or(|p| p == ".")
+                && all.is_some()
+                && dir.ends_with('/')
+                && !dir.starts_with(['/', '!'])
+                && !dir.contains(['*', '?', '[', '{', '\\']) =>
+        {
+            return Some(dir);
+        }
+        _ => {}
+    }
+    args.extend(["--glob".into(), glob.into()]);
+    path
 }
 
 fn glob_args(i: &GlobInput) -> Vec<String> {
-    let args = vec![
-        "--files".into(),
-        "--glob".into(),
-        i.pattern.clone(),
-        "--sortr".into(),
-        "modified".into(),
-    ];
-    finish(args, i.path.as_deref())
+    let mut args = vec!["--files".into(), "--sortr".into(), "modified".into()];
+    let path = add_glob(&mut args, &i.pattern, i.path.as_deref());
+    finish(args, path)
 }
 
 fn finish(mut args: Vec<String>, path: Option<&str>) -> Vec<String> {
@@ -265,8 +290,30 @@ mod tests {
         assert_eq!(
             glob_args(&glob),
             [
-                "--files", "--glob", "*.go", "--sortr", "modified", "--color", "never", "--", "src"
+                "--files", "--sortr", "modified", "--glob", "*.go", "--color", "never", "--", "src"
             ]
+        );
+    }
+
+    #[test]
+    fn globs_for_all_files_name_the_path() {
+        let split = |glob, path| {
+            let mut args = vec![];
+            let path = add_glob(&mut args, glob, path);
+            (path, args.pop())
+        };
+        for all in ["*", "**", "**/*", "./**"] {
+            assert_eq!(split(all, Some("src")), (Some("src"), None), "{all}");
+        }
+        assert_eq!(split("web/**", None), (Some("web/"), None));
+        assert_eq!(split("web/src/**/*", None), (Some("web/src/"), None));
+        for glob in ["*.go", "web/*", "a*/**", "!web/**", "/web/**", "web**"] {
+            assert_eq!(split(glob, None), (None, Some(glob.into())), "{glob}");
+        }
+        // Counted from the cwd, not from the path.
+        assert_eq!(
+            split("web/**", Some("web")),
+            (Some("web"), Some("web/**".into()))
         );
     }
 
@@ -318,5 +365,23 @@ mod tests {
         let out = Grep.run(json!({"pattern": "nope"}), &ctx).await.unwrap();
         assert_eq!(out.output, "(no matches)");
         assert!(Grep.run(json!({"pattern": "("}), &ctx).await.is_err());
+
+        // Ignored files stay out, unreadable ones do not hide the matches.
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("sub/c.txt"), "world\n").unwrap();
+        std::fs::write(dir.path().join("sub/d.log"), "world\n").unwrap();
+        std::fs::write(dir.path().join(".ignore"), "*.log\n").unwrap();
+        let out = Glob.run(json!({"pattern": "sub/**"}), &ctx).await.unwrap();
+        assert_eq!(out.output, "sub/c.txt");
+        use std::os::unix::fs::PermissionsExt;
+        let locked = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(dir.path().join("a.txt"), locked).unwrap();
+        let out = Grep.run(json!({"pattern": "world"}), &ctx).await.unwrap();
+        assert!(
+            out.output.starts_with("./sub/c.txt\n\nNot all searched:\n")
+                && out.output.contains("a.txt: Permission denied"),
+            "{}",
+            out.output
+        );
     }
 }
