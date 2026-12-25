@@ -8,11 +8,11 @@
 //! session store: each epoch's text is cut into overlapping windows,
 //! embedded like `Memory` and put into FTS5. Search merges the semantic and
 //! keyword rankings (reciprocal rank fusion). After each run, the session's
-//! last chunk and the messages after it are indexed; search only indexes
-//! sessions missing from the index. A chunk is embedded with the title the
+//! last chunk and the messages after it are indexed; search does the same for
+//! sessions that changed since, for example by a cancelled run. A chunk is embedded with the title the
 //! session had then; a later title does not change it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -181,13 +181,11 @@ impl Extension for History {
         Some(found.map_or_else(|e| format!("{e:#}"), |(_, results)| results))
     }
 
-    /// Runs after the session store is redacted: drops the index of every
-    /// session with the phrase; the next sync rebuilds it from the store.
-    async fn redact(&self, _ctx: &Context, phrase: &str) -> Option<String> {
-        let (inner, phrase) = (self.0.clone(), phrase.to_string());
-        let n = tokio::task::spawn_blocking(move || inner.redact(&phrase)).await;
-        Some(match n.map_err(anyhow::Error::from).and_then(|n| n) {
-            Ok(n) => format!("History index: {n} sessions dropped, re-indexed on the next search"),
+    /// Runs after the session store is redacted: indexes the changed
+    /// sessions again.
+    async fn redact(&self, ctx: &Context, phrase: &str) -> Option<String> {
+        Some(match self.0.redact(ctx.store()?, phrase).await {
+            Ok(n) => format!("History index: {n} sessions indexed again"),
             Err(e) => format!("History index: failed: {e:#}"),
         })
     }
@@ -387,9 +385,30 @@ impl Inner {
         f(conn.as_mut().unwrap())
     }
 
-    /// Deletes the chunks and index rows of sessions whose text or title
-    /// contain `phrase`. Returns their number.
-    fn redact(&self, phrase: &str) -> Result<usize> {
+    /// Indexes the sessions that changed in the store from their start on, so
+    /// parts of `phrase` that a chunk's end cut off go too. Returns their
+    /// number.
+    async fn redact(self: &Arc<Self>, store: &Store, phrase: &str) -> Result<usize> {
+        let _one = self.syncing.lock().await;
+        self.with_conn(|c| Ok(c.pragma_update(None, "secure_delete", true)?))?;
+        let mut n = 0;
+        for (id, updated_at) in self.indexed().await? {
+            let session = store.session(&id).await?;
+            if let Some(s) = session.filter(|s| s.updated_at != updated_at) {
+                let messages = store.messages(&id).await?;
+                let inner = self.clone();
+                tokio::task::spawn_blocking(move || inner.index(&s, 0, &messages)).await??;
+                n += 1;
+            }
+        }
+        let (inner, phrase) = (self.clone(), phrase.to_string());
+        tokio::task::spawn_blocking(move || inner.purge(&phrase)).await??;
+        Ok(n)
+    }
+
+    /// Deletes the chunks and index rows of sessions that still contain
+    /// `phrase`, for example since the store no longer has them.
+    fn purge(&self, phrase: &str) -> Result<()> {
         self.with_conn(|c| {
             index::purge(c, |tx| {
                 let ids: Vec<String> = tx
@@ -408,7 +427,7 @@ impl Inner {
                     "INSERT INTO chunks_fts (chunks_fts) VALUES ('optimize')",
                     [],
                 )?;
-                Ok(ids.len())
+                Ok(())
             })
         })
     }
@@ -422,9 +441,21 @@ impl Inner {
         }
     }
 
-    /// Indexes the sessions in `scope` missing from the index (never indexed
-    /// or redacted) and returns the ids of all sessions in it. Others are
-    /// indexed when their runs end.
+    /// The indexed sessions and their `updated_at` at that time.
+    async fn indexed(self: &Arc<Self>) -> Result<HashMap<SessionId, i64>> {
+        let inner = self.clone();
+        tokio::task::spawn_blocking(move || {
+            inner.with_conn(|c| {
+                let mut stmt = c.prepare("SELECT id, updated_at FROM sessions")?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+        })
+        .await?
+    }
+
+    /// Indexes the sessions in `scope` that are missing from the index or
+    /// changed since, and returns the ids of all sessions in it.
     async fn sync(self: &Arc<Self>, store: &Store, scope: &Scope) -> Result<Vec<SessionId>> {
         let _one = self.syncing.lock().await;
         let mut sessions = vec![];
@@ -437,18 +468,10 @@ impl Inner {
                 None => break,
             }
         }
-        let inner = self.clone();
-        let indexed: HashSet<SessionId> = tokio::task::spawn_blocking(move || {
-            inner.with_conn(|c| {
-                let mut stmt = c.prepare("SELECT id FROM sessions")?;
-                let rows = stmt.query_map([], |r| r.get(0))?;
-                Ok(rows.collect::<rusqlite::Result<_>>()?)
-            })
-        })
-        .await??;
+        let indexed = self.indexed().await?;
         let ids = sessions.iter().map(|s| s.id.clone()).collect();
         for s in sessions {
-            if !indexed.contains(&s.id) {
+            if indexed.get(&s.id) != Some(&s.updated_at) {
                 self.index_new(store, s).await?;
             }
         }
@@ -1143,6 +1166,33 @@ mod tests {
             out,
             "Answer from cheap/m over 1 results for \"okapi\":\n\nthe answer"
         );
+
+        // A cancelled run has no `run_end`: the next search indexes it. The
+        // call's input is cut in the middle of the phrase.
+        let store = session.ctx.store().unwrap().clone();
+        let input = json!({"command": format!("{} a zebra\"s stripes", "x".repeat(280))});
+        let call = Content::ToolUse {
+            id: crate::provider::ToolCallId::new("t"),
+            name: ToolName::new("Bash"),
+            input,
+        };
+        let id = SessionId::new("in");
+        let blocks = vec![(Role::Assistant, call)];
+        store.save_items(&id, 0, 2, blocks).await.unwrap();
+        let sync = json!({"action": "search", "query": "stripes", "mode": "keyword"});
+        run(sync).await.unwrap();
+        let count = |text: &'static str| {
+            history.0.with_conn(move |c| {
+                let sql = "SELECT count(*) FROM chunks WHERE instr(text, ?1) > 0";
+                Ok(c.query_row(sql, [text], |r| r.get::<_, i64>(0))?)
+            })
+        };
+        assert_eq!(count("a zeb").unwrap(), 1);
+        agent
+            .redact(&mut session, "zebra\"s stripes")
+            .await
+            .unwrap();
+        assert_eq!(count("a zeb").unwrap(), 0);
 
         agent.redact(&mut session, "zebra").await.unwrap();
         let raw: i64 = history

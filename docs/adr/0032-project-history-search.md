@@ -58,8 +58,8 @@ outside the project.
   outputs cut, only for sessions in the project.
 - After each run (`run_end`, in the background), the session is indexed
   from the first `seq` of its last chunk on, since only that chunk can
-  have grown. Search indexes only sessions missing from the index (never
-  indexed, or dropped by redact). An indexing error after a run is shown
+  have grown. Search does the same for sessions whose `updated_at`
+  is not the indexed one (never indexed, or the run was cancelled). An indexing error after a run is shown
   as a notice. Indexing that takes over 1 s is logged.
 - Rewrites before the last chunk (a replaced tail) are not
   re-indexed; the index keeps the older text.

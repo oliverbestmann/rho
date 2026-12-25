@@ -365,7 +365,7 @@ database for History; `session/list` leaves aliases out (ADR 0065).
 `/redact <phrase>` replaces an exact phrase with the secrets marker
 (`store::MASK`) in every stored session (all epochs, titles), in the open
 session, and through each extension's `redact` hook in the `History`
-index (dropped, rebuilt on the next search) and `Memory` (matching memories
+index (changed sessions are indexed again) and `Memory` (matching memories
 are deleted). Thinking blocks with the phrase become the marker as text,
 since their signature covers the text. The databases zero deleted bytes and truncate
 their WAL. Other open sessions keep the phrase in memory until reopened
