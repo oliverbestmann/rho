@@ -410,11 +410,9 @@ impl Tool for ProjectTool {
                         text_block(&p)
                     );
                 }
-                let new = replace(
-                    &p.text,
-                    input.old_text.as_deref().unwrap_or_default(),
-                    input.new_text.as_deref().unwrap_or_default(),
-                )?;
+                // Can be empty, but left out it would delete `old_text`.
+                let new = input.new_text.context("`new_text` is required")?;
+                let new = replace(&p.text, input.old_text.as_deref().unwrap_or_default(), &new)?;
                 let Some(v) = store
                     .set_project_text(&name, p.version, &new, ctx.session_id())
                     .await?
@@ -572,6 +570,8 @@ mod tests {
         // `b` saw nothing yet: it gets the full text, and only changes after.
         agent.run(&mut b, vec![Content::text("hi")]).await.unwrap();
         assert!(reminders(&b).contains("Goal: threads"));
+        let no_new = json!({"action": "edit", "old_text": "Goal: threads"});
+        assert!(call(&a, no_new).await.is_err());
         // A stale edit fails with the current text.
         let stale = json!({"action": "edit", "old_text": "threads", "new_text": "x"});
         call(
