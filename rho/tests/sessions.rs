@@ -411,6 +411,96 @@ async fn compaction_starts_a_new_epoch() {
     );
 }
 
+/// The blocks of each epoch in the database, as text.
+fn epochs(db: &rusqlite::Connection) -> Vec<String> {
+    db.prepare("SELECT group_concat(block, ' ') FROM items GROUP BY epoch ORDER BY epoch")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_compaction_that_cannot_be_saved_keeps_the_old_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let agent = agent(
+        Scripted::new(vec![
+            vec![text("one")],
+            vec![text("summary")],
+            vec![text("two")],
+        ]),
+        &db,
+    );
+    let mut session = agent
+        .start_session(
+            SessionId::new("s"),
+            dir.path(),
+            vec![],
+            Arc::new(NoFrontend),
+        )
+        .await
+        .unwrap();
+    agent
+        .run(&mut session, vec![Content::text("first")])
+        .await
+        .unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON items WHEN NEW.epoch = 1
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    )
+    .unwrap();
+    agent.compact(&mut session, "").await.unwrap();
+    // A save that fails again changes nothing either.
+    session.save().await;
+    let [old] = &epochs(&conn)[..] else {
+        panic!("{:?}", epochs(&conn));
+    };
+    assert!(old.contains("first") && old.contains("one"), "{old}");
+
+    conn.execute_batch("DROP TRIGGER full").unwrap();
+    agent
+        .run(&mut session, vec![Content::text("second")])
+        .await
+        .unwrap();
+    let [old, new] = &epochs(&conn)[..] else {
+        panic!("{:?}", epochs(&conn));
+    };
+    assert!(old.contains("first") && old.contains("one"), "{old}");
+    assert!(new.contains("summary") && new.contains("two"), "{new}");
+}
+
+#[tokio::test]
+async fn a_history_that_cannot_be_saved_is_not_compacted() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let agent = agent(Scripted::new(vec![vec![text("one")]]), &db);
+    let mut session = agent
+        .start_session(
+            SessionId::new("s"),
+            dir.path(),
+            vec![],
+            Arc::new(NoFrontend),
+        )
+        .await
+        .unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON items
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    )
+    .unwrap();
+    agent
+        .run(&mut session, vec![Content::text("first")])
+        .await
+        .unwrap();
+    let error = agent.compact(&mut session, "").await.unwrap_err();
+    assert!(format!("{error:#}").contains("disk full"), "{error:#}");
+    assert!(format!("{:?}", session.history).contains("first"));
+}
+
 #[tokio::test]
 async fn acp_load_replays_the_current_and_the_previous_epoch() {
     let dir = tempfile::tempdir().unwrap();

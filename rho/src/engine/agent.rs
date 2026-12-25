@@ -569,7 +569,7 @@ impl Agent {
         session.epoch_requests = info.epoch_requests;
         session.publish_info();
         let p = session.persist.as_mut().expect("store");
-        (p.epoch, p.base, p.created) = (info.epoch, loaded.base, true);
+        (p.epoch, p.base) = (info.epoch, loaded.base);
         p.saved = loaded.history.len();
         p.last_len = loaded.history.last().map_or(0, |m| m.content.len());
         p.blocks = loaded.history.iter().map(|m| m.content.len()).sum();

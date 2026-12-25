@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -220,7 +220,8 @@ impl Agent {
             crate::engine::agent::CANCELLED,
         );
         // Earlier notices (e.g. the last turn report) belong to the old epoch.
-        session.save().await;
+        session.push_notes();
+        session.try_save().await.context("saving the history")?;
         let mut instructions = INSTRUCTIONS.to_string();
         if !focus.trim().is_empty() {
             instructions += &format!("\n\nAdditional focus: {}", focus.trim());
@@ -301,7 +302,7 @@ impl Agent {
             ),
             false,
         );
-        session.save_compacted().await;
+        session.save().await;
         for ext in &self.extensions {
             ext.compacted(&session.ctx, Some(&summary)).await;
         }
@@ -494,9 +495,14 @@ impl Agent {
             crate::engine::agent::CANCELLED,
         );
         // Earlier notices belong to the old epoch.
-        session.save().await;
+        session.push_notes();
+        if let Err(e) = session.try_save().await {
+            let text = format!("saving the history: {e:#}");
+            (session.ctx).notify(NoteType::Info, "History not cleared", &text, true);
+            return;
+        }
         new_epoch(session, vec![]);
-        session.save_compacted().await;
+        session.save().await;
         for ext in &self.extensions {
             ext.compacted(&session.ctx, None).await;
         }
@@ -504,9 +510,9 @@ impl Agent {
 }
 
 /// Replaces the history with `history`, the start of a new epoch. The
-/// caller saves it with `Session::save_compacted`.
+/// caller saves it with `Session::save`.
 fn new_epoch(session: &mut Session, history: Vec<Message>) {
-    session.history = history;
+    session.start_epoch(history);
     session.ctx.compacted();
     // The new prefix is not cached yet.
     session.last_request = None;

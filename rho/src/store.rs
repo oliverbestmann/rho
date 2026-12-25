@@ -628,7 +628,7 @@ impl Store {
     }
 
     /// Replaces the session's items from `seq` on with `blocks`; with `seq`
-    /// past the end it appends.
+    /// past the end it appends. `epoch` becomes the session's epoch.
     pub(crate) async fn save_items(
         &self,
         id: &SessionId,
@@ -663,33 +663,11 @@ impl Store {
             }
             drop(insert);
             tx.execute(
-                "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
-                params![id, now],
+                "UPDATE sessions SET updated_at = ?2, epoch = ?3 WHERE id = ?1",
+                params![id, now, epoch],
             )?;
             tx.commit()?;
             Ok(())
-        })
-        .await
-    }
-
-    /// Starts a new epoch (after compaction). Returns it and the `seq` its
-    /// first message gets.
-    pub(crate) async fn next_epoch(&self, id: &SessionId) -> Result<(i64, i64)> {
-        let id = id.clone();
-        self.call(move |c| {
-            let tx = c.transaction()?;
-            let epoch = tx.query_row(
-                "UPDATE sessions SET epoch = epoch + 1 WHERE id = ?1 RETURNING epoch",
-                [&id],
-                |r| r.get(0),
-            )?;
-            let base = tx.query_row(
-                "SELECT COALESCE(MAX(seq) + 1, 0) FROM items WHERE session_id = ?1",
-                [&id],
-                |r| r.get(0),
-            )?;
-            tx.commit()?;
-            Ok((epoch, base))
         })
         .await
     }
@@ -1653,10 +1631,6 @@ pub(crate) mod tests {
             serde_json::json!(true)
         );
 
-        assert_eq!(
-            store.next_epoch(&SessionId::new("s")).await.unwrap(),
-            (1, 3)
-        );
         store
             .save_messages(&SessionId::new("s"), 1, 3, vec![msg(Role::User, "summary")])
             .await
@@ -1735,7 +1709,7 @@ pub(crate) mod tests {
         assert!(!store.save_transcript(&id, other, 3, false).await.unwrap());
 
         // A compaction makes it out of date.
-        store.next_epoch(&id).await.unwrap();
+        store.save_items(&id, 1, 0, vec![]).await.unwrap();
         assert_eq!(entries().await, None);
 
         // A redact deletes it; the open one is not saved again.
@@ -1790,7 +1764,6 @@ pub(crate) mod tests {
         let history = vec![msg(Role::User, "x s3cr\"et y"), assistant, result];
         store.save_messages(&id, 0, 0, history).await.unwrap();
         // Four blocks: the assistant message has two.
-        assert_eq!(store.next_epoch(&id).await.unwrap(), (1, 4));
         store
             .save_messages(
                 &id,

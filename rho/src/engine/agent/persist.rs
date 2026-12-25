@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 use crate::engine::extension::Diff;
-use crate::provider::Content;
+use crate::provider::{Content, Message, Role};
 use crate::provider::{NoteType, ToolCallId};
 use crate::store::{State, Store};
 
@@ -21,8 +21,6 @@ pub(super) struct Persist {
     pub(super) last_len: usize,
     /// Blocks saved in this epoch.
     pub(super) blocks: usize,
-    /// The session row exists.
-    pub(super) created: bool,
     /// User input or model text was saved since the session was created or
     /// loaded; notes, tool calls and thinking do not count.
     changed: bool,
@@ -44,7 +42,6 @@ impl Persist {
             saved: 0,
             last_len: 0,
             blocks: 0,
-            created: false,
             changed: false,
             failed: false,
             diffs: vec![],
@@ -54,9 +51,7 @@ impl Persist {
 }
 
 /// The blocks of `messages` with their role, in order.
-fn blocks_of(
-    messages: &[crate::provider::Message],
-) -> impl Iterator<Item = (crate::provider::Role, Content)> + '_ {
+fn blocks_of(messages: &[Message]) -> impl Iterator<Item = (Role, Content)> + '_ {
     messages
         .iter()
         .flat_map(|m| m.content.iter().map(|b| (m.role, b.clone())))
@@ -82,14 +77,13 @@ impl Session {
 
     /// Writes new history and the session state (model, usage, ...) to the
     /// store, if the session has one. A failure is shown to the user once
-    /// and does not stop the session.
+    /// and does not stop the session; the next save tries again.
     pub async fn save(&mut self) {
         self.push_notes();
         if let Err(e) = self.try_save().await
             && let Some(p) = &mut self.persist
-            && !p.failed
+            && !std::mem::replace(&mut p.failed, true)
         {
-            p.failed = true;
             self.ctx.notify(
                 NoteType::Info,
                 "Session not saved",
@@ -100,7 +94,7 @@ impl Session {
     }
 
     /// Adds the notices shown since the last call to the history.
-    pub(super) fn push_notes(&mut self) {
+    pub(crate) fn push_notes(&mut self) {
         let notes = self.ctx.take_notes();
         if !notes.is_empty() {
             super::push_user(&mut self.history, notes);
@@ -108,7 +102,7 @@ impl Session {
     }
 
     /// `save`, but the error is returned instead of shown.
-    pub(super) async fn try_save(&mut self) -> Result<()> {
+    pub(crate) async fn try_save(&mut self) -> Result<()> {
         let Some(p) = &mut self.persist else {
             return Ok(());
         };
@@ -154,43 +148,36 @@ impl Session {
             extension_state: self.ctx.all_stored(),
             project: self.ctx.project(),
         };
-        let diffs = std::mem::take(&mut p.diffs);
-        let outputs = std::mem::take(&mut p.outputs);
         p.store.save_state(state).await?;
-        if !blocks.is_empty() || !grew {
-            p.store.save_items(&id, p.epoch, seq, blocks).await?;
-            p.changed |= real;
-        }
-        if !diffs.is_empty() {
-            p.store.save_diffs(&id, diffs).await?;
-        }
-        if !outputs.is_empty() {
-            p.store.save_outputs(&id, outputs).await?;
-        }
-        p.created = true;
+        // Also without new blocks: a cleared session starts an empty epoch.
+        p.store.save_items(&id, p.epoch, seq, blocks).await?;
+        p.changed |= real;
         p.blocks = (seq - p.base) as usize + count;
         p.saved = self.history.len();
         p.last_len = self.history.last().map_or(0, |m| m.content.len());
+        // Kept until they are saved, so a failed save loses none.
+        if !p.diffs.is_empty() {
+            p.store.save_diffs(&id, p.diffs.clone()).await?;
+            p.diffs.clear();
+        }
+        if !p.outputs.is_empty() {
+            p.store.save_outputs(&id, p.outputs.clone()).await?;
+            p.outputs.clear();
+        }
+        p.failed = false;
         Ok(())
     }
 
-    /// The history was replaced (compaction): keep the old messages under
-    /// their epoch and save the new history under the next one.
-    pub(crate) async fn save_compacted(&mut self) {
-        if let Some(p) = &mut self.persist
-            && p.created
-        {
-            match p.store.next_epoch(self.ctx.session_id()).await {
-                Ok((epoch, base)) => {
-                    (p.epoch, p.base, p.saved, p.last_len, p.blocks) = (epoch, base, 0, 0, 0);
-                }
-                Err(e) => {
-                    self.ctx
-                        .notify(NoteType::Info, "Session not saved", &format!("{e:#}"), true);
-                    return;
-                }
-            }
+    /// Replaces the history with `history`, the start of a new epoch. The old
+    /// one must be saved: it stays in the store under its epoch, and the next
+    /// save writes the new one after it. If that save fails, the one after it
+    /// does the same.
+    pub(crate) fn start_epoch(&mut self, history: Vec<Message>) {
+        self.history = history;
+        if let Some(p) = &mut self.persist {
+            p.epoch += 1;
+            p.base += p.blocks as i64;
+            (p.saved, p.last_len, p.blocks) = (0, 0, 0);
         }
-        self.save().await;
     }
 }
