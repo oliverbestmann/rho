@@ -230,9 +230,11 @@ async fn start(ctx: &Context, title: &str) -> Result<Context> {
     };
     let child = hub.start_api_session(&agent, &parent.cwd, start).await?;
     child.set_sandbox(ctx.sandbox());
-    for f in ctx.active_features() {
-        // Features the preset leaves out are refused.
-        let _ = child.set_feature(&f, true);
+    // Like the parent, also those that are off in it but on by default. The
+    // child has only the features its preset allows.
+    let active = ctx.active_features();
+    for f in child.features() {
+        child.set_feature(&f.id, active.contains(&f.id))?;
     }
     child.set_title(title);
     Ok(child)
@@ -452,6 +454,9 @@ mod tests {
         // Sees the parent's events instead of the hub's frontend.
         let open = |_| agent.start_session(SessionId::generate(), &dir, vec![], metas.clone());
         let parent = hub.start_api_session(&agent, &dir, open).await.unwrap();
+        for f in parent.active_features() {
+            parent.set_feature(&f, false).unwrap();
+        }
         parent.set_tool_call(Some(ToolCallId::new("p1")));
         let store = parent.store().unwrap().clone();
         let call = |input: Value| AgentTool.run(input, &parent);
@@ -493,6 +498,8 @@ mod tests {
         for hidden in ["Write", "Edit", "Agent", "AskUserQuestion"] {
             assert!(!profile.shows(&ToolName::new(hidden)), "{hidden}");
         }
+        // Off in the parent, though the config turns it on.
+        assert!(child.active_features().is_empty());
         let turn = run(&child, "@hang@".into(), None);
         assert!(
             tokio::time::timeout(Duration::from_millis(200), turn)
