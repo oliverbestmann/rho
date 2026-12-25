@@ -225,6 +225,7 @@ static LOCK: Mutex<()> = Mutex::const_new(());
 
 /// Credential file with lazy refresh. Other keys in the file are preserved,
 /// so it can share pi's `~/.pi/agent/auth.json`.
+#[derive(Clone)]
 pub struct AuthStore {
     path: PathBuf,
     http: reqwest::Client,
@@ -252,15 +253,15 @@ impl AuthStore {
     /// Returns a valid Anthropic access token, refreshing and persisting it if expired.
     pub async fn access_token(&self) -> Result<Secret> {
         let creds = self
-            .fresh(async |http, creds| refresh(http, &creds.refresh).await)
+            .fresh(async move |http, creds| refresh(&http, &creds.refresh).await)
             .await?;
         Ok(creds.access)
     }
 
     /// Valid credentials; expired ones are replaced by `refresh` and saved.
-    pub async fn fresh(
+    pub async fn fresh<F: Future<Output = Result<Credentials>> + Send + 'static>(
         &self,
-        refresh: impl AsyncFn(&reqwest::Client, &Credentials) -> Result<Credentials>,
+        refresh: impl FnOnce(reqwest::Client, Credentials) -> F + Send + 'static,
     ) -> Result<Credentials> {
         let key = &self.key;
         self.refreshed(false, refresh).await?.with_context(|| {
@@ -273,30 +274,37 @@ impl AuthStore {
 
     /// Refreshes and saves the credentials even if they are still valid, so
     /// the refresh token does not expire unused. `false` if not logged in.
-    pub async fn renew(
+    pub async fn renew<F: Future<Output = Result<Credentials>> + Send + 'static>(
         &self,
-        refresh: impl AsyncFn(&reqwest::Client, &Credentials) -> Result<Credentials>,
+        refresh: impl FnOnce(reqwest::Client, Credentials) -> F + Send + 'static,
     ) -> Result<bool> {
         Ok(self.refreshed(true, refresh).await?.is_some())
     }
 
-    async fn refreshed(
+    async fn refreshed<F: Future<Output = Result<Credentials>> + Send + 'static>(
         &self,
         force: bool,
-        refresh: impl AsyncFn(&reqwest::Client, &Credentials) -> Result<Credentials>,
+        refresh: impl FnOnce(reqwest::Client, Credentials) -> F + Send + 'static,
     ) -> Result<Option<Credentials>> {
-        let _guard = LOCK.lock().await;
+        let guard = LOCK.lock().await;
         let Some(creds) = self.load()? else {
             return Ok(None);
         };
         if !force && !creds.is_expired() {
             return Ok(Some(creds));
         }
-        let fresh = refresh(&self.http, &creds)
-            .await
-            .with_context(|| format!("refreshing {} token", self.key))?;
-        self.save(&fresh)?;
-        Ok(Some(fresh))
+        // Its own task, so a cancelled caller cannot lose the new refresh
+        // token: the old one no longer works once the server answered.
+        let store = self.clone();
+        let task = tokio::spawn(async move {
+            let _guard = guard;
+            let fresh = refresh(store.http.clone(), creds)
+                .await
+                .with_context(|| format!("refreshing {} token", store.key))?;
+            store.save(&fresh)?;
+            Ok(Some(fresh))
+        });
+        task.await.context("the token refresh stopped")?
     }
 
     pub fn load(&self) -> Result<Option<Credentials>> {
@@ -427,18 +435,33 @@ mod tests {
             ANTHROPIC,
         );
         let expires = now_ms() + 60_000;
-        let creds = |token: &str| Credentials {
+        let creds = move |token: &str| Credentials {
             kind: CredentialKind::OAuth,
             access: Secret::new(token),
             refresh: Secret::new(token),
             expires,
         };
-        let renewed = async |_: &reqwest::Client, _: &Credentials| Ok(creds("new"));
+        let renewed = async move |_: reqwest::Client, _: Credentials| Ok(creds("new"));
 
         assert!(!store.renew(renewed).await.unwrap());
         store.save(&creds("old")).unwrap();
         assert!(store.renew(renewed).await.unwrap());
         assert_eq!(store.load().unwrap(), Some(creds("new")));
+
+        // A caller that is cancelled while the server answers.
+        let (started, start) = tokio::sync::oneshot::channel();
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        let slow = async move |_: reqwest::Client, _: Credentials| {
+            started.send(()).unwrap();
+            Ok(answered.await?)
+        };
+        tokio::select! {
+            _ = store.renew(slow) => unreachable!(),
+            r = start => r.unwrap(),
+        }
+        answer.send(creds("newest")).ok().unwrap();
+        let _refreshed = LOCK.lock().await;
+        assert_eq!(store.load().unwrap(), Some(creds("newest")));
     }
 
     #[tokio::test]

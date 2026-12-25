@@ -289,13 +289,13 @@ async fn renew_logins(http: reqwest::Client) {
             (
                 anthropic::NAME,
                 claude
-                    .renew(async |http, c| auth::refresh(http, &c.refresh).await)
+                    .renew(async move |http, c| auth::refresh(&http, &c.refresh).await)
                     .await,
             ),
             (
                 copilot::KEY,
                 github
-                    .renew(async |http, c| copilot::copilot_token(http, &c.refresh).await)
+                    .renew(async move |http, c| copilot::copilot_token(&http, &c.refresh).await)
                     .await,
             ),
         ];

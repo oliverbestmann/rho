@@ -79,7 +79,7 @@ impl Copilot {
     pub async fn post(&self, path: &str) -> Result<reqwest::RequestBuilder> {
         let creds = self
             .auth
-            .fresh(async |http, creds| copilot_token(http, &creds.refresh).await)
+            .fresh(async move |http, creds| copilot_token(&http, &creds.refresh).await)
             .await?;
         let base = base_url(creds.access.expose());
         let mut req = self
