@@ -316,7 +316,7 @@ impl Feature {
     }
 
     /// One sentence for the model about the feature being turned on.
-    pub(crate) fn turned_on(&self, sandboxed: bool) -> String {
+    pub(crate) fn turned_on(&self, sandboxed: bool, read_only: bool) -> String {
         let mut text = format!("The {} feature is on", self.id);
         if !self.description.is_empty() {
             text += &format!(" ({})", self.description);
@@ -325,7 +325,12 @@ impl Feature {
             text += &format!("; the sandbox allows reading {}", paths(&self.read));
         }
         if sandboxed && !self.read_write.is_empty() {
-            text += &format!("; the sandbox allows writing {}", paths(&self.read_write));
+            let access = if read_only {
+                "reading (writing outside the read-only profile)"
+            } else {
+                "writing"
+            };
+            text += &format!("; the sandbox allows {access} {}", paths(&self.read_write));
         }
         text + "."
     }
@@ -589,12 +594,12 @@ impl Tool for RequestFeature {
                 ctx.set_feature(&feature.id, true)?;
             }
             (Some(_), Some(p)) => {
-                // The project decides from now on, also over an earlier "off".
-                ctx.choose_feature(&feature.id, None)?;
                 let store = ctx.store().context("the session is not saved")?;
                 store
                     .set_project_feature(p, &feature.id, Some(true))
                     .await?;
+                // The project decides from now on, also over an earlier "off".
+                ctx.choose_feature(&feature.id, None)?;
                 load_project_features(ctx).await;
             }
         }

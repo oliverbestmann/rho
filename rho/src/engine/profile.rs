@@ -154,7 +154,11 @@ pub(crate) fn note(
             profile.name, profile.description
         ));
     }
-    parts.extend(turned_on.iter().map(|f| f.turned_on(sandboxed)));
+    parts.extend(
+        turned_on
+            .iter()
+            .map(|f| f.turned_on(sandboxed, profile.read_only)),
+    );
     parts.extend(turned_off.map(|f| format!("The {} feature is off now.", f.id)));
     if !removed.is_empty() {
         parts.push(format!(
