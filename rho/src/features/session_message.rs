@@ -211,8 +211,9 @@ mod tests {
             // A turn stores the session.
             let sid = ctx.session_id().as_str();
             let (_, cancel) = AbortHandle::new_pair();
-            let turn = hub.api_turn(&agent, sid, "hi".into(), cancel).await;
-            turn.unwrap().unwrap();
+            let (begin, end) = (|| Ok(()), || ());
+            let turn = hub.api_turn(&agent, sid, "hi".into(), cancel, begin, end);
+            turn.await.unwrap().unwrap();
             ctxs.push(ctx);
         }
         let (a, b) = (&ctxs[0], &ctxs[1]);

@@ -307,7 +307,8 @@ async fn run(child: &Context, prompt: String, schema: Option<Value>) -> Result<T
     let ctx = child.clone();
     let mut task = tokio::spawn(async move {
         let sid = ctx.session_id().as_str();
-        let text = hub.api_turn(&agent, sid, prompt, registration).await;
+        let (begin, end) = (|| Ok(()), || ());
+        let text = (hub.api_turn(&agent, sid, prompt, registration, begin, end)).await;
         ctx.state::<Report>().0.lock().unwrap().take();
         (text, submit::end(&ctx))
     });

@@ -186,7 +186,7 @@ pub(super) async fn start(
     if !req.tags.is_empty() {
         api.store.set_tags(&id, req.tags).await?;
     }
-    let run = api.launch(&user, &id, req.prompt, output, vec![]).await?;
+    let run = launch(&api, &user, &id, req.prompt, output, vec![]).await?;
     api.answer(&user, &run, wait).await
 }
 
@@ -209,12 +209,17 @@ pub(super) async fn follow_up(
         ));
     }
     check_prompt(&req.prompt)?;
+    // The user may have lost it since the session started.
+    if !user.presets.contains(&session.preset) {
+        return Err(Failure::forbidden(format!(
+            "preset {} is not allowed",
+            session.preset
+        )));
+    }
     start::check_features(&api.agent, &user, &req.features)?;
     let presets = api.presets()?;
     let output = output(req.output, presets.get(&session.preset))?;
-    let run = api
-        .launch(&user, &id, req.prompt, output, req.features)
-        .await?;
+    let run = launch(&api, &user, &id, req.prompt, output, req.features).await?;
     api.answer(&user, &run, wait).await
 }
 
@@ -273,6 +278,21 @@ pub(super) async fn cancel(
             .await?;
     }
     api.answer(&user, &id, None).await
+}
+
+/// `Api::launch` in its own task: a client that disconnects drops the
+/// handler, and a run saved as running would never start.
+async fn launch(
+    api: &Arc<Api>,
+    user: &Arc<ApiUser>,
+    id: &SessionId,
+    prompt: String,
+    output: Value,
+    features: Vec<FeatureId>,
+) -> Result<String, Failure> {
+    let (api, user, id) = (api.clone(), user.clone(), id.clone());
+    let task = async move { api.launch(&user, &id, prompt, output, features).await };
+    tokio::spawn(task).await.map_err(anyhow::Error::from)?
 }
 
 impl Api {
@@ -398,18 +418,22 @@ impl Api {
         }
         let info = (self.store.session(id).await?).context("the session is gone")?;
         let ctx = self.hub.open_api_session(&self.agent, &info).await?;
-        for f in &turn.features {
-            ctx.set_feature(f, true)?;
-        }
         if cancelled.is_aborted() {
             return Ok(None);
         }
-        submit::begin(&ctx, turn.schema)?;
-        Budget::begin(&ctx, turn.max_cost);
+        let begin = || {
+            for f in &turn.features {
+                ctx.set_feature(f, true)?;
+            }
+            submit::begin(&ctx, turn.schema)?;
+            Budget::begin(&ctx, turn.max_cost);
+            Ok(())
+        };
+        let (mut job, mut passed) = (None, None);
+        let end = || (job, passed) = (submit::end(&ctx), Budget::end(&ctx));
         let text = (self.hub)
-            .api_turn(&self.agent, id.as_str(), turn.prompt, cancel)
+            .api_turn(&self.agent, id.as_str(), turn.prompt, cancel, begin, end)
             .await;
-        let (job, passed) = (submit::end(&ctx), Budget::end(&ctx));
         let Some(text) = text.transpose()? else {
             return Ok(None);
         };
@@ -682,6 +706,34 @@ mod tests {
         std::fs::remove_dir(&sub).unwrap();
         std::os::unix::fs::symlink("/", &sub).unwrap();
         assert_eq!(next().await.0, 400);
+    }
+
+    #[tokio::test]
+    async fn a_run_waits_for_another_turn_only_as_long_as_it_may() {
+        let (_home, _agent, store, hub, url) = setup().await;
+        let url = format!("{url}/sessions");
+        let body = json!({"preset": "t", "prompt": "hi", "wait": 10});
+        let (_, run) = call(Method::POST, &url, "tight", Some(body)).await;
+        let sid = run["session_id"].as_str().unwrap();
+        let url = format!("{url}/{sid}/runs");
+        // Like a message from another session; its turn never ends.
+        let ctx = hub.context(sid).unwrap();
+        ctx.send("slow", true);
+        while ctx.has_triggered() {
+            tokio::task::yield_now().await;
+        }
+        let body = json!({"prompt": "again", "wait": 10});
+        let (_, run) = call(Method::POST, &url, "tight", Some(body.clone())).await;
+        assert!(
+            run["error"].as_str().unwrap().contains("run_timeout"),
+            "{run}"
+        );
+
+        let mut user = store.api_user("tight").await.unwrap().unwrap();
+        user.presets.clear();
+        store.update_api_user(user).await.unwrap();
+        let (status, _) = call(Method::POST, &url, "tight", Some(body)).await;
+        assert_eq!(status, 403, "the user lost the preset");
     }
 
     #[tokio::test]

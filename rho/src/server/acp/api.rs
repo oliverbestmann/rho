@@ -72,38 +72,47 @@ impl Hub {
 
     /// Runs `prompt` as a turn of the open session `sid`, marked as a run of
     /// the API (`AcpFrontend::set_api_run`). Returns the model's last text,
-    /// or `None` if `cancel` or a client (`session/cancel`) aborted it.
+    /// or `None` if `cancel` or a client (`session/cancel`) aborted it, also
+    /// while it waited for a user's turn. `begin` and `end` run around the
+    /// turn, not during that wait.
     pub(crate) async fn api_turn(
         self: &Arc<Self>,
         agent: &Arc<Agent>,
         sid: &str,
         prompt: String,
         cancel: AbortRegistration,
+        begin: impl FnOnce() -> anyhow::Result<()>,
+        end: impl FnOnce(),
     ) -> Option<anyhow::Result<String>> {
         let sid = SessionId::new(sid);
         let Some((session, frontend, run, registration)) = self.start_run(&sid, None) else {
             return Some(Err(anyhow::anyhow!("the session is not open")));
         };
-        let marked = ApiRun::mark(&frontend);
-        let block = ContentBlock::from(prompt.as_str());
-        frontend.echo(
-            SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
-            None,
-        );
-        let mut session = session.lock().await;
-        let before = session.history.len();
-        // Not `turn`: a prompt of the API runs no slash commands.
-        let turn = agent.run(&mut session, vec![Content::text(prompt)]);
-        let outcome = Abortable::new(Abortable::new(turn, registration), cancel).await;
-        let result = match outcome {
-            Ok(Ok(Ok(stop))) => Some(Ok((stop, last_text(&session.history, before)))),
-            Ok(Ok(Err(e))) => Some(Err(e)),
-            Ok(Err(_)) | Err(_) => {
-                interrupted(&mut session).await;
-                None
-            }
+        // Out here, so they outlive an aborted turn.
+        let (mut held, mut marked) = (None, None);
+        let turn = async {
+            let session = held.insert(session.lock().await);
+            marked = Some(ApiRun::mark(&frontend));
+            begin()?;
+            let block = ContentBlock::from(prompt.as_str());
+            frontend.echo(
+                SessionUpdate::UserMessageChunk(ContentChunk::new(block)),
+                None,
+            );
+            let before = session.history.len();
+            // Not `turn`: a prompt of the API runs no slash commands.
+            let stop = agent.run(session, vec![Content::text(prompt)]).await?;
+            anyhow::Ok((stop, last_text(&session.history, before)))
         };
-        drop(session);
+        let outcome = Abortable::new(Abortable::new(turn, registration), cancel).await;
+        let result = outcome.ok().and_then(Result::ok);
+        if let Some(session) = &mut held {
+            if result.is_none() {
+                interrupted(session).await;
+            }
+            end();
+        }
+        drop(held);
         drop(marked);
         let normally = matches!(result, Some(Ok((provider::StopReason::EndTurn, _))));
         next_queued(agent, self, &sid, Some(normally), Some(run));
