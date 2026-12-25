@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::engine::extension::{Context, ToolOutput};
 use crate::provider::{ToolName, ToolSpec};
 
-use super::{Tool, ToolKind, input_schema, parse, resolve};
+use super::{Tool, ToolKind, input_schema, parse, replace_file, resolve};
 
 pub const WRITE: ToolName = ToolName::from_static("Write");
 
@@ -56,7 +56,7 @@ impl Tool for Write {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::write(&path, i.content)
+            replace_file(&path, i.content.as_bytes())
         })
         .await?
         .with_context(|| format!("writing {}", i.path))?;

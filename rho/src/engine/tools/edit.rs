@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::engine::extension::{Context, Diff, ToolOutput};
-use crate::engine::tools::{Tool, input_schema, open_regular, parse, resolve};
+use crate::engine::tools::{Tool, input_schema, open_regular, parse, replace_file, resolve};
 use crate::provider::{ToolName, ToolSpec};
 
 #[derive(Deserialize, JsonSchema)]
@@ -96,7 +96,7 @@ impl Tool for Edit {
                 } else {
                     new.clone()
                 };
-                std::fs::write(&file, format!("{bom}{out}"))?;
+                replace_file(&file, format!("{bom}{out}").as_bytes()).map_err(failed)?;
                 Ok((old, new))
             })
             .await??;

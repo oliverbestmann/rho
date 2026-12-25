@@ -180,6 +180,92 @@ pub(crate) fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+/// Writes `content` to `path` through a temporary file next to it, so the
+/// file holds the old or the new content, never a part. Writes in place if
+/// the replacement would change more than the content (hard links, owner,
+/// extended attributes with ACLs) or if only the file itself is writable.
+pub(crate) fn replace_file(path: &Path, content: &[u8]) -> std::io::Result<()> {
+    use std::io::{ErrorKind, Write as _};
+    use std::os::unix::fs::MetadataExt;
+    let in_place = || std::fs::write(path, content);
+    let old = match std::fs::metadata(path) {
+        Ok(old) => Some(old),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let target = match &old {
+        Some(old) if !old.is_file() || old.nlink() > 1 || has_xattrs(path) => return in_place(),
+        Some(_) => {
+            // A rename would also replace a file that must not be written.
+            std::fs::File::options().write(true).open(path)?;
+            path.canonicalize()?
+        }
+        None if path.is_symlink() => return in_place(),
+        None => path.into(),
+    };
+    let random = getrandom::u64().unwrap_or_default();
+    let temp = target.with_file_name(format!(".rho-{random:016x}.tmp"));
+    let mut options = std::fs::File::options();
+    let mut file = match options.write(true).create_new(true).open(&temp) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            return in_place();
+        }
+        file => file?,
+    };
+    let mut replace = || {
+        if let Some(old) = &old {
+            let new = file.metadata()?;
+            if (new.uid(), new.gid()) != (old.uid(), old.gid()) {
+                return Ok(false);
+            }
+            file.set_permissions(old.permissions())?;
+        }
+        file.write_all(content)?;
+        file.sync_all()?;
+        match std::fs::rename(&temp, &target) {
+            Ok(()) => Ok(true),
+            // Busy: a mount point, like a single file mounted into a container.
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::PermissionDenied | ErrorKind::ResourceBusy
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    };
+    let replaced = replace();
+    if !matches!(replaced, Ok(true)) {
+        let _ = std::fs::remove_file(&temp);
+    }
+    if !replaced? {
+        return in_place();
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn has_xattrs(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is NUL-terminated; size 0 only asks for the length.
+    unsafe { libc::listxattr(path.as_ptr(), std::ptr::null_mut(), 0) > 0 }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn has_xattrs(_: &Path) -> bool {
+    false
+}
+
 /// Cuts `s` to `MAX_OUTPUT` bytes (on a char boundary) and marks the cut.
 pub fn truncate(s: String) -> String {
     truncate_to(s, MAX_OUTPUT)
@@ -221,7 +307,7 @@ pub(crate) fn test_ctx(dir: &Path) -> Context {
 #[cfg(test)]
 mod tests {
     use super::{Bash, Edit, Read, ReadImage, RequestAccess, Write, test_ctx as ctx};
-    use super::{MAX_OUTPUT, MAX_OUTPUT_LIMIT, Tool, truncate};
+    use super::{MAX_OUTPUT, MAX_OUTPUT_LIMIT, Tool, replace_file, truncate};
     use crate::engine::sandbox::Access;
     use serde_json::json;
 
@@ -240,6 +326,52 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(out.output, "hello");
+    }
+
+    #[test]
+    fn a_file_is_replaced_in_one_step() {
+        use std::fs::{self, Permissions};
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let [file, link, hard, new] = ["f", "link", "hard", "new"].map(|n| dir.path().join(n));
+        let read = |path| fs::read_to_string(path).unwrap();
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, Permissions::from_mode(0o750)).unwrap();
+        std::os::unix::fs::symlink("f", &link).unwrap();
+
+        let before = fs::File::open(&file).unwrap();
+        replace_file(&link, b"new").unwrap();
+        // The old file was never touched, so a crash cannot damage it.
+        assert_eq!(std::io::read_to_string(before).unwrap(), "old");
+        assert_eq!(read(&file), "new");
+        assert!(link.is_symlink());
+        let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&file), 0o750);
+        replace_file(&new, b"x").unwrap();
+        assert_eq!(read(&new), "x");
+
+        fs::hard_link(&file, &hard).unwrap();
+        replace_file(&file, b"both").unwrap();
+        assert_eq!(read(&hard), "both");
+
+        fs::set_permissions(&new, Permissions::from_mode(0o444)).unwrap();
+        assert!(replace_file(&new, b"y").is_err());
+        assert_eq!(read(&new), "x");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4, "no leftovers");
+    }
+
+    #[tokio::test]
+    async fn a_file_granted_without_its_directory_is_written() {
+        let cwd = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let file = other.path().join("f");
+        std::fs::write(&file, "old").unwrap();
+        let ctx = ctx(cwd.path());
+        ctx.grant(&file, Access::ReadWrite);
+        let write = json!({"path": file, "content": "new"});
+        Write.run(write, &ctx).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]

@@ -37,4 +37,15 @@ fuzzy matches, which can silently change the wrong place.
   wrong edits; the model retries with the exact text.
 - Replayed sessions show edits without their diffs (until ADR 0041).
 
-Code: `rho/src/edit.rs`.
+Code: `rho/src/engine/tools/edit.rs`, `replace_file` in `tools/mod.rs`.
+
+## Amendment (2026-12-25)
+
+- `Edit` and `Write` write a temporary file (`.rho-<random>.tmp`) next to the
+  target, sync it to disk and rename it over the target. A crash or a full
+  disk leaves the old content. Mode and symlinks are kept.
+- They write in place, as before, if a new file would lose something (hard
+  links, another owner or group, extended attributes like ACLs) or if the
+  directory is not writable, e.g. when only the file was granted. A crash
+  can still leave a part there.
+- A crash before the rename leaves the temporary file behind.
