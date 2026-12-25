@@ -214,6 +214,54 @@ async fn failed_turn_keeps_history_valid() {
     );
 }
 
+fn bash(command: &str) -> Event {
+    Event::Block(Content::ToolUse {
+        id: ToolCallId::new("t1"),
+        name: ToolName::new("Bash"),
+        input: json!({"command": command}),
+    })
+}
+
+#[tokio::test]
+async fn a_blocked_answer_is_dropped_and_explained() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Scripted::new(vec![vec![
+        text("Sure, I"),
+        bash("touch ran"),
+        Event::Refusal("cyber: not allowed".into()),
+        Event::Done(StopReason::Refusal),
+    ]]);
+    let agent = Agent::new(provider, ModelSpec::new("test", "m"));
+    let (mut session, log) = common::session(&agent, dir.path()).await;
+    let stop = agent
+        .run(&mut session, vec![Content::text("hi")])
+        .await
+        .unwrap();
+    assert_eq!(stop, StopReason::Refusal);
+    assert!(!dir.path().join("ran").exists());
+    assert_eq!(session.history.len(), 1, "{:?}", session.history);
+    let log = log.lines().join("\n");
+    assert!(log.contains("Answer blocked") && log.contains("cyber: not allowed"));
+}
+
+#[tokio::test]
+async fn the_model_hears_that_its_answer_was_cut_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Scripted::new(vec![
+        vec![bash("true"), Event::Done(StopReason::MaxTokens)],
+        vec![text("done"), Event::Done(StopReason::EndTurn)],
+    ]);
+    let agent = Agent::new(provider.clone(), ModelSpec::new("test", "m"));
+    let (mut session, log) = common::session(&agent, dir.path()).await;
+    agent
+        .run(&mut session, vec![Content::text("hi")])
+        .await
+        .unwrap();
+    let second = format!("{:?}", provider.requests.lock().unwrap()[1].messages.last());
+    assert!(second.contains("reached the token limit"), "{second}");
+    assert!(log.lines().join("\n").contains("Answer cut off"));
+}
+
 #[tokio::test]
 async fn acp_session_streams_text_and_tool_calls() {
     let provider = Scripted::new(tool_then_answer());

@@ -489,12 +489,22 @@ enum Delta {
 #[derive(Deserialize)]
 struct MessageDelta {
     stop_reason: Option<WireStopReason>,
+    /// With a refusal.
+    stop_details: Option<StopDetails>,
+}
+
+/// Why the request was blocked; both can be missing.
+#[derive(Deserialize)]
+struct StopDetails {
+    category: Option<String>,
+    explanation: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum WireStopReason {
     ToolUse,
+    #[serde(alias = "model_context_window_exceeded")]
     MaxTokens,
     Refusal,
     /// `end_turn`, `stop_sequence`, `pause_turn`, ...
@@ -539,6 +549,8 @@ pub struct SseParser {
     buf: Vec<u8>,
     /// Non-text blocks being streamed, by content block index.
     blocks: HashMap<u64, Partial>,
+    /// The error of a tool call with broken arguments, see `crate::done`.
+    cut: Option<anyhow::Error>,
     stop: Option<StopReason>,
     usage: Usage,
 }
@@ -602,15 +614,15 @@ impl SseParser {
             StreamEvent::ContentBlockStop { index } => {
                 let block = match self.blocks.remove(&index) {
                     None => return Ok(()),
-                    Some(Partial::Tool { id, name, json }) => Content::ToolUse {
-                        id,
-                        name,
-                        input: if json.trim().is_empty() {
-                            serde_json::Value::Object(Default::default())
-                        } else {
-                            serde_json::from_str(&json)?
-                        },
-                    },
+                    Some(Partial::Tool { id, name, json }) => {
+                        match crate::tool_call(id, name, &json) {
+                            Ok(call) => call,
+                            Err(e) => {
+                                self.cut = Some(e);
+                                return Ok(());
+                            }
+                        }
+                    }
                     Some(Partial::Thinking {
                         thinking,
                         signature,
@@ -624,6 +636,10 @@ impl SseParser {
             }
             StreamEvent::MessageDelta { delta, usage } => {
                 self.update_usage(usage);
+                if let Some(d) = delta.stop_details {
+                    let reason: Vec<_> = d.category.into_iter().chain(d.explanation).collect();
+                    out.push(Ok(Event::Refusal(reason.join(": "))));
+                }
                 self.stop = delta.stop_reason.map(|r| match r {
                     WireStopReason::ToolUse => StopReason::ToolUse,
                     WireStopReason::MaxTokens => StopReason::MaxTokens,
@@ -633,7 +649,10 @@ impl SseParser {
             }
             StreamEvent::MessageStop => {
                 out.push(Ok(Event::Usage(self.usage)));
-                out.push(Ok(Event::Done(self.stop.unwrap_or(StopReason::EndTurn))));
+                out.push(Ok(crate::done(
+                    self.stop.unwrap_or(StopReason::EndTurn),
+                    self.cut.take(),
+                )?));
             }
             StreamEvent::Error { error } => {
                 bail!("anthropic stream error: {}: {}", error.kind, error.message)
@@ -946,6 +965,48 @@ mod tests {
                 Event::Done(StopReason::ToolUse),
             ]
         );
+    }
+
+    /// The events of a response with a tool call whose arguments end early.
+    fn cut_call(message_delta: Value) -> Vec<Result<Event>> {
+        let data = [
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t1", "name": "Bash"}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"comm"}}),
+            json!({"type": "content_block_stop", "index": 0}),
+            json!({"type": "message_delta", "delta": message_delta}),
+            json!({"type": "message_stop"}),
+        ];
+        let sse: String = data.iter().map(|d| format!("data: {d}\n\n")).collect();
+        SseParser::default().feed(sse.as_bytes())
+    }
+
+    #[test]
+    fn a_tool_call_cut_by_the_token_limit_is_left_out() {
+        let events: Result<Vec<_>> = cut_call(json!({"stop_reason": "max_tokens"}))
+            .into_iter()
+            .collect();
+        assert_eq!(
+            events.unwrap(),
+            [
+                Event::Usage(Usage::default()),
+                Event::Done(StopReason::MaxTokens)
+            ]
+        );
+        let events = cut_call(json!({"stop_reason": "tool_use"}));
+        assert!(events.last().unwrap().is_err());
+    }
+
+    #[test]
+    fn a_refusal_comes_with_its_reason() {
+        let events: Result<Vec<_>> = cut_call(json!({
+            "stop_reason": "refusal",
+            "stop_details": {"type": "refusal", "category": "cyber", "explanation": null},
+        }))
+        .into_iter()
+        .collect();
+        let events = events.unwrap();
+        assert_eq!(events[0], Event::Refusal("cyber".into()));
+        assert_eq!(events[2], Event::Done(StopReason::Refusal));
     }
 
     #[test]

@@ -371,6 +371,7 @@ impl Session {
         let mut stop = StopReason::EndTurn;
         let mut usage = Usage::default();
         let mut thought = false;
+        let mut refusal = String::new();
         while let Some(event) = stream.next().await {
             match event? {
                 Event::TextDelta(delta) => {
@@ -407,9 +408,20 @@ impl Session {
                         epoch_requests: self.epoch_requests,
                     });
                 }
+                Event::Refusal(reason) => refusal = reason,
                 Event::Done(reason) => stop = reason,
                 Event::Limits(_) => {}
             }
+        }
+        match stop {
+            StopReason::Refusal => {
+                // Neither the partial answer nor its tool calls are safe to use.
+                content.clear();
+                let text = format!("{refusal}\n\n{REFUSED}");
+                ctx.notify(NoteType::Info, "Answer blocked", text.trim(), true);
+            }
+            StopReason::MaxTokens => ctx.notify(NoteType::Info, "Answer cut off", CUT_OFF, true),
+            _ => {}
         }
         Ok((content, stop, usage))
     }
@@ -430,6 +442,14 @@ impl Drop for Session {
         }
     }
 }
+
+/// For the user, after a blocked answer.
+const REFUSED: &str = "The provider's safety filter blocked this answer, so it is not kept. \
+    Your message stays in the history and can block the next answers too: \
+    switch to another model to go on, or fork the session from an earlier title.";
+/// For the user and the model.
+const CUT_OFF: &str = "The answer reached the token limit for one answer and was cut off. \
+    A tool call it ended in is lost.";
 
 impl Agent {
     pub fn new(provider: Arc<dyn Provider>, model: ModelSpec) -> Self {
@@ -941,6 +961,9 @@ impl Agent {
             }
 
             let (content, stop, usage) = session.stream(request).await?;
+            if stop == StopReason::Refusal {
+                return Ok(stop);
+            }
             // Saved before its tools run, so it survives a restart while
             // they do; `close_open_calls` repairs the history after one.
             // The API rejects empty assistant messages.
@@ -953,6 +976,9 @@ impl Agent {
             }
 
             let results = self.run_calls(session, &content, &mut tools_called).await;
+            if stop == StopReason::MaxTokens && !results.is_empty() {
+                push_user(&mut session.history, vec![Content::system_note(CUT_OFF)]);
+            }
 
             let turn = TurnEnd {
                 assistant: &content,

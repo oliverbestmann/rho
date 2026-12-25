@@ -369,22 +369,20 @@ impl SseParser {
                         signature: json!({"reasoning_opaque": o}).to_string(),
                     })));
                 }
-                let tool_use = !self.calls.is_empty();
-                for (id, name, args) in self.calls.drain(..) {
-                    let args = if args.trim().is_empty() { "{}" } else { &args };
-                    out.push(Ok(Event::Block(Content::ToolUse {
-                        input: serde_json::from_str(args)
-                            .with_context(|| format!("tool call {id}: arguments"))?,
-                        id: ToolCallId::new(id),
-                        name: ToolName::new(name),
-                    })));
-                }
-                out.push(Ok(Event::Done(match reason {
+                let stop = match reason {
                     "length" => StopReason::MaxTokens,
                     "content_filter" => StopReason::Refusal,
-                    _ if tool_use => StopReason::ToolUse,
+                    _ if !self.calls.is_empty() => StopReason::ToolUse,
                     _ => StopReason::EndTurn,
-                })));
+                };
+                let mut cut = None;
+                for (id, name, args) in self.calls.drain(..) {
+                    match crate::tool_call(ToolCallId::new(id), ToolName::new(name), &args) {
+                        Ok(call) => out.push(Ok(Event::Block(call))),
+                        Err(e) => cut = Some(e),
+                    }
+                }
+                out.push(Ok(crate::done(stop, cut)?));
             }
         }
         let usage = &chunk["usage"];

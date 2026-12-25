@@ -296,7 +296,7 @@ impl Reply {
             Event::Block(c) => self.blocks.push(c),
             Event::Usage(u) => self.usage = u,
             Event::Done(stop) => self.stop = Some(stop),
-            Event::Limits(_) => {}
+            Event::Refusal(_) | Event::Limits(_) => {}
         }
     }
 }

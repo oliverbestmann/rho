@@ -134,6 +134,8 @@ fn image(source: &ImageSource) -> Value {
 pub struct SseParser {
     buf: Vec<u8>,
     tool_use: bool,
+    /// The error of a tool call with broken arguments, see `crate::done`.
+    cut: Option<anyhow::Error>,
 }
 
 impl SseParser {
@@ -178,12 +180,12 @@ impl SseParser {
                     }
                     "function_call" => {
                         self.tool_use = true;
-                        let args = item["arguments"].as_str().filter(|a| !a.trim().is_empty());
-                        out.push(Ok(Event::Block(Content::ToolUse {
-                            id: ToolCallId::new(text(&item["call_id"])),
-                            name: ToolName::new(text(&item["name"])),
-                            input: serde_json::from_str(args.unwrap_or("{}"))?,
-                        })));
+                        let id = ToolCallId::new(text(&item["call_id"]));
+                        let name = ToolName::new(text(&item["name"]));
+                        match crate::tool_call(id, name, &text(&item["arguments"])) {
+                            Ok(call) => out.push(Ok(Event::Block(call))),
+                            Err(e) => self.cut = Some(e),
+                        }
                     }
                     _ => {}
                 }
@@ -207,7 +209,7 @@ impl SseParser {
                     Some("content_filter") => StopReason::Refusal,
                     Some(reason) => bail!("openai: response incomplete: {reason}"),
                 };
-                out.push(Ok(Event::Done(stop)));
+                out.push(Ok(crate::done(stop, self.cut.take())?));
             }
             "response.failed" => bail!("openai: response failed: {}", ev["response"]["error"]),
             "error" => bail!("openai stream error: {}: {}", ev["code"], ev["message"]),

@@ -1,7 +1,7 @@
 //! Server-sent event streams, shared by the providers.
 
-use anyhow::Result;
-use futures::stream::{self, BoxStream};
+use anyhow::{Result, anyhow};
+use futures::stream::{self, BoxStream, Stream};
 use futures::{StreamExt, TryStreamExt};
 
 use crate::Event;
@@ -24,18 +24,34 @@ pub fn events_with(
     let mut parts = Some((head, feed));
     stream::once(send)
         .map_ok(move |resp| {
-            let (head, mut feed) = parts.take().expect("one response");
+            let (head, feed) = parts.take().expect("one response");
             let first = head(resp.headers()).map(Ok);
-            let body = resp.bytes_stream().flat_map(move |chunk| {
-                stream::iter(match chunk {
-                    Ok(bytes) => feed(&bytes),
-                    Err(e) => vec![Err(e.into())],
-                })
-            });
-            stream::iter(first).chain(body)
+            stream::iter(first).chain(body(resp.bytes_stream().err_into(), feed))
         })
         .try_flatten()
         .boxed()
+}
+
+/// The events of the body `chunks`. A body that ends before the model is done
+/// (a proxy or server closed the connection) is an error, not a full answer.
+fn body<B: AsRef<[u8]>>(
+    chunks: impl Stream<Item = Result<B>>,
+    mut feed: impl FnMut(&[u8]) -> Vec<Result<Event>>,
+) -> impl Stream<Item = Result<Event>> {
+    let mut done = false;
+    chunks
+        .map(Some)
+        .chain(stream::iter([None]))
+        .flat_map(move |chunk| {
+            let events = match chunk {
+                Some(Ok(bytes)) => feed(bytes.as_ref()),
+                Some(Err(e)) => vec![Err(e)],
+                None if done => vec![],
+                None => vec![Err(anyhow!("the model's answer ended early"))],
+            };
+            done |= events.iter().any(|e| matches!(e, Ok(Event::Done(_))));
+            stream::iter(events)
+        })
 }
 
 /// The `data:` payloads of the complete server-sent event lines in `buf`.
@@ -60,6 +76,24 @@ pub fn data(buf: &mut Vec<u8>, bytes: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::StopReason;
+
+    #[tokio::test]
+    async fn a_body_without_the_end_of_the_answer_is_an_error() {
+        let events = |chunks: &'static [&str]| {
+            body(stream::iter(chunks).map(Ok), |bytes| {
+                vec![Ok(match bytes {
+                    b"end" => Event::Done(StopReason::EndTurn),
+                    _ => Event::TextDelta("a".into()),
+                })]
+            })
+            .map(|e| e.is_ok())
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(events(&["text", "end"]).await, [true, true]);
+        assert_eq!(events(&["text"]).await, [true, false]);
+        assert_eq!(events(&[]).await, [false]);
+    }
 
     #[test]
     fn done_marker_is_ignored() {

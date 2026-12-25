@@ -547,7 +547,26 @@ pub enum Event {
     Usage(Usage),
     /// The subscription's limits, from the response headers.
     Limits(Limits),
+    /// Why the provider blocked the answer, before `Done(Refusal)`; can be empty.
+    Refusal(String),
     Done(StopReason),
+}
+
+/// A complete tool call from its streamed arguments.
+fn tool_call(id: ToolCallId, name: ToolName, args: &str) -> Result<Content> {
+    let args = if args.trim().is_empty() { "{}" } else { args };
+    let input =
+        serde_json::from_str(args).with_context(|| format!("arguments of the {name} call"))?;
+    Ok(Content::ToolUse { id, name, input })
+}
+
+/// The end of an answer. `cut` is the error of a tool call that could not be
+/// read: expected if the answer was cut off, that call is left out then.
+fn done(stop: StopReason, cut: Option<anyhow::Error>) -> Result<Event> {
+    match cut {
+        Some(e) if !matches!(stop, StopReason::MaxTokens | StopReason::Refusal) => Err(e),
+        _ => Ok(Event::Done(stop)),
+    }
 }
 
 /// A model backend. Implementations stream events for a single request;

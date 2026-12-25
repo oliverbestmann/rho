@@ -373,12 +373,14 @@ impl Agent {
         let mut stream = session.ctx.stream(&*provider, &spec, request);
         let mut summary = String::new();
         let mut usage = Usage::default();
-        let mut truncated = false;
+        let mut stop = StopReason::EndTurn;
+        let mut refusal = String::new();
         while let Some(event) = stream.next().await {
             match event? {
                 Event::TextDelta(t) => summary.push_str(&t),
                 Event::Usage(u) => usage = u,
-                Event::Done(stop) => truncated = stop == StopReason::MaxTokens,
+                Event::Refusal(reason) => refusal = reason,
+                Event::Done(reason) => stop = reason,
                 _ => {}
             }
         }
@@ -393,8 +395,13 @@ impl Agent {
             .unwrap_or(0.0);
         session.publish_info();
         session.emit_usage();
-        if truncated {
-            bail!("summary hit the token limit");
+        match stop {
+            StopReason::EndTurn => {}
+            StopReason::MaxTokens => bail!("summary hit the token limit"),
+            StopReason::Refusal => bail!("the provider blocked the summary: {refusal}"),
+            StopReason::ToolUse | StopReason::Stopped => {
+                bail!("the model called a tool instead of writing a summary")
+            }
         }
         if summary.trim().is_empty() {
             bail!("model returned no summary");

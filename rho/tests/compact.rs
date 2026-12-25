@@ -5,8 +5,8 @@ use futures::StreamExt;
 use futures::stream::{self, BoxStream};
 use rho::engine::agent::{Agent, Session};
 use rho::provider::{
-    Content, Event, Message, ModelSpec, Provider, ProviderName, Request, Role, ToolCallId,
-    ToolName, Usage,
+    Content, Event, Message, ModelSpec, Provider, ProviderName, Request, Role, StopReason,
+    ToolCallId, ToolName, Usage,
 };
 use serde_json::json;
 
@@ -279,6 +279,30 @@ async fn compaction_counts_its_usage() {
     assert_eq!(session.requests, requests + 1);
     // The compaction request belongs to the old epoch.
     assert_eq!(session.epoch_requests, 0);
+}
+
+#[tokio::test]
+async fn a_blocked_summary_keeps_the_history() {
+    let agent = Agent::new(
+        Scripted::new(vec![
+            vec![text("one")],
+            vec![
+                text("## Go"),
+                Event::Refusal("cyber".into()),
+                Event::Done(StopReason::Refusal),
+            ],
+        ]),
+        ModelSpec::new("test", "m"),
+    );
+    let cwd = std::env::current_dir().unwrap();
+    let (mut session, _log) = common::session(&agent, &cwd).await;
+    agent
+        .run(&mut session, vec![Content::text("first")])
+        .await
+        .unwrap();
+    let error = agent.compact(&mut session, "").await.unwrap_err();
+    assert!(error.to_string().contains("cyber"), "{error:#}");
+    assert!(format!("{:?}", session.history).contains("first"));
 }
 
 #[tokio::test]
