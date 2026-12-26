@@ -132,6 +132,9 @@ async fn serves_the_web_client_without_token() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("index.html"), "<app-root>").unwrap();
     std::fs::write(dir.path().join("main.js"), "go()").unwrap();
+    std::fs::write(dir.path().join("main.js.gz"), "gzip").unwrap();
+    std::fs::write(dir.path().join("main.js.zst"), "zstd").unwrap();
+    std::fs::write(dir.path().join("plain.js"), "plain()").unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(rho::server::acp_ws::serve(
@@ -153,6 +156,20 @@ async fn serves_the_web_client_without_token() {
         let csp = r.headers()["content-security-policy"].to_str().unwrap();
         assert!(csp.contains("frame-ancestors 'none'"), "{path}: {csp}");
         assert_eq!(r.text().await.unwrap(), body, "{path}");
+    }
+    // Compressed files go only to browsers that take them.
+    for (path, accept, encoding, body) in [
+        ("/main.js", "gzip, deflate, br, zstd", Some("zstd"), "zstd"),
+        ("/main.js", "gzip, deflate, br", Some("gzip"), "gzip"),
+        ("/main.js", "br", None, "go()"),
+        ("/plain.js", "gzip, deflate, br, zstd", None, "plain()"),
+    ] {
+        let get = reqwest::Client::new().get(format!("http://{addr}{path}"));
+        let r = get.header("accept-encoding", accept).send().await.unwrap();
+        let sent = r.headers().get("content-encoding");
+        assert_eq!(sent.map(|v| v.to_str().unwrap()), encoding, "{accept}");
+        assert_eq!(r.headers()["content-type"], "text/javascript", "{accept}");
+        assert_eq!(r.text().await.unwrap(), body, "{path}: {accept}");
     }
     // Asked with a token, the page says whether that is the right one.
     for (token, status) in [("secret", 200), ("wrong", 401)] {

@@ -123,7 +123,11 @@ where
             }
             page(&page_dir).await
         };
-        let files = ServeDir::new(dir).fallback(index.into_service());
+        // The nix package has a `.zst` and `.gz` next to each script and style.
+        let files = ServeDir::new(dir)
+            .precompressed_zstd()
+            .precompressed_gzip()
+            .fallback(index.into_service());
         app = app
             .fallback_service(files)
             .layer(middleware::from_fn(web_headers));
@@ -454,7 +458,7 @@ async fn page(dir: &Path) -> Response {
 
 /// What the web client's page may load, so text from a model or a tool that
 /// gets past its sanitizers cannot run or load anything. Its server can be
-/// another host (`connect-src`), the icons come from Google.
+/// another host (`connect-src`).
 const PAGE_CSP: &str = "default-src 'self'; \
     style-src 'self' 'unsafe-inline'; \
     font-src 'self' data:; \

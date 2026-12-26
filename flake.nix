@@ -48,9 +48,15 @@
             npmDepsHash = "sha256-i62P21/G1oe/pJtK6OUwq+A0cu59XvpTPoC9R3hNn0c=";
             NG_CLI_ANALYTICS = "false";
             # sass-embedded ships a prebuilt `dart`, linked for FHS systems.
-            nativeBuildInputs = pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;
+            nativeBuildInputs = [ pkgs.zstd ] ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;
             preBuild = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux "autoPatchelf node_modules/sass-embedded-linux-*";
-            installPhase = "cp -r dist/web/browser $out";
+            # Compressed here once, rho sends what the browser takes (`acp_ws::serve`).
+            installPhase = ''
+              cp -r dist/web/browser $out
+              find $out -name '*.js' -o -name '*.css' > files
+              xargs zstd -19 -q -k < files
+              xargs gzip -9 -n -k < files
+            '';
           };
         in
         {
