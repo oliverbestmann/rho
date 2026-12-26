@@ -130,7 +130,7 @@ export class FileImage {
       (change)="upload.emit([...$any($event.target).files]); file.value = ''"
     />
     @if (running()) {
-      <app-stop-button (stop)="cancel.emit()" />
+      <app-stop-button (stop)="stop.emit()" />
       @if (hasText() || files().length) {
         <button
           matIconButton
@@ -210,10 +210,15 @@ export class FileImage {
       flex: 1;
       --mat-form-field-filled-container-color: var(--mat-sys-surface-container);
     }
-    /* Centred on a one-line field (57.6 px), and stays at the bottom as it grows. */
+    /* Material centres it in its line, which makes the field taller and the text sit low. */
+    textarea {
+      vertical-align: top;
+    }
+    /* Centred on a one-line field (56 px), and stays at the bottom as it grows. */
     :host > button,
     app-stop-button {
-      margin-bottom: 9px;
+      --mat-icon-button-state-layer-size: 48px;
+      margin-bottom: 4px;
     }
     .fill {
       background: var(--mat-sys-primary);
@@ -246,7 +251,8 @@ export class Composer {
   /** Files to upload and put into `files`. */
   readonly upload = output<File[]>();
   readonly send = output();
-  readonly cancel = output();
+  /** Not `cancel`: a closed file picker fires a DOM event of that name, which would arrive here too. */
+  readonly stop = output();
 
   /** Slash command suggestions for the first word, when it starts with `/`. */
   protected readonly suggestions = computed(() => {

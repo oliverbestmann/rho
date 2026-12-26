@@ -111,7 +111,7 @@
       [ready]="ready() && !busy()"
       [locked]="locked()"
       (send)="send()"
-      (cancel)="acp.cancel(id())"
+      (stop)="acp.cancel(id())"
     />
   }
 </footer>

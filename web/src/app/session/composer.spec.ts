@@ -1,3 +1,4 @@
+import { reflectComponentType } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Composer } from './composer';
 
@@ -101,14 +102,22 @@ describe('Composer', () => {
     expect(labels()).toEqual(['Attach files', 'Send']);
   });
 
+  // Closing the file picker fires `cancel`, which bubbles: `(cancel)` stopped the turn.
+  it('has no output named like a DOM event', () => {
+    expect('oncancel' in document.body).toBe(true);
+    const outputs = reflectComponentType(Composer)!.outputs.map((o) => o.templateName);
+    expect(outputs).toContain('stop');
+    expect(outputs.filter((name) => `on${name}` in document.body)).toEqual([]);
+  });
+
   it('stops only when held, or from the keyboard', async () => {
     vi.useFakeTimers();
     try {
       const fixture = TestBed.createComponent(Composer);
       fixture.componentRef.setInput('draft', '');
       fixture.componentRef.setInput('running', true);
-      const cancel = vi.fn();
-      fixture.componentInstance.cancel.subscribe(cancel);
+      const stopped = vi.fn();
+      fixture.componentInstance.stop.subscribe(stopped);
       fixture.detectChanges();
       const el = fixture.nativeElement as HTMLElement;
       const stop = el.querySelector<HTMLButtonElement>('button[aria-label="Stop"]')!;
@@ -120,16 +129,16 @@ describe('Composer', () => {
       stop.dispatchEvent(new MouseEvent('click', { detail: 1 }));
       vi.advanceTimersByTime(1000);
       fixture.detectChanges();
-      expect(cancel).not.toHaveBeenCalled();
+      expect(stopped).not.toHaveBeenCalled();
       expect(el.querySelector('.hint')?.textContent).toBe('Hold to stop');
 
       press('pointerdown');
       vi.advanceTimersByTime(500);
       press('pointerup');
-      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(stopped).toHaveBeenCalledTimes(1);
 
       stop.dispatchEvent(new MouseEvent('click', { detail: 0 }));
-      expect(cancel).toHaveBeenCalledTimes(2);
+      expect(stopped).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }

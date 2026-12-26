@@ -1,6 +1,5 @@
 import { Component, DestroyRef, inject, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatIconModule } from '@angular/material/icon';
 
 /** How long stop must be held, matching the fill transition. */
 const HOLD_MS = 500;
@@ -8,7 +7,7 @@ const HOLD_MS = 500;
 /** Stops the turn. Held, not tapped: it sits where send was, so taps meant for send hit it. */
 @Component({
   selector: 'app-stop-button',
-  imports: [MatButtonModule, MatIconModule],
+  imports: [MatButtonModule],
   template: `
     <button
       matIconButton
@@ -23,7 +22,7 @@ const HOLD_MS = 500;
       (contextmenu)="$event.preventDefault()"
       (click)="keyStop($event)"
     >
-      <mat-icon>stop</mat-icon>
+      <span class="square"></span>
     </button>
     @if (holdHint()) {
       <span class="hint" role="status">Hold to stop</span>
@@ -34,13 +33,21 @@ const HOLD_MS = 500;
       position: relative;
     }
     .stop {
-      display: block;
+      display: grid;
+      place-items: center;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
       touch-action: none;
       user-select: none;
       -webkit-touch-callout: none;
       transition: background-color 100ms;
+    }
+    /* The icon font has only the outlined, smaller one. */
+    .square {
+      width: 16px;
+      height: 16px;
+      border-radius: 3px;
+      background: currentColor;
     }
     /* Fills while held; stops when the colour is reached. */
     .stop.holding {
