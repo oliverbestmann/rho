@@ -40,3 +40,30 @@ not go into URLs.
 
 Code: `rho/src/tools/share_file.rs`, `web_links` in
 `rho/src/acp/frontend.rs`, `shared_file` in `rho/src/acp_ws.rs`.
+
+## Amendment (2026-12-28): directories and scripts
+
+An HTML page often needs CSS, scripts and data next to it. Sharing the page
+alone broke those links, and the CSP blocked every script.
+
+- `path` can be a directory, `open` names the file the link opens (default
+  `index.html`). The mac then signs the directory's path with a `/` at the
+  end, and is valid for all files below it. The link looks the same, so
+  relative links work and nothing is stored. `verify` tries the parent
+  directories of the requested path.
+- Hidden files and folders below the directory are refused, and so are
+  symlinks that lead out of it or to a hidden file.
+- Shared files are served with `sandbox allow-scripts`. The browser gives the
+  page an opaque origin, so its scripts cannot read the web client's token.
+  They have no `localStorage` or cookies either. `Access-Control-Allow-Origin:
+  *` lets the page load modules and fonts and use `fetch`; the mac guards the
+  files, not the origin.
+- Scripts may use the network, as many reports load a chart library from
+  another host. A page can thus send the files shared with it elsewhere. The
+  tool description tells the model to share a directory of its own with only
+  the needed files.
+- File patterns instead of a directory were rejected: the link would have to
+  carry them, and a page breaks without a clear error if a pattern misses a
+  file.
+- A link to a folder below the directory (`guide/`) does not open its
+  `index.html`.

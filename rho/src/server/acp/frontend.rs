@@ -916,6 +916,7 @@ fn image_refs(update: &mut SessionUpdate) {
 /// `file://` links of shared files become links the daemon serves, see
 /// `tools::share_file::web_link`.
 fn web_links(update: &mut SessionUpdate, key: &[u8; 32], sid: &str) {
+    use crate::engine::tools::share_file;
     let content = match update {
         SessionUpdate::ToolCall(c) => Some(&mut c.content),
         SessionUpdate::ToolCallUpdate(u) => u.fields.content.as_mut(),
@@ -926,9 +927,14 @@ fn web_links(update: &mut SessionUpdate, key: &[u8; 32], sid: &str) {
             content: ContentBlock::ResourceLink(link),
             ..
         }) = c
-            && let Some(web) = crate::engine::tools::share_file::web_link(key, sid, &link.uri)
         {
-            link.uri = web;
+            let dir = link.meta.take();
+            let dir = dir
+                .as_ref()
+                .and_then(|m| m.get("rho")?.get("dir")?.as_str());
+            if let Some(web) = share_file::web_link(key, sid, &link.uri, dir) {
+                link.uri = web;
+            }
         }
     }
 }

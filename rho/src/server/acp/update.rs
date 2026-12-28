@@ -261,8 +261,9 @@ pub(super) enum Shown {
         command: String,
         streamed: bool,
     },
-    /// A `ShareFile` call: the file, linked once the call succeeded.
-    Link(PathBuf),
+    /// A `ShareFile` call: the file, or the directory and the file to open in
+    /// it, linked once the call succeeded.
+    Link { path: PathBuf, open: Option<String> },
     /// A `PresentDiff` call: the diff file, linked from the start, as the
     /// user reviews it while the call waits (ADR 0076).
     Review(PathBuf),
@@ -278,7 +279,10 @@ impl Shown {
         if *name == tools::SHARE_FILE
             && let (Some(cwd), Some(path)) = (cwd, input["path"].as_str())
         {
-            return Some(Self::Link(tools::share_file::shared_path(cwd, path)));
+            return Some(Self::Link {
+                path: tools::share_file::shared_path(cwd, path),
+                open: input["open"].as_str().map(Into::into),
+            });
         }
         if *name == tools::share_file::PRESENT_DIFF
             && let (Some(cwd), Some(path)) = (cwd, input["path"].as_str())
@@ -498,7 +502,7 @@ pub(super) fn to_update(
                 Some(Shown::Review(path)) => {
                     ToolCall::new(id.to_string(), title()).content(vec![link_block(path).into()])
                 }
-                Some(Shown::Link(_)) | None => ToolCall::new(id.to_string(), title()),
+                Some(Shown::Link { .. }) | None => ToolCall::new(id.to_string(), title()),
             };
             // Lets the client follow along to the file.
             let file = [
@@ -560,7 +564,9 @@ pub(super) fn to_update(
             let mut content = vec![];
             match shown {
                 Some(Shown::Text(text)) => content.push(text.as_str().into()),
-                Some(Shown::Link(path)) if !is_error => content.push(link_block(path).into()),
+                Some(Shown::Link { path, open }) if !is_error => {
+                    content.push(shared_block(path, open.as_deref()).into());
+                }
                 Some(Shown::Review(path)) => content.push(link_block(path).into()),
                 _ => {}
             }
@@ -580,6 +586,21 @@ pub(super) fn to_update(
             ))
         }
     }
+}
+
+/// The link of a `ShareFile` call. For a directory it opens a file in it and
+/// has the directory's uri in `_meta.rho.dir`, which `web_links` needs.
+fn shared_block(path: &Path, open: Option<&str>) -> ContentBlock {
+    use tools::share_file::{entry, file_uri};
+    if !path.is_dir() {
+        return link_block(path);
+    }
+    let file = entry(path, open);
+    let name = file.strip_prefix(path.parent().unwrap_or(path));
+    let dir = meta(serde_json::json!({ "rho": { "dir": file_uri(path) } }));
+    ContentBlock::ResourceLink(
+        ResourceLink::new(name.unwrap_or(&file).to_string_lossy(), file_uri(&file)).meta(dir),
+    )
 }
 
 /// A link to a shared file: its `file://` uri, which `web_links` turns into

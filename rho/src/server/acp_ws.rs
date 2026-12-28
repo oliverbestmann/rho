@@ -14,7 +14,7 @@
 //! `/` without a WebSocket upgrade is its page. The files are public, only
 //! the WebSocket needs the token.
 //!
-//! `/share/<session>/<mac>/<path>` serves a file shared with `ShareFile`:
+//! `/share/<session>/<mac>/<path>` serves files shared with `ShareFile`:
 //! the mac stands in for the token, and the file is opened under the open
 //! session's sandbox.
 //!
@@ -344,8 +344,8 @@ async fn upgrade(
 }
 
 /// A file from `ShareFile`, see `tools::share_file::web_link`. Shown in
-/// the browser, but sandboxed by CSP: a shared HTML page must not run
-/// scripts with the web client's origin, which holds the token.
+/// the browser, but sandboxed by CSP: scripts of a shared HTML page run with
+/// an opaque origin, not with the web client's, which holds the token.
 async fn shared_file(
     State(server): State<Arc<Server>>,
     UrlPath((sid, mac, path)): UrlPath<(String, String, String)>,
@@ -355,14 +355,14 @@ async fn shared_file(
     let Some(key) = server.hub.share_key() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !share_file::verify(key, &sid, &mac, &path) {
+    let Some(root) = share_file::verify(key, &sid, &mac, &path) else {
         return StatusCode::NOT_FOUND.into_response();
-    }
+    };
     let Some(ctx) = server.hub.context(&sid) else {
         let msg = "the session is not open in rho, open it and follow the link again";
         return (StatusCode::NOT_FOUND, msg).into_response();
     };
-    let file = match share_file::open(&ctx, path.clone()).await {
+    let file = match share_file::open_shared(&ctx, root, path.clone()).await {
         Ok(f) => f,
         Err(e) => return (StatusCode::FORBIDDEN, format!("{e:#}")).into_response(),
     };
@@ -377,7 +377,10 @@ async fn shared_file(
     (
         [
             (header::CONTENT_TYPE, mime.as_str()),
-            (header::CONTENT_SECURITY_POLICY, "sandbox"),
+            (header::CONTENT_SECURITY_POLICY, "sandbox allow-scripts"),
+            // The page's modules, fonts and `fetch` ask as origin `null`. The
+            // mac in the link guards the file, not the origin.
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CACHE_CONTROL, "no-store"),
         ],

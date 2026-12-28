@@ -5,7 +5,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -27,7 +27,10 @@ pub const SHARE_PREFIX: &str = "/share/";
 
 #[derive(Deserialize, JsonSchema)]
 struct ShareFileInput {
+    /// a file, or a directory to share with all files below it
     path: String,
+    /// only for a directory: the file the link opens, relative to it; default index.html
+    open: Option<String>,
     /// what this call is for, at most 10 words; shown to the user as its title
     // Required for the model; calls without it (older sessions) still run.
     #[schemars(required, with = "String")]
@@ -50,7 +53,7 @@ impl Tool for ShareFile {
         ToolSpec {
             name: SHARE_FILE,
             description:
-                "Share a file with the user as a link they can open, for example a report, a build artifact or a PDF. Relative paths are resolved against the working directory. Sandboxed like Read."
+                "Share a file with the user as a link they can open, for example a report, a build artifact or a PDF. Relative paths are resolved against the working directory. Sandboxed like Read. If an HTML page needs other files (CSS, scripts, images), share their directory: the link opens `open`, and relative links to the other files work. Everyone with the link can read all files in the directory except hidden ones, so put only the needed files in a directory of their own instead of sharing a whole project. Shared pages can run scripts, but have no cookies or localStorage."
                     .into(),
             input_schema: input_schema::<ShareFileInput>(),
         }
@@ -59,6 +62,22 @@ impl Tool for ShareFile {
     async fn run(&self, input: Value, ctx: &Context) -> Result<ToolOutput> {
         let i: ShareFileInput = parse(input)?;
         let path = shared_path(ctx.cwd(), &i.path);
+        if path.is_dir() {
+            let file = entry(&path, i.open.as_deref());
+            ensure!(
+                is_shared(&path, &file),
+                "open must be a file in {}, not a hidden one",
+                path.display()
+            );
+            open_shared(ctx, path.clone(), file.clone()).await?;
+            return Ok(format!(
+                "shared with the user: the files in {}, opening {}",
+                path.display(),
+                file.display()
+            )
+            .into());
+        }
+        ensure!(i.open.is_none(), "open needs a directory as path");
         let file = open(ctx, path.clone()).await?;
         let len = file.metadata()?.len();
         Ok(format!(
@@ -98,6 +117,38 @@ pub async fn open(ctx: &Context, path: PathBuf) -> Result<std::fs::File> {
     Ok(file)
 }
 
+/// The file the link to the shared directory `dir` opens.
+pub fn entry(dir: &Path, open: Option<&str>) -> PathBuf {
+    shared_path(dir, open.unwrap_or("index.html"))
+}
+
+/// `path` is below the shared directory `dir`, and no part below it is
+/// hidden or `..`.
+fn is_shared(dir: &Path, path: &Path) -> bool {
+    path.strip_prefix(dir).is_ok_and(|rest| {
+        rest.components()
+            .all(|c| !c.as_os_str().as_encoded_bytes().starts_with(b"."))
+    })
+}
+
+/// Like `open`, for a `path` that `verify` found to be shared as `root`. In a
+/// shared directory, symlinks must not lead out of it or to hidden files.
+pub async fn open_shared(ctx: &Context, root: PathBuf, path: PathBuf) -> Result<std::fs::File> {
+    if root == path {
+        return open(ctx, path).await;
+    }
+    let shown = path.display().to_string();
+    ctx.run_sandboxed(move || {
+        let real = path.canonicalize()?;
+        if !is_shared(&root.canonicalize()?, &real) {
+            return Err(std::io::Error::other("leads out of the shared files"));
+        }
+        super::open_regular(&real)
+    })
+    .await?
+    .with_context(|| format!("opening {shown}"))
+}
+
 /// The `file://` uri of `path`.
 pub(crate) fn file_uri(path: &Path) -> String {
     format!("file://{}", encode(path))
@@ -118,18 +169,40 @@ fn encode(path: &Path) -> String {
 }
 
 /// The browser link for a `file_uri` in session `sid`: `/share/<sid>/<mac>/<path>`.
-/// The mac stands in for the token, which a link cannot carry.
-pub(crate) fn web_link(key: &[u8; 32], sid: &str, file_uri: &str) -> Option<String> {
+/// The mac stands in for the token, which a link cannot carry. With the uri of
+/// a shared directory it is valid for all files below it.
+pub(crate) fn web_link(
+    key: &[u8; 32],
+    sid: &str,
+    file_uri: &str,
+    dir_uri: Option<&str>,
+) -> Option<String> {
     let encoded = file_uri.strip_prefix("file://")?;
-    let mac = sign(key, sid, encoded);
+    let mac = match dir_uri {
+        Some(dir) => sign(key, sid, &format!("{}/", dir.strip_prefix("file://")?)),
+        None => sign(key, sid, encoded),
+    };
     Some(format!("{SHARE_PREFIX}{sid}/{mac}{encoded}"))
 }
 
-/// `mac` is `web_link`'s for `sid` and the (decoded) absolute `path`.
-pub fn verify(key: &[u8; 32], sid: &str, mac: &str, path: &Path) -> bool {
-    let want = sign(key, sid, &encode(path));
+/// What `mac` from a `web_link` for `sid` shares: the (decoded) absolute `path`
+/// itself or a directory above it. None if it does not share `path`.
+pub fn verify(key: &[u8; 32], sid: &str, mac: &str, path: &Path) -> Option<PathBuf> {
+    // Anyone can ask, so limit the work: each parent directory costs a mac.
+    if path.as_os_str().len() > libc::PATH_MAX as usize {
+        return None;
+    }
     // Comparing digests, so the time taken says nothing about the mac.
-    Sha256::digest(want) == Sha256::digest(mac)
+    let mac = Sha256::digest(mac);
+    let signed = |encoded: &str| Sha256::digest(sign(key, sid, encoded)) == mac;
+    if signed(&encode(path)) {
+        return Some(path.into());
+    }
+    let dir = path
+        .ancestors()
+        .skip(1)
+        .find(|dir| signed(&format!("{}/", encode(dir))))?;
+    is_shared(dir, path).then(|| dir.into())
 }
 
 /// The key for share links, from the token that guards the listener.
@@ -176,14 +249,64 @@ mod tests {
         let uri = file_uri(&path);
         assert_eq!(uri, "file:///w/a%20b/%C3%BC.txt");
 
-        let link = web_link(&key, "s1", &uri).unwrap();
+        let link = web_link(&key, "s1", &uri, None).unwrap();
         let rest = link.strip_prefix("/share/s1/").unwrap();
         let (mac, encoded) = rest.split_once('/').unwrap();
         assert_eq!(encoded, "w/a%20b/%C3%BC.txt");
-        assert!(verify(&key, "s1", mac, &path));
-        assert!(!verify(&key, "s2", mac, &path));
-        assert!(!verify(&key, "s1", mac, Path::new("/w/other")));
-        assert!(!verify(&share_key("other"), "s1", mac, &path));
+        assert_eq!(verify(&key, "s1", mac, &path), Some(path.clone()));
+        assert_eq!(verify(&key, "s2", mac, &path), None);
+        assert_eq!(verify(&key, "s1", mac, Path::new("/w/other")), None);
+        assert_eq!(verify(&share_key("other"), "s1", mac, &path), None);
+        assert_eq!(verify(&key, "s1", mac, &path.join("below")), None);
+    }
+
+    #[test]
+    fn directory_links_are_valid_for_the_files_below() {
+        let key = share_key("token");
+        let dir = Path::new("/w/a b");
+        let file = file_uri(&entry(dir, None));
+        let link = web_link(&key, "s1", &file, Some(&file_uri(dir))).unwrap();
+        let rest = link.strip_prefix("/share/s1/").unwrap();
+        let (mac, encoded) = rest.split_once('/').unwrap();
+        assert_eq!(encoded, "w/a%20b/index.html");
+        let shared = |path: &str| verify(&key, "s1", mac, Path::new(path)).is_some();
+        assert!(shared("/w/a b/index.html"));
+        assert!(shared("/w/a b/js/app.js"));
+        for path in [
+            "/w/a b",
+            "/w/a bc/index.html",
+            "/w/other",
+            "/w/a b/../other",
+            "/w/a b/.env",
+            "/w/a b/.git/config",
+        ] {
+            assert!(!shared(path), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn shares_a_directory_without_ways_out() {
+        let cwd = tempfile::tempdir().unwrap();
+        let out = cwd.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        for file in ["secret", "out/index.html", "out/a.js", "out/.env"] {
+            std::fs::write(cwd.path().join(file), "x").unwrap();
+        }
+        for (target, link) in [("../secret", "s"), (".env", "e"), ("a.js", "b.js")] {
+            std::os::unix::fs::symlink(target, out.join(link)).unwrap();
+        }
+        let ctx = test_ctx(cwd.path());
+
+        for open in [json!(null), json!("a.js"), json!("./b.js")] {
+            let input = json!({"path": "out", "open": open});
+            ShareFile.run(input, &ctx).await.unwrap();
+        }
+        for open in [".", "../secret", "s", ".env", "e", "missing"] {
+            let input = json!({"path": "out", "open": open});
+            assert!(ShareFile.run(input, &ctx).await.is_err(), "{open}");
+        }
+        let file = json!({"path": "secret", "open": "x"});
+        assert!(ShareFile.run(file, &ctx).await.is_err());
     }
 
     #[tokio::test]

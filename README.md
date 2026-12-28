@@ -756,8 +756,12 @@ it from every request.
 The `ShareFile` tool gives the user a link to a file. ACP clients like Zed
 get a `resource_link` to the local `file://` path. The web client gets a
 `/share/<session>/<mac>/<path>` link instead; the daemon checks the mac (keyed
-with the token) and serves the file under the open session's sandbox, with
-`Content-Security-Policy: sandbox` (ADR 0073).
+with the token) and serves the file under the open session's sandbox. `path`
+can also be a directory: the link opens `open` in it (default `index.html`) and
+is valid for all files below it except hidden ones, so an HTML page can load
+its CSS and scripts. Shared pages can run scripts, but with
+`Content-Security-Policy: sandbox allow-scripts`, so they cannot read the web
+client's token (ADR 0073).
 
 The web client can attach files of any type, images too (ADR 0101).
 `POST /upload/<name>` stores one below `~/.cache/rho/uploads` and answers with

@@ -242,12 +242,20 @@ async fn shared_files_get_signed_links_for_the_browser() {
     use rho::provider::{Content, Event, StopReason, ToolCallId, ToolName};
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("report.html"), "<p>hi</p>").unwrap();
-    let share = vec![
+    std::fs::create_dir(dir.path().join("site")).unwrap();
+    std::fs::write(dir.path().join("site/index.html"), "<p>site</p>").unwrap();
+    std::fs::write(dir.path().join("site/app.js"), "1").unwrap();
+    std::fs::write(dir.path().join("site/.env"), "secret").unwrap();
+    let call = |id, path| {
         Event::Block(Content::ToolUse {
-            id: ToolCallId::new("t1"),
+            id: ToolCallId::new(id),
             name: ToolName::new("ShareFile"),
-            input: json!({"path": "report.html", "description": "Share it"}),
-        }),
+            input: json!({"path": path, "description": "Share it"}),
+        })
+    };
+    let share = vec![
+        call("t1", "report.html"),
+        call("t2", "site"),
         Event::Done(StopReason::ToolUse),
     ];
     let done = vec![common::text("done"), Event::Done(StopReason::EndTurn)];
@@ -279,8 +287,9 @@ async fn shared_files_get_signed_links_for_the_browser() {
     let new = json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
         "params": {"cwd": dir.path(), "mcpServers": []}});
     ws.send(Message::text(new.to_string())).await.unwrap();
-    let link = async {
-        loop {
+    let links = async {
+        let mut links = vec![];
+        while links.len() < 2 {
             let Message::Text(text) = ws.next().await.unwrap().unwrap() else {
                 continue;
             };
@@ -292,16 +301,19 @@ async fn shared_files_get_signed_links_for_the_browser() {
                 ws.send(Message::text(prompt.to_string())).await.unwrap();
             }
             let content = &msg["params"]["update"]["content"];
-            if let Some(link) = content.as_array().into_iter().flatten().find_map(|c| {
-                (c["content"]["type"] == "resource_link").then(|| c["content"].clone())
-            }) {
-                return link;
-            }
+            let content = content.as_array().into_iter().flatten();
+            let shared = content.map(|c| &c["content"]);
+            links.extend(shared.filter(|c| c["type"] == "resource_link").cloned());
         }
+        links
     };
-    let link = tokio::time::timeout(std::time::Duration::from_secs(10), link)
+    let mut links = tokio::time::timeout(std::time::Duration::from_secs(10), links)
         .await
-        .expect("no link");
+        .expect("no links");
+    links.sort_by_key(|l| l["name"].to_string());
+    let [link, site] = &links[..] else {
+        panic!("{links:?}")
+    };
     assert_eq!(link["name"], "report.html");
     let uri = link["uri"].as_str().unwrap();
     assert!(
@@ -312,7 +324,11 @@ async fn shared_files_get_signed_links_for_the_browser() {
     let r = reqwest::get(format!("http://{addr}{uri}")).await.unwrap();
     assert_eq!(r.status(), 200);
     assert_eq!(r.headers()["content-type"], "text/html; charset=utf-8");
-    assert_eq!(r.headers()["content-security-policy"], "sandbox");
+    assert_eq!(
+        r.headers()["content-security-policy"],
+        "sandbox allow-scripts"
+    );
+    assert_eq!(r.headers()["access-control-allow-origin"], "*");
     assert_eq!(r.headers()["cache-control"], "no-store");
     assert_eq!(r.text().await.unwrap(), "<p>hi</p>");
 
@@ -324,6 +340,32 @@ async fn shared_files_get_signed_links_for_the_browser() {
         let r = reqwest::get(format!("http://{addr}{bad}")).await.unwrap();
         assert_eq!(r.status(), 404, "{bad}");
     }
+
+    // The mac of a directory is for the files below it.
+    assert_eq!(site["name"], "site/index.html");
+    assert_eq!(site["_meta"], Value::Null);
+    let uri = site["uri"].as_str().unwrap();
+    for (file, status) in [
+        ("site/index.html", 200),
+        ("site/app.js", 200),
+        ("site/.env", 404),
+        ("site/%2e%2e/report.html", 404),
+        ("report.html", 404),
+    ] {
+        let url = uri.replace("site/index.html", file);
+        // `reqwest` resolves `%2e%2e` like a browser, so send it by hand.
+        assert_eq!(raw_status(addr, &url).await, status, "{file}");
+    }
+}
+
+async fn raw_status(addr: std::net::SocketAddr, path: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut res = String::new();
+    s.read_to_string(&mut res).await.unwrap();
+    res[9..12].parse().unwrap()
 }
 
 #[tokio::test]
