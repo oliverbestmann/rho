@@ -113,3 +113,4 @@ add a new one and mark the old one `Superseded by NNNN`.
 | [0103](0103-read-pdfs-with-poppler.md) | Read PDFs with poppler: text or page images | Accepted |
 | [0104](0104-compact-large-histories-in-two-halves.md) | Compact large histories in two halves | Accepted, amends 0015 |
 | [0105](0105-incomplete-answers-and-retries.md) | Blocked, cut off and broken answers; retries | Accepted |
+| [0106](0106-multiple-provider-accounts.md) | Multiple provider accounts with aliases | Accepted |

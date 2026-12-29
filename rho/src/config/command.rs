@@ -189,4 +189,33 @@ mod tests {
             assert!(shown.contains("***") && !shown.contains("abc"), "{shown}");
         }
     }
+
+    #[test]
+    fn accounts_config_requires_restart_and_validates() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(crate::config::DIR)).unwrap();
+        let out = run(
+            dir.path(),
+            ConfigCommand::Set {
+                path: "accounts.work.provider".into(),
+                value: "anthropic".into(),
+            },
+        )
+        .unwrap();
+        assert!(out.contains("restart"), "{out}");
+        assert!(run(dir.path(), ConfigCommand::Check).is_ok());
+
+        let bad = run(
+            dir.path(),
+            ConfigCommand::Set {
+                path: "remotes.work.url".into(),
+                value: "http://h/v1".into(),
+            },
+        );
+        assert!(
+            bad.unwrap_err()
+                .to_string()
+                .contains("collides with an account")
+        );
+    }
 }

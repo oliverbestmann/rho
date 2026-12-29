@@ -693,6 +693,10 @@ impl Registry {
         self.providers.insert(name, provider);
     }
 
+    pub fn contains(&self, name: &ProviderName) -> bool {
+        self.providers.contains_key(name)
+    }
+
     /// The same providers, limited to the models `allow` matches.
     pub fn restricted(&self, allow: Option<Arc<[crate::Pattern]>>) -> Self {
         Self {

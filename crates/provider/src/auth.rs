@@ -250,6 +250,10 @@ impl AuthStore {
         &self.path
     }
 
+    pub fn key(&self) -> &ProviderName {
+        &self.key
+    }
+
     /// Returns a valid Anthropic access token, refreshing and persisting it if expired.
     pub async fn access_token(&self) -> Result<Secret> {
         let creds = self
@@ -474,5 +478,37 @@ mod tests {
         );
         let err = store.access_token().await.unwrap_err().to_string();
         assert!(err.contains("rho login anthropic"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn multiple_aliases_keep_separate_credentials_in_one_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("auth.json");
+        let http = reqwest::Client::new();
+        let work = AuthStore::new(path.clone(), http.clone(), ProviderName::new("work"));
+        let private = AuthStore::new(path, http, ProviderName::new("private"));
+        assert_eq!(work.key().as_str(), "work");
+
+        let creds = |token: &str| Credentials {
+            kind: CredentialKind::OAuth,
+            access: Secret::new(token),
+            refresh: Secret::new(token),
+            expires: now_ms() + 60_000,
+        };
+        work.save(&creds("tok-work")).unwrap();
+        assert!(
+            private
+                .access_token()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("rho login private")
+        );
+        private.save(&creds("tok-private")).unwrap();
+        assert_eq!(work.access_token().await.unwrap(), Secret::new("tok-work"));
+        assert_eq!(
+            private.access_token().await.unwrap(),
+            Secret::new("tok-private")
+        );
     }
 }

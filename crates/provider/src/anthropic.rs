@@ -83,12 +83,15 @@ impl Anthropic {
             }
             let text = resp.text().await.unwrap_or_default();
             let Some(required) = (status == 400).then(|| version_floor(&text)).flatten() else {
-                let message = format!("anthropic: {status}: {text}");
+                let message = format!("{}: {status}: {text}", self.auth.key());
                 return Err(StatusError { status, message }.into());
             };
             match required {
                 Some(required) if !retried && newer(&required, &version) => {
-                    eprintln!("rho: anthropic requires Claude Code {required}, retrying");
+                    eprintln!(
+                        "rho: {} requires Claude Code {required}, retrying",
+                        self.auth.key()
+                    );
                     let mut current = self.version.lock().unwrap();
                     if newer(&required, &current) {
                         *current = required;
@@ -96,8 +99,9 @@ impl Anthropic {
                     retried = true;
                 }
                 _ => bail!(
-                    "anthropic: {status}: {text}\nrho sent Claude Code {version}; \
-                     raise CLAUDE_CODE_VERSION in rho/src/anthropic.rs to {}",
+                    "{}: {status}: {text}\nrho sent Claude Code {version}; \
+                     raise CLAUDE_CODE_VERSION in crates/provider/src/anthropic.rs to {}",
+                    self.auth.key(),
                     required.as_deref().unwrap_or(
                         "the current release (npm view @anthropic-ai/claude-code dist-tags)"
                     )

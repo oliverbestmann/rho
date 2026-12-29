@@ -1,13 +1,15 @@
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
 use crate::anthropic::{self, Anthropic};
 use crate::auth::{self, AuthStore, Pkce};
+use crate::config::accounts::{Account, ProviderKind};
 use crate::copilot::{self, Copilot};
 use crate::engine::agent::{Agent, AgentEvent, SessionsDb};
 use crate::engine::extension::{DynExtension, Frontend};
 use crate::openai_chat::{self, OpenAiChat};
-use crate::provider::{Content, ModelSpec, ProviderName, Registry, Thinking, Usage};
+use crate::provider::{Content, ModelSpec, Provider, ProviderName, Registry, Thinking, Usage};
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory as _, Parser, Subcommand};
 
@@ -20,7 +22,8 @@ env:
 
 files in ~/.config/rho/config.d, each kind in file name order:
   *.json                merged (objects merge, later values win, null deletes) into
-                        sandbox, features (with MCP servers and skills), models (by path),
+                        accounts (aliases for anthropic and github-copilot), sandbox,
+                        features (with MCP servers and skills), models (by path),
                         presets, api (OpenAI-compatible /v1 on the daemon's listeners),
                         remotes (other rho daemons' /v1 as providers), tts, images, metrics;
                         change them with `rho config`, sessions reload them on their next turn
@@ -66,8 +69,8 @@ enum Command {
         #[arg(short, long, value_name = "ADDR")]
         listen: Option<String>,
     },
-    /// Sign in: anthropic (Claude Pro/Max, default) or github-copilot
-    Login { provider: Option<String> },
+    /// Sign in: anthropic, github-copilot, or an alias from `accounts`
+    Login { provider: String },
     /// Manage the users of the HTTP API for other applications (/rho/v1)
     User {
         #[command(subcommand)]
@@ -163,12 +166,23 @@ pub async fn run(options: Options) -> Result<()> {
         return one_shot(make_agent(options, model, thinking)?, prompt.join(" ")).await;
     };
     match command {
-        Command::Login { provider } => match provider.map(ProviderName::new) {
-            None => login().await,
-            Some(p) if p == anthropic::NAME => login().await,
-            Some(p) if p == copilot::KEY => login_copilot().await,
-            Some(other) => bail!("unknown provider {:?}", other.as_str()),
-        },
+        Command::Login { provider } => {
+            let config = crate::config::load(&crate::config_dir())?;
+            let accounts = crate::config::accounts::with_builtin(&config)?;
+            let key = ProviderName::new(provider);
+            match accounts.get(&key).map(|a| a.provider) {
+                Some(ProviderKind::Anthropic) => login(key).await,
+                Some(ProviderKind::GitHubCopilot) => login_copilot(key).await,
+                None => {
+                    let known: Vec<&str> = accounts.keys().map(ProviderName::as_str).collect();
+                    bail!(
+                        "unknown account {:?} (configured: {})",
+                        key.as_str(),
+                        known.join(", ")
+                    );
+                }
+            }
+        }
         Command::Acp { daemon } => {
             if daemon {
                 let dir = crate::config_dir().join(crate::server::acp_ws::DAEMON_DIR);
@@ -199,8 +213,11 @@ pub async fn run(options: Options) -> Result<()> {
                 "rho daemon: {}",
                 crate::server::acp_ws::socket_path(&dir).display()
             );
-            tokio::spawn(renew_logins(crate::provider::http::client()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
+            tokio::spawn(renew_logins(
+                crate::provider::http::client(),
+                renew_accounts(&agent)?,
+            ));
             let token = match &listen {
                 Some(_) => Some(crate::server::acp_ws::token(&config_dir)?),
                 None => None,
@@ -252,8 +269,11 @@ pub async fn run(options: Options) -> Result<()> {
         Command::Proxy { listen } => {
             let config_dir = crate::config_dir();
             let token = crate::server::acp_ws::token(&config_dir)?;
-            tokio::spawn(renew_logins(crate::provider::http::client()));
             let agent = Arc::new(acp_agent(options, model, thinking)?);
+            tokio::spawn(renew_logins(
+                crate::provider::http::client(),
+                renew_accounts(&agent)?,
+            ));
             if agent.api.models.is_empty() {
                 eprintln!("rho proxy: no models offered, set api.models in the config");
             }
@@ -271,39 +291,49 @@ pub async fn run(options: Options) -> Result<()> {
     }
 }
 
+fn renew_accounts(agent: &Agent) -> Result<BTreeMap<ProviderName, Account>> {
+    let settings = agent.live.as_ref().expect("live config").get();
+    let config = settings.config.as_deref().expect("read from config.d");
+    crate::config::accounts::with_builtin(config)
+}
+
 /// Refreshes the logins at start and then once a day, so a refresh token
 /// does not expire while no session uses its account.
-async fn renew_logins(http: reqwest::Client) {
-    let store = |key| {
-        AuthStore::new(
-            AuthStore::default_path(&crate::config_dir()),
-            http.clone(),
-            key,
-        )
-    };
-    let (claude, github) = (store(anthropic::NAME), store(copilot::KEY));
+async fn renew_logins(http: reqwest::Client, accounts: BTreeMap<ProviderName, Account>) {
+    let path = AuthStore::default_path(&crate::config_dir());
+    let stores: Vec<_> = accounts
+        .into_iter()
+        .map(|(name, account)| {
+            let store = AuthStore::new(path.clone(), http.clone(), name.clone());
+            (name, account.provider, store)
+        })
+        .collect();
     let mut daily = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
     loop {
         daily.tick().await;
-        let results = [
-            (
-                anthropic::NAME,
-                claude
-                    .renew(async move |http, c| auth::refresh(&http, &c.refresh).await)
-                    .await,
-            ),
-            (
-                copilot::KEY,
-                github
-                    .renew(async move |http, c| copilot::copilot_token(&http, &c.refresh).await)
-                    .await,
-            ),
-        ];
-        for (name, result) in results {
+        for (name, provider, store) in &stores {
+            let result = match provider {
+                ProviderKind::Anthropic => {
+                    store
+                        .renew(async move |http, c| auth::refresh(&http, &c.refresh).await)
+                        .await
+                }
+                ProviderKind::GitHubCopilot => {
+                    store
+                        .renew(async move |http, c| copilot::copilot_token(&http, &c.refresh).await)
+                        .await
+                }
+            };
             match result {
                 Ok(true) => eprintln!("rho: renewed the {name} login"),
                 Ok(false) => {}
-                Err(e) => eprintln!("rho: {e:#}"),
+                Err(e) => {
+                    eprintln!("rho: warning: renewing the {name} login failed: {e:#}");
+                    crate::metrics::Point::new("rho_login_renewal_failed")
+                        .tag("provider", name.as_str())
+                        .int("count", 1)
+                        .send(crate::store::now_ms());
+                }
             }
         }
     }
@@ -327,8 +357,24 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     let live = Arc::new(crate::config::Live::load(config_dir.clone())?);
     let settings = live.get();
     let config = settings.config.as_deref().expect("read from config.d");
-    let remotes: openai_chat::Config = crate::config::section(config, openai_chat::KEY)?;
     let http = crate::provider::http::client();
+    let auth_path = AuthStore::default_path(&config_dir);
+    for (name, account) in crate::config::accounts::with_builtin(config)? {
+        if options.providers.contains(&name) {
+            continue;
+        }
+        let store = Arc::new(AuthStore::new(
+            auth_path.clone(),
+            http.clone(),
+            name.clone(),
+        ));
+        let provider: Arc<dyn Provider> = match account.provider {
+            ProviderKind::Anthropic => Arc::new(Anthropic::new(http.clone(), store)),
+            ProviderKind::GitHubCopilot => Arc::new(Copilot::new(http.clone(), store)),
+        };
+        options.providers.register(name, provider);
+    }
+    let remotes: openai_chat::Config = crate::config::section(config, openai_chat::KEY)?;
     for (name, remote) in remotes {
         let provider = Arc::new(OpenAiChat::new(http.clone(), remote));
         let (loading, label) = (provider.clone(), name.clone());
@@ -470,12 +516,12 @@ async fn one_shot(agent: Agent, prompt: String) -> Result<()> {
     Ok(())
 }
 
-async fn login() -> Result<()> {
+async fn login(key: ProviderName) -> Result<()> {
     let http = &crate::provider::http::client();
     let store = AuthStore::new(
         AuthStore::default_path(&crate::config_dir()),
         http.clone(),
-        anthropic::NAME,
+        key.clone(),
     );
     let pkce = Pkce::generate()?;
     eprintln!(
@@ -489,16 +535,16 @@ async fn login() -> Result<()> {
         .context("reading code")?;
     let creds = auth::exchange_code(http, &line, &pkce).await?;
     store.save(&creds)?;
-    eprintln!("Saved credentials to {}", store.path().display());
+    eprintln!("Saved {key} credentials to {}", store.path().display());
     Ok(())
 }
 
-async fn login_copilot() -> Result<()> {
+async fn login_copilot(key: ProviderName) -> Result<()> {
     let http = &crate::provider::http::client();
     let store = AuthStore::new(
         AuthStore::default_path(&crate::config_dir()),
         http.clone(),
-        copilot::KEY,
+        key.clone(),
     );
     let device = copilot::start_login(http).await?;
     eprintln!(
@@ -507,6 +553,18 @@ async fn login_copilot() -> Result<()> {
     );
     let creds = copilot::finish_login(http, &device).await?;
     store.save(&creds)?;
-    eprintln!("Saved credentials to {}", store.path().display());
+    eprintln!("Saved {key} credentials to {}", store.path().display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_requires_a_provider_argument() {
+        assert!(Args::try_parse_from(["rho", "login"]).is_err());
+        let args = Args::try_parse_from(["rho", "login", "work"]).unwrap();
+        assert!(matches!(args.command, Some(Command::Login { provider }) if provider == "work"));
+    }
 }

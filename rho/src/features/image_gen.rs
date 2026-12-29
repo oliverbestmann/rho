@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::engine::extension::{BoxFuture, Context, Extension, SessionSetup, ToolOutput};
 use crate::engine::tools::{Tool, ToolKind, input_schema, load_image, parse};
-use crate::provider::{ImageSource, NoteType, ToolName, ToolSpec};
+use crate::provider::{ImageSource, NoteType, ProviderName, ToolName, ToolSpec};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine;
 use schemars::JsonSchema;
@@ -33,10 +33,17 @@ struct CopilotConfig {
     /// Copilot serves only this one as of 2026-11.
     #[serde(default = "copilot_model")]
     model: String,
+    /// Account alias in `accounts` (default `github-copilot`).
+    #[serde(default = "copilot_account")]
+    account: ProviderName,
 }
 
 fn copilot_model() -> String {
     "gpt-image-2.5-flare".into()
+}
+
+fn copilot_account() -> ProviderName {
+    crate::copilot::KEY
 }
 
 #[derive(Deserialize, Debug, PartialEq)]
@@ -143,22 +150,43 @@ pub struct ImageGen {
     provider: Result<Option<Arc<dyn ImageProvider>>, String>,
 }
 
-/// Fails if the `images` config does not parse.
+/// Fails if the `images` config does not parse or names an unknown account.
 pub(crate) fn check(config: &Value) -> anyhow::Result<()> {
-    crate::config::section::<Option<Config>>(config, KEY).map(|_| ())
+    let parsed: Option<Config> = crate::config::section(config, KEY)?;
+    if let Some(Config::Copilot(c)) = parsed {
+        check_copilot_account(config, &c.account)?;
+    }
+    Ok(())
+}
+
+fn check_copilot_account(config: &Value, account: &ProviderName) -> anyhow::Result<()> {
+    let accounts = crate::config::accounts::with_builtin(config)?;
+    match accounts.get(account) {
+        Some(a) if a.provider == crate::config::accounts::ProviderKind::GitHubCopilot => Ok(()),
+        Some(_) => bail!(
+            "{}: {KEY}: account {account:?} is not a github-copilot account",
+            crate::config::DIR
+        ),
+        None => bail!(
+            "{}: {KEY}: unknown github-copilot account {account:?}",
+            crate::config::DIR
+        ),
+    }
 }
 
 impl ImageGen {
     pub fn from_config() -> Self {
-        let config = crate::config::load(&crate::config_dir())
-            .and_then(|c| crate::config::section::<Option<Config>>(&c, KEY));
-        let provider = config.and_then(|c| {
+        let provider = crate::config::load(&crate::config_dir()).and_then(|raw| {
+            let c: Option<Config> = crate::config::section(&raw, KEY)?;
             Ok(match c {
                 None => None,
                 Some(Config::Openai(c)) => {
                     Some(OpenAi::new(c, std::env::var("OPENAI_API_KEY").ok())?)
                 }
-                Some(Config::Copilot(c)) => Some(OpenAi::copilot(c)?),
+                Some(Config::Copilot(c)) => {
+                    check_copilot_account(&raw, &c.account)?;
+                    Some(OpenAi::copilot(c)?)
+                }
             })
         });
         Self {
@@ -321,10 +349,14 @@ impl OpenAi {
         let store = AuthStore::new(
             AuthStore::default_path(&crate::config_dir()),
             http.clone(),
-            crate::copilot::KEY,
+            c.account.clone(),
         );
         if store.load()?.is_none() {
-            bail!("{KEY}: not signed in to GitHub Copilot; run `rho login github-copilot`");
+            bail!(
+                "{KEY}: not signed in to GitHub Copilot ({}); run `rho login {}`",
+                c.account,
+                c.account
+            );
         }
         Ok(Self {
             auth: Auth::Copilot(crate::copilot::Copilot::new(http.clone(), Arc::new(store))),
@@ -504,8 +536,30 @@ mod tests {
         assert_eq!(
             copilot,
             Config::Copilot(CopilotConfig {
-                model: "gpt-image-2.5-flare".into()
+                model: "gpt-image-2.5-flare".into(),
+                account: crate::copilot::KEY,
             })
+        );
+        check(&json!({"images": {"provider": "copilot"}})).unwrap();
+        check(&json!({
+            "accounts": {"cop-work": {"provider": "github-copilot"}},
+            "images": {"provider": "copilot", "account": "cop-work"}
+        }))
+        .unwrap();
+        assert!(
+            check(&json!({
+                "accounts": {"work": {"provider": "anthropic"}},
+                "images": {"provider": "copilot", "account": "work"}
+            }))
+            .unwrap_err()
+            .to_string()
+            .contains("not a github-copilot account")
+        );
+        assert!(
+            check(&json!({"images": {"provider": "copilot", "account": "nope"}}))
+                .unwrap_err()
+                .to_string()
+                .contains("unknown github-copilot account")
         );
         let key = json!({"provider": "copilot", "key": "k"});
         assert!(serde_json::from_value::<Config>(key).is_err());

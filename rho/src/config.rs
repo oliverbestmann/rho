@@ -8,6 +8,7 @@
 //! apply on each session's next turn (ADR 0091). `edit` changes the files
 //! for `rho config`.
 
+pub(crate) mod accounts;
 pub(crate) mod command;
 pub(crate) mod edit;
 
@@ -24,12 +25,13 @@ use crate::engine::feature::Feature;
 pub const DIR: &str = "config.d";
 
 /// The top-level keys rho reads.
-pub(crate) const KEYS: [&str; 9] = [
-    "api", "features", "images", "metrics", "models", "presets", "remotes", "sandbox", "tts",
+pub(crate) const KEYS: [&str; 10] = [
+    "accounts", "api", "features", "images", "metrics", "models", "presets", "remotes", "sandbox",
+    "tts",
 ];
 
 /// Keys only read at startup: a change needs a restart of rho.
-pub(crate) const RESTART: [&str; 5] = ["api", "images", "metrics", "remotes", "tts"];
+pub(crate) const RESTART: [&str; 6] = ["accounts", "api", "images", "metrics", "remotes", "tts"];
 
 /// Files of the old layout, with where their content goes now.
 const OLD: [(&str, &str); 6] = [
@@ -126,7 +128,9 @@ pub fn merge(base: &mut Value, patch: Value) {
 /// against the `models` rules: it can come from the command line.
 pub fn validate(config: &Value, config_dir: &Path) -> Result<()> {
     check_moved(config)?;
-    section::<crate::openai_chat::Config>(config, crate::openai_chat::KEY)?;
+    let accounts = accounts::with_builtin(config)?;
+    let remotes = section::<crate::openai_chat::Config>(config, crate::openai_chat::KEY)?;
+    accounts::check_remotes(&accounts, &remotes)?;
     section::<crate::engine::sandbox::Config>(config, "sandbox")?;
     crate::engine::feature::with_builtin(config, config_dir)?;
     section::<crate::engine::models::Config>(config, crate::engine::models::Config::KEY)?;

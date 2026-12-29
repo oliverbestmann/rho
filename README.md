@@ -105,7 +105,9 @@ Application (`rho/src/`):
 nix develop path:.        # or `nix develop` once tracked by git
 cargo build
 
-rho login                                  # sign in with your Claude subscription
+rho login anthropic                        # sign in with your Claude subscription
+rho login github-copilot                   # sign in with GitHub Copilot
+rho login work                             # sign in to a configured account alias
 rho "what does src/main.rs do?"            # one-shot, prints the answer
 rho -m anthropic/claude-opus-4-8 "..."     # pick a model
 rho -t low "..."                           # thinking: off|low|medium|high|xhigh|max (default high)
@@ -151,10 +153,11 @@ The result has one key per subsystem:
 
 ```json
 {
+  "accounts": { "work": { "provider": "anthropic" }, "private": { "provider": "anthropic" } },
   "sandbox":  { "paths": { "~/go": "readwrite" } },
   "features": { "ssh": { "paths": { "~/.ssh": "read" } },
                 "github": { "mcps": { "github": { "type": "http", "url": "https://..." } } } },
-  "models":   { "~/github": { "allow": ["github-copilot/*"] } },
+  "models":   { "~/github": { "allow": ["work/*", "github-copilot/*"], "default": "work/claude-sonnet-5-5" } },
   "api":      { "enabled": true, "models": ["anthropic/*"], "token": "..." },
   "remotes":  { "home": { "url": "http://host:8080/v1", "token": "..." } },
   "metrics":  { "url": "https://influx:8086", "org": "home", "bucket": "rho", "token": "..." }
@@ -177,7 +180,7 @@ session stays. If the new `models` rules forbid the session's model, it
 switches to the default model and says so. The system prompt is built
 again, so a change that alters it costs one uncached request. A broken
 change is reported in the daemon's log and the last good config stays.
-`api`, `remotes`, `metrics`, `tts` and `images` are read only at startup.
+`accounts`, `api`, `remotes`, `metrics`, `tts` and `images` are read only at startup.
 New `/skill:` commands show up in sessions started (or resumed) after the
 change.
 
@@ -1013,6 +1016,30 @@ Children have the tags `agent` and `parent:<id>`. The web client hides
 them until you select one of these tags, shows a running child's last
 three steps under the parent's Agent step, and links to the child
 session. You can continue a child session after its run.
+
+### Multiple accounts
+
+`"accounts"` registers named accounts (aliases) for `anthropic` and
+`github-copilot` (ADR 0106):
+
+```json
+{
+  "accounts": {
+    "work": { "provider": "anthropic" },
+    "private": { "provider": "anthropic" },
+    "copilot-work": { "provider": "github-copilot" }
+  }
+}
+```
+
+The default `anthropic` and `github-copilot` accounts stay registered as
+ordinary entries under their own names. Run `rho login <alias>` to sign in;
+credentials are stored under `<alias>` in `auth.json` and renewed daily by
+`rho daemon` and `rho proxy` (failures log a warning and send a
+`rho_login_renewal_failed` metric). Models appear as `<alias>/<model>`, and
+request logs, stats, rate-limit charts and metrics track each alias
+separately. For `"images"` with `"provider": "copilot"`, an optional
+`"account"` field picks the Copilot alias.
 
 ### Remote rho as provider
 

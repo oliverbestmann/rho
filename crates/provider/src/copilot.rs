@@ -69,7 +69,7 @@ pub struct Copilot {
 }
 
 impl Copilot {
-    /// `auth` must use the `KEY` entry.
+    /// `auth` holds the account's credentials in `auth.json`.
     pub fn new(http: reqwest::Client, auth: Arc<AuthStore>) -> Self {
         Self { http, auth }
     }
@@ -113,7 +113,7 @@ impl Copilot {
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            let message = format!("github-copilot: {status}: {text}");
+            let message = format!("{}: {status}: {text}", self.auth.key());
             return Err(StatusError { status, message }.into());
         }
         Ok(resp)
