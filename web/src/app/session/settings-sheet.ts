@@ -3,7 +3,7 @@ import { MAT_BOTTOM_SHEET_DATA } from '@angular/material/bottom-sheet';
 import { MatIconModule } from '@angular/material/icon';
 import { DragToClose } from './drag-to-close';
 import { ModelPicker } from './model-picker';
-import { choices, currentName, SelectOption } from './options';
+import { choices, currentName, modelAccounts, SelectOption } from './options';
 
 export interface SettingsData {
   title: Signal<string>;
@@ -43,14 +43,19 @@ const rank = (o: SelectOption) => {
       </div>
     </header>
     @for (option of options(); track option.id) {
-      <h3 [id]="'opt-' + option.id">{{ option.name }}</h3>
+      <h3 [id]="'opt-' + option.id">
+        {{ option.name }}
+        @if (singleAccount(option); as account) {
+          <span class="account">· {{ account }}</span>
+        }
+      </h3>
       @if (next(option); as name) {
         <p class="next" role="status">{{ name }} applies once this turn ends.</p>
       }
       @switch (option.category) {
         @case ('model') {
           <app-model-picker
-            [attr.aria-labelledby]="'opt-' + option.id"
+            [labelledBy]="'opt-' + option.id"
             [option]="option"
             (picked)="data.set(option, $event)"
           />
@@ -103,6 +108,12 @@ const rank = (o: SelectOption) => {
         width: 16px;
         height: 16px;
       }
+    }
+    h3 .account {
+      margin-left: 4px;
+      font-weight: 500;
+      letter-spacing: normal;
+      text-transform: none;
     }
     .next {
       margin: -4px 0 8px;
@@ -200,6 +211,13 @@ export class SettingsSheet {
   protected readonly options = computed(() =>
     [...this.data.options()].sort((a, b) => rank(a) - rank(b)),
   );
+
+  /** The sole account name when a model option only allows one account. */
+  protected singleAccount(option: SelectOption) {
+    if (option.category !== 'model') return '';
+    const accounts = modelAccounts(option);
+    return accounts.length === 1 ? accounts[0] : '';
+  }
 
   /** The name of a picked value that waits for the running turn. */
   protected next(option: SelectOption) {

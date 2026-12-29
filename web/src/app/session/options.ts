@@ -20,6 +20,24 @@ export function splitModel(name: string) {
   return m ? { name: m[1], provider: m[2] } : { name, provider: '' };
 }
 
+/** The account (provider) of a model choice, from `Name (account)` or `account/id`. */
+export function choiceAccount(c: acp.SessionConfigSelectOption) {
+  const { provider } = splitModel(c.name);
+  if (provider) return provider;
+  const slash = c.value.indexOf('/');
+  return slash > 0 ? c.value.slice(0, slash) : '';
+}
+
+/** Unique non-empty accounts present in a model option, in order. */
+export function modelAccounts(option: SelectOption) {
+  const seen: string[] = [];
+  for (const c of choices(option)) {
+    const a = choiceAccount(c);
+    if (a && !seen.includes(a)) seen.push(a);
+  }
+  return seen;
+}
+
 /** The short model name for the title bar, like `Opus 5.5`; '' without a model. */
 export function modelName(options: acp.SessionConfigOption[]) {
   const o = options.find((o) => o.type === 'select' && o.category === 'model');

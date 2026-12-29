@@ -274,7 +274,7 @@ class World {
           cost: { amount: step.cost, currency: 'USD' },
           _meta: {
             rho: {
-              model: 'anthropic/claude-opus-5-5',
+              model: 'private/claude-opus-5-5',
               request: { input: 1200, output: 900, cacheRead: step.used - 2100, cacheWrite: 0 },
               session: { input: 9000, output: 7000, cacheRead: step.used * 4, cacheWrite: 30000 },
               cacheHitRate: 0.93,

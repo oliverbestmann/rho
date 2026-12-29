@@ -409,6 +409,12 @@ pre.code .c { color: var(--outline); }
 .sh-dir .icon { font-size: 16px; }
 .sh-proj { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--secondary-container); color: var(--on-secondary-container); font-size: 12px; }
 .sh-k { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--on-surface-variant); margin-top: 8px; }
+.accts { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.accts::-webkit-scrollbar { display: none; }
+.acct { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 17px;
+  border: 1px solid var(--outline-variant); background: var(--surface-container); color: var(--on-surface-variant); font-size: 13px; font-weight: 500; }
+.acct.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; font-weight: 600; }
+.acct .adot { width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
 .mlist { border-radius: 18px; background: var(--surface-container); overflow: hidden; }
 .mrow { display: flex; align-items: center; gap: 12px; padding: 9px 14px; }
 .mrow + .mrow { border-top: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent); }
@@ -1415,27 +1421,37 @@ test sessions::replay ... ok</div>
 </figure>
 
 <!-- settings sheet -->
-<figure>
-  <div class="label"><span class="tag new">Proposed</span><h2>Session settings sheet</h2></div>
+<figure id="settings-sheet">
+  <div class="label"><span class="tag new">Proposed</span><h2>Session settings sheet: accounts</h2></div>
   <div class="phone"><div class="screen">
     <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
-    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Mermaid diagrams in the web…</div><div class="s sum">Opus 5.5 · high · write<span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Multiple provider accounts</div><div class="s sum"><span class="proj"><span class="icon">folder</span>rho</span>&nbsp;·&nbsp;<span class="model">Opus 5.5</span><span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
     <div class="list end">
-      <div class="answer"><p>The web client now draws closed <code>mermaid</code> blocks as diagrams.</p></div>
+      <div class="answer"><p>Each account alias gets its own credentials in <code>auth.json</code> and separate rate-limit charts.</p></div>
     </div>
     <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
     <div class="home new"></div>
     <div class="scrim"></div>
     <div class="sheet">
       <div class="handle"></div>
-      <div class="sh-title">Mermaid diagrams in the web client</div>
+      <div class="sh-title">Multiple provider accounts</div>
       <div class="sh-dir"><span class="icon">folder</span>~/private/rho<span class="sh-proj">project rho</span></div>
-      <div class="sh-k rel">Model<span class="badge" style="left:54px;top:-4px">24</span></div>
-      <div class="mlist">
-        <div class="mrow sel"><span class="logo">A</span><div><div class="mn">Claude Opus 5.5</div><div class="mp">anthropic · $15 / $75</div></div><span class="icon fill mchk">check_circle</span></div>
-        <div class="mrow"><span class="logo">A</span><div><div class="mn">Claude Sonnet 5</div><div class="mp">anthropic · $3 / $15</div></div></div>
-        <div class="mrow"><span class="logo g">G</span><div><div class="mn">Gemini 4 Neon</div><div class="mp">github-copilot</div></div></div>
-        <div class="mmore">All 14 models<span class="icon">chevron_right</span></div>
+      <div class="sh-k">Model</div>
+      <div class="rel">
+        <div class="accts">
+          <span class="acct on"><span class="adot"></span>private</span>
+          <span class="acct">work</span>
+          <span class="acct">github-copilot</span>
+        </div>
+        <span class="badge" style="right:-6px;top:-10px">78</span>
+      </div>
+      <div class="rel">
+        <div class="mlist">
+          <div class="mrow sel"><div><div class="mn">Claude Opus 5.5</div><div class="mp">1M context · $15 / $75 per MTok</div></div><span class="icon fill mchk">check_circle</span></div>
+          <div class="mrow"><div><div class="mn">Claude Sonnet 5</div><div class="mp">1M context · $3 / $15 per MTok</div></div></div>
+          <div class="mrow"><div><div class="mn">Claude Haiku 5</div><div class="mp">200k context · $1 / $5 per MTok</div></div></div>
+        </div>
+        <span class="badge" style="right:-10px;top:36px">79</span>
       </div>
       <div class="sh-k rel">Thinking<span class="badge" style="left:72px;top:-4px">25</span></div>
       <div class="seg"><span>Off</span><span>Low</span><span>Medium</span><span class="on"><span class="icon">check</span>High</span></div>
@@ -1447,10 +1463,58 @@ test sessions::replay ... ok</div>
     </div>
   </div></div>
   <figcaption><ol>
-    <li><b style="margin-left:30px">A tap on the summary under the title</b> (model, thinking, profile) opens a bottom sheet. The composer's left button is now Attach image.</li>
-    <li><span class="num">24</span><span><b>Models as a short list</b>: the current one and the recently used ones, with provider and price. "All models" opens the full list with search.</span></li>
+    <li><span class="num">78</span><span><b>Account switcher above the models</b>: one pill per allowed account for this directory's <code>models</code> rule, scrolling sideways if there are many. When a directory allows only one account, the row hides and the account name sits next to "Model".</span></li>
+    <li><span class="num">79</span><span><b>Models of the selected account</b>: no repeated provider label or letter badge per row. Accounts with up to four models (like Anthropic) show all of them at once without an "All models" row.</span></li>
     <li><span class="num">25</span><span><b>Thinking as a segmented button</b>: one tap, no menu.</span></li>
     <li><span class="num">26</span><span><b>Profiles as two tiles</b> with one line on what each allows. Changes apply at once; a swipe down closes the sheet.</span></li>
+  </ol></figcaption>
+</figure>
+
+<figure id="settings-sheet-switch">
+  <div class="label"><span class="tag new">Proposed</span><h2>Switching account (dark)</h2></div>
+  <div class="phone dark"><div class="screen">
+    <div class="status"><span>9:41</span><span class="icons"><span class="icon">signal_cellular_alt</span><span class="icon">wifi</span><span class="icon">battery_full</span></span></div>
+    <div class="appbar"><span class="btn-icon"><span class="icon">arrow_back</span></span><div class="title"><div class="t">Multiple provider accounts</div><div class="s sum"><span class="proj"><span class="icon">folder</span>rho</span>&nbsp;·&nbsp;<span class="model">Opus 5.5</span><span class="icon">arrow_drop_down</span></div></div><span class="btn-icon"><span class="icon">swap_horiz</span></span></div>
+    <div class="list end">
+      <div class="answer"><p>Each account alias gets its own credentials in <code>auth.json</code> and separate rate-limit charts.</p></div>
+    </div>
+    <div class="composer new"><span class="btn-icon"><span class="icon">add_photo_alternate</span></span><div class="field">Message</div><span class="send"><span class="icon">send</span></span></div>
+    <div class="home new"></div>
+    <div class="scrim"></div>
+    <div class="sheet">
+      <div class="handle"></div>
+      <div class="sh-title">Multiple provider accounts</div>
+      <div class="sh-dir"><span class="icon">folder</span>~/private/rho<span class="sh-proj">project rho</span></div>
+      <div class="sh-k">Model</div>
+      <div class="rel">
+        <div class="accts">
+          <span class="acct"><span class="adot"></span>private</span>
+          <span class="acct">work</span>
+          <span class="acct on">github-copilot</span>
+        </div>
+        <span class="badge" style="right:-6px;top:-10px">80</span>
+      </div>
+      <div class="rel">
+        <div class="mlist">
+          <div class="mrow"><div><div class="mn">Claude Opus 5.5</div><div class="mp">1M context</div></div></div>
+          <div class="mrow"><div><div class="mn">Gemini 4 Neon</div><div class="mp">1M context</div></div></div>
+          <div class="mrow"><div><div class="mn">GPT-6</div><div class="mp">400k context</div></div></div>
+          <div class="mmore">All 8 models<span class="icon">expand_more</span></div>
+        </div>
+        <span class="badge" style="right:-10px;top:36px">81</span>
+      </div>
+      <div class="sh-k">Thinking</div>
+      <div class="seg"><span>Off</span><span>Low</span><span>Medium</span><span class="on"><span class="icon">check</span>High</span></div>
+      <div class="sh-k">Profile</div>
+      <div class="ptiles">
+        <div class="pt on"><span class="icon">edit_document</span><div class="pn">Write</div><div class="pd">Read and change files</div></div>
+        <div class="pt"><span class="icon">visibility</span><div class="pn">Read-only</div><div class="pd">No edits, read-only sandbox</div></div>
+      </div>
+    </div>
+  </div></div>
+  <figcaption><ol>
+    <li><span class="num">80</span><span><b>Tapping another account previews its models</b> without changing the session yet. A small dot marks the account of the current model while you browse another one.</span></li>
+    <li><span class="num">81</span><span><b>Only accounts with more than four models collapse</b> into a short list (recent picks for that account first) with an "All N models" toggle. Tapping a model switches the session to that account and model.</span></li>
   </ol></figcaption>
 </figure>
 <!-- queue -->
