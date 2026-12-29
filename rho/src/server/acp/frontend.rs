@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use agent_client_protocol::v1::schema::{
-    Content, ContentBlock, ContentChunk, CreateElicitationRequest, ElicitationAction,
-    ElicitationFormMode, ElicitationSessionScope, ImageContent, PermissionOption,
-    PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest, SessionConfigOption,
-    SessionId, SessionInfoUpdate, SessionNotification, SessionUpdate, ToolCallContent,
-    ToolCallUpdate, ToolCallUpdateFields,
+    ConfigOptionUpdate, Content, ContentBlock, ContentChunk, CreateElicitationRequest,
+    ElicitationAction, ElicitationFormMode, ElicitationSessionScope, ImageContent,
+    PermissionOption, PermissionOptionKind, RequestPermissionOutcome, RequestPermissionRequest,
+    SessionConfigOption, SessionId, SessionInfoUpdate, SessionNotification, SessionUpdate,
+    ToolCallContent, ToolCallUpdate, ToolCallUpdateFields,
 };
 use agent_client_protocol::{Client, JsonRpcRequest, v1::ConnectionTo};
 use futures::StreamExt;
@@ -660,6 +660,25 @@ impl AcpFrontend {
 
     pub(super) fn remember(&self, options: Vec<SessionConfigOption>) -> Vec<SessionConfigOption> {
         options.clone_into(&mut self.published.lock().unwrap().options);
+        options
+    }
+
+    /// Remembers `options` and sends `ConfigOptionUpdate` to `to` if they changed.
+    pub(super) fn publish_options(
+        &self,
+        options: Vec<SessionConfigOption>,
+        to: To,
+    ) -> Vec<SessionConfigOption> {
+        let mut published = self.published.lock().unwrap();
+        let changed = published.options != options;
+        published.options.clone_from(&options);
+        drop(published);
+        if changed {
+            self.send_update(
+                SessionUpdate::ConfigOptionUpdate(ConfigOptionUpdate::new(options.clone())),
+                to,
+            );
+        }
         options
     }
 

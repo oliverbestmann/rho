@@ -771,11 +771,12 @@ impl Agent {
 
     /// Applies a config that changed since the session was configured: the
     /// sandbox (keeping what was granted), the models it allows, profiles,
-    /// features and the system prompt (ADR 0091).
-    async fn reconfigure(&self, session: &mut Session) {
+    /// features and the system prompt (ADR 0091). Returns `true` if a newer
+    /// config was applied.
+    pub(crate) async fn reconfigure(&self, session: &mut Session) -> bool {
         let settings = self.settings();
         if settings.generation == session.settings.generation {
-            return;
+            return false;
         }
         let ctx = session.ctx.clone();
         let roots = &session.roots;
@@ -820,6 +821,7 @@ impl Agent {
             session.last_request = None;
         }
         session.settings = settings;
+        true
     }
 
     /// Switches the session to `spec`, for the next run. The new model

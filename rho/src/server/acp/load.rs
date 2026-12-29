@@ -243,10 +243,13 @@ pub(super) async fn open_stored(
     {
         session.save().await;
     }
+    if agent.reconfigure(&mut session).await {
+        session.save().await;
+    }
     // A new connection has not seen it; the frontend also needs it to
     // republish on a model switch.
     session.emit_usage();
-    let options = frontend.remember(config_options(&session));
+    let options = frontend.publish_options(config_options(&session), To::Except(state.conn));
     // Asks again what a restart left open, after the response.
     let resume = resuming.then(|| ctx.clone());
     Ok(Opened {

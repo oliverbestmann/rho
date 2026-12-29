@@ -420,8 +420,11 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                 // `cx.spawn`, which ends with the connection and would drop the change.
                 tokio::spawn(async move {
                     let mut session = session.lock().await;
+                    let reconfigured = agent.reconfigure(&mut session).await;
                     let result = set_config(&agent, &mut session, &req);
-                    session.save().await;
+                    if reconfigured || result.is_ok() {
+                        session.save().await;
+                    }
                     match result {
                         Ok(()) => {
                             let options = frontend.remember(config_options(&session));
@@ -434,8 +437,13 @@ pub fn agent_in(agent: Arc<Agent>, hub: Arc<Hub>, web_limits: bool) -> impl Conn
                             );
                             responder.respond(SetSessionConfigOptionResponse::new(options))
                         }
-                        Err(e) => responder
-                            .respond_with_error(Error::invalid_params().data(format!("{e:#}"))),
+                        Err(e) => {
+                            if reconfigured {
+                                frontend.publish_options(config_options(&session), To::All);
+                            }
+                            responder
+                                .respond_with_error(Error::invalid_params().data(format!("{e:#}")))
+                        }
                     }
                 });
                 Ok(())
@@ -911,6 +919,7 @@ pub(super) async fn run_unprompted(
         }
     };
     if ended.is_some() {
+        frontend.publish_options(config_options(&session), To::All);
         seen::turn_ended(&session, &frontend).await;
     }
     drop(session);
@@ -970,6 +979,9 @@ async fn turn(
         }
         let images = uploaded_images(frontend, named).await;
         let content = [std::mem::take(&mut unsent), images].concat();
+        if agent.reconfigure(session).await {
+            frontend.publish_options(config_options(session), To::All);
+        }
         agent.run(session, content).await
     };
     let result = match Abortable::new(turn, registration).await {
@@ -981,6 +993,7 @@ async fn turn(
             None
         }
     };
+    frontend.publish_options(config_options(session), To::All);
     seen::turn_ended(session, frontend).await;
     result
 }

@@ -8,9 +8,10 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::schema::{
     ClientCapabilities, ContentBlock, CreateElicitationRequest, CreateElicitationResponse,
     ElicitationAcceptAction, ElicitationCapabilities, ElicitationContentValue,
-    ElicitationFormCapabilities, ImageContent, InitializeRequest, Meta, NewSessionRequest,
-    PromptRequest, SessionConfigKind, SessionConfigOption, SessionConfigOptionValue, SessionId,
-    SessionNotification, SessionUpdate, SetSessionConfigOptionRequest, TextContent,
+    ElicitationFormCapabilities, ImageContent, InitializeRequest, LoadSessionRequest, Meta,
+    NewSessionRequest, PromptRequest, SessionConfigKind, SessionConfigOption,
+    SessionConfigOptionValue, SessionId, SessionNotification, SessionUpdate,
+    SetSessionConfigOptionRequest, TextContent,
 };
 use agent_client_protocol::{Client, v1::ConnectionTo, v1::Responder};
 use anyhow::Result;
@@ -300,6 +301,110 @@ async fn models_config_limits_and_defaults_models_by_path() {
         },
     );
     timed(client).await;
+}
+
+#[tokio::test]
+async fn models_config_reload_updates_open_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("config");
+    let config_d = cfg.join(rho::config::DIR);
+    let cwd = dir.path().join("repo");
+    std::fs::create_dir_all(&config_d).unwrap();
+    std::fs::create_dir(&cwd).unwrap();
+    let file = config_d.join("10-models.json");
+    std::fs::write(&file, "{}").unwrap();
+
+    let scripted = Scripted::new(vec![vec![text("ok"), Event::Done(StopReason::EndTurn)]]);
+    let mut agent = Arc::into_inner(agent_with(scripted.clone(), vec![])).unwrap();
+    agent.config_dir = Some(cfg.clone());
+    agent.live = Some(Arc::new(rho::config::Live::load(cfg).unwrap()));
+    let db = dir.path().join("sessions.db");
+    agent.sessions_db = Some(Arc::new(move |_| db.clone()));
+    let key = format!("model:{}", cwd.display());
+
+    let updates: Arc<Mutex<Vec<Vec<SessionConfigOption>>>> = Arc::default();
+    let seen = updates.clone();
+    let (cwd2, key2, file2) = (cwd.clone(), key.clone(), file.clone());
+    let client = Client
+        .v1()
+        .on_receive_notification(
+            async move |n: SessionNotification, _cx| {
+                if let SessionUpdate::ConfigOptionUpdate(c) = n.update {
+                    seen.lock().unwrap().push(c.config_options);
+                }
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .connect_with(
+            rho::server::acp::agent(Arc::new(agent)),
+            async move |cx: ConnectionTo<_>| {
+                cx.send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task()
+                    .await?;
+                let session = cx
+                    .send_request(NewSessionRequest::new(cwd2.clone()))
+                    .block_task()
+                    .await?;
+                let sid = session.session_id.clone();
+                let options = session.config_options.expect("config options");
+                assert_eq!(
+                    select_value(&options, "model"),
+                    ("fake/big".into(), vec!["fake/big".into(), "fake/small".into()])
+                );
+
+                // Restrict models while the session is open; the next turn pushes the update.
+                let only_small = json!({
+                    "models": { cwd2.display().to_string(): { "allow": ["fake/small"], "default": "fake/small" } }
+                });
+                std::fs::write(&file2, only_small.to_string()).unwrap();
+                cx.send_request(prompt(&sid, "hi")).block_task().await?;
+                let pushed = updates.lock().unwrap().pop().expect("ConfigOptionUpdate");
+                assert_eq!(
+                    select_value(&pushed, &key2),
+                    ("fake/small".into(), vec!["fake/small".into()])
+                );
+
+                // Reloading an open session picks up a newer config without a turn.
+                let both = json!({
+                    "models": { cwd2.display().to_string(): { "allow": ["fake/small", "fake/big"], "default": "fake/big" } }
+                });
+                std::fs::write(&file2, both.to_string()).unwrap();
+                let loaded = cx
+                    .send_request(LoadSessionRequest::new(sid.clone(), cwd2.clone()))
+                    .block_task()
+                    .await?;
+                let options = loaded.config_options.expect("loaded options");
+                assert_eq!(
+                    select_value(&options, &key2),
+                    ("fake/small".into(), vec!["fake/big".into(), "fake/small".into()])
+                );
+
+                // Picking a model that a newer config disallowed fails and pushes fresh options.
+                let only_big = json!({
+                    "models": { cwd2.display().to_string(): { "allow": ["fake/big"], "default": "fake/big" } }
+                });
+                std::fs::write(&file2, only_big.to_string()).unwrap();
+                updates.lock().unwrap().clear();
+                let err = cx
+                    .send_request(SetSessionConfigOptionRequest::new(
+                        sid,
+                        key2.clone(),
+                        SessionConfigOptionValue::from("fake/small"),
+                    ))
+                    .block_task()
+                    .await;
+                assert!(err.is_err());
+                let pushed = updates.lock().unwrap().pop().expect("ConfigOptionUpdate after err");
+                assert_eq!(
+                    select_value(&pushed, &key2),
+                    ("fake/big".into(), vec!["fake/big".into()])
+                );
+                Ok(())
+            },
+        );
+    timed(client).await;
+    assert_eq!(scripted.requests.lock().unwrap()[0].model.as_str(), "small");
 }
 
 /// Output on both streams, stderr after stdout.
