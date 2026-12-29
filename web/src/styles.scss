@@ -199,12 +199,10 @@ app-steps .markdown {
 
 // Plan blocks come from innerHTML, out of reach of the component styles.
 app-plan-comments .block {
-  > :first-child,
-  > * > li > :first-child {
+  > :first-child {
     margin-top: 0;
   }
-  > :last-child,
-  > * > li > :last-child {
+  > :last-child {
     margin-bottom: 0;
   }
 }
@@ -228,7 +226,38 @@ app-ask-card app-plan-comments :is(h1, h2) {
 }
 
 .markdown {
+  --list-gap: 0.5em;
+  --list-indent: 1.75em;
   overflow-wrap: anywhere;
+
+  ul,
+  ol {
+    margin: 1em 0;
+    padding-inline-start: var(--list-indent);
+  }
+
+  li + li,
+  li > ul,
+  li > ol {
+    margin-top: var(--list-gap);
+  }
+
+  li > ul,
+  li > ol {
+    margin-bottom: 0;
+  }
+
+  li > p {
+    margin: var(--list-gap) 0;
+  }
+
+  li > :first-child {
+    margin-top: 0;
+  }
+
+  li > :last-child {
+    margin-bottom: 0;
+  }
 
   // A code block and its copy button, see `HighlightCode`.
   .fence {

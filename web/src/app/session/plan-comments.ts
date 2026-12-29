@@ -89,27 +89,23 @@ export interface Block {
       height: 16px;
     }
     /* The spacing is padding, so the highlight covers it and the comment joins it. */
-    /* A nested item starts where the browser indents a nested list. */
+    /* A nested item starts where a nested list indents. */
     .block {
       cursor: pointer;
-      margin-inline: calc(var(--depth, 0) * 40px - 8px) -8px;
+      margin-inline: calc(var(--depth, 0) * var(--list-indent, 1.75em) - 8px) -8px;
       padding: 0.5em 8px;
       border-radius: 14px;
       transition: background 0.15s;
     }
-    /* Items sit as close as in the rendered response; a highlighted one gets room around its text. */
+    /* Items match the rendered list's gap, split across top and bottom padding so the highlight does not jump. */
     .item {
-      padding-block: 0;
-    }
-    .item.selected,
-    .item.commented {
-      padding-block: 0.25em;
+      padding-block: calc(var(--list-gap, 0.5em) / 2);
     }
     .item.first {
-      padding-top: 0.5em;
+      margin-top: calc(0.5em - var(--list-gap, 0.5em) / 2);
     }
-    .item.last {
-      padding-bottom: 0.5em;
+    .item.last:not(:has(+ .thread)) {
+      margin-bottom: calc(0.5em - var(--list-gap, 0.5em) / 2);
     }
     .commented,
     .commented + .thread {
@@ -124,7 +120,7 @@ export interface Block {
       border-bottom-right-radius: 0;
     }
     .thread {
-      margin: 0 -8px 0.5em calc(var(--depth, 0) * 40px - 8px);
+      margin: 0 -8px 0.5em calc(var(--depth, 0) * var(--list-indent, 1.75em) - 8px);
       padding: 0 8px 8px;
       border-radius: 0 0 14px 14px;
     }
@@ -212,14 +208,12 @@ function listItems(list: Tokens.List, depth: number, out: Block[]) {
       continue;
     }
     const marker = /^\s*(?:[-*+]|\d+[.)])[ \t]*/.exec(item.raw)?.[0] ?? '- ';
-    block(
-      marker +
-        item.tokens
-          .slice(0, nested)
-          .map((t) => t.raw)
-          .join(''),
-      depth,
-    );
+    const lead = item.tokens
+      .slice(0, nested)
+      .map((t) => t.raw)
+      .join('')
+      .trimEnd();
+    block(marker + lead.replace(/\n(?!\n)/g, `\n${' '.repeat(marker.length)}`), depth);
     for (const t of item.tokens.slice(nested)) {
       if (t.type === 'list') listItems(t as Tokens.List, depth + 1, out);
       else if (t.type !== 'space') block(t.raw, depth + 1);
