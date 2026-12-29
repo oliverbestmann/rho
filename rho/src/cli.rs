@@ -25,7 +25,7 @@ files in ~/.config/rho/config.d, each kind in file name order:
                         accounts (aliases for anthropic and github-copilot), sandbox,
                         features (with MCP servers and skills), models (by path),
                         presets, api (OpenAI-compatible /v1 on the daemon's listeners),
-                        remotes (other rho daemons' /v1 as providers), tts, images, metrics;
+                        remotes (other rho daemons' /v1 as providers), images, metrics;
                         change them with `rho config`, sessions reload them on their next turn
   *PREAMBLE_SYSTEM.md   joined, replace the preamble (00-rho.PREAMBLE_SYSTEM.md is
                         written on startup without one)
@@ -395,7 +395,6 @@ fn make_agent(mut options: Options, model: Option<ModelSpec>, thinking: Thinking
     agent.model_pinned = model_pinned;
     agent.registry = options.providers;
     agent.api = crate::config::section(config, crate::server::api::Config::KEY)?;
-    agent.tts = crate::config::section(config, crate::server::tts::KEY)?;
     // shortcut: a one-shot CLI run exits without sending its last points;
     // flush on exit if those matter.
     if let Some(metrics) = crate::config::section(config, crate::metrics::KEY)? {

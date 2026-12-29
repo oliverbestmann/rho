@@ -181,8 +181,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join(crate::config::DIR);
         std::fs::create_dir_all(&config).unwrap();
-        std::fs::write(config.join("10-a.json"), r#"{"tts": {"key": "abc"}}"#).unwrap();
-        for path in [None, Some("tts"), Some("tts.key")] {
+        std::fs::write(config.join("10-a.json"), r#"{"api": {"token": "abc"}}"#).unwrap();
+        for path in [None, Some("api"), Some("api.token")] {
             let path = path.map(String::from);
             let origin = false;
             let shown = run(dir.path(), ConfigCommand::Show { path, origin }).unwrap();

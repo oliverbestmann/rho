@@ -180,7 +180,7 @@ session stays. If the new `models` rules forbid the session's model, it
 switches to the default model and says so. The system prompt is built
 again, so a change that alters it costs one uncached request. A broken
 change is reported in the daemon's log and the last good config stays.
-`accounts`, `api`, `remotes`, `metrics`, `tts` and `images` are read only at startup.
+`accounts`, `api`, `remotes`, `metrics` and `images` are read only at startup.
 New `/skill:` commands show up in sessions started (or resumed) after the
 change.
 
@@ -214,8 +214,7 @@ With `metrics` set, rho sends points to InfluxDB 2 (`rho/src/metrics.rs`,
 ADR 0086). Every model request with a usage report writes `rho_request`:
 
 - **Tags:** `model` (`provider/id`), `provider`, and `source`. `source` is the
-  session's project, else its directory, or `proxy` for the model API and
-  `tts` for speech.
+  session's project, else its directory, or `proxy` for the model API.
 - **Fields:** `input_tokens`, `cache_write_tokens`, `cache_read_tokens`,
   `output_tokens`, `cost_usd` (the API price, also on a subscription),
   `duration_ms` and `request_bytes` (the JSON body sent).

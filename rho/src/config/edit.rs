@@ -390,7 +390,7 @@ mod tests {
         let dir = dir(&[
             (
                 "10-a.json",
-                r#"{"features": {"x": {"enabled": true}}, "tts": {"key": "k"}}"#,
+                r#"{"features": {"x": {"enabled": true}}, "api": {"token": "k"}}"#,
             ),
             (
                 "20-b.json",
@@ -398,7 +398,12 @@ mod tests {
             ),
         ]);
         let mut files = Files::load(dir.path()).unwrap();
-        assert!(files.origin(&p("tts.key")).unwrap().ends_with("10-a.json"));
+        assert!(
+            files
+                .origin(&p("api.token"))
+                .unwrap()
+                .ends_with("10-a.json")
+        );
         assert!(
             files
                 .origin(&p("features.x.description"))
@@ -419,7 +424,7 @@ mod tests {
         files.save().unwrap();
         assert_eq!(
             read(&dir, "10-a.json"),
-            json!({"features": {"x": {"enabled": false}}, "tts": {"key": "k"}})
+            json!({"features": {"x": {"enabled": false}}, "api": {"token": "k"}})
         );
         assert_eq!(
             read(&dir, "20-b.json"),
@@ -469,7 +474,7 @@ mod tests {
         let dir = dir(&[
             (
                 "10-a.json",
-                r#"{"sandbox": {"disabled": true}, "tts": {"key": "k"}}"#,
+                r#"{"sandbox": {"disabled": true}, "api": {"token": "k"}}"#,
             ),
             ("20-b.json", r#"{"sandbox": {"disabled": false}}"#),
         ]);
@@ -488,21 +493,21 @@ mod tests {
         let mut files = Files::load(dir.path()).unwrap();
         files.remove(&p("sandbox")).unwrap();
         files.save().unwrap();
-        assert_eq!(read(&dir, "10-a.json"), json!({"tts": {"key": "k"}}));
+        assert_eq!(read(&dir, "10-a.json"), json!({"api": {"token": "k"}}));
     }
 
     #[test]
     fn writes_through_symlinks() {
         let dir = dir(&[]);
         let target = dir.path().join("real.json");
-        std::fs::write(&target, r#"{"tts": {"key": "a"}}"#).unwrap();
+        std::fs::write(&target, r#"{"api": {"token": "a"}}"#).unwrap();
         let link = dir.path().join(DIR).join("10-a.json");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let mut files = Files::load(dir.path()).unwrap();
-        files.set(&p("tts.key"), json!("b")).unwrap();
+        files.set(&p("api.token"), json!("b")).unwrap();
         files.save().unwrap();
         assert!(link.symlink_metadata().unwrap().is_symlink());
-        assert_eq!(read(&dir, "10-a.json"), json!({"tts": {"key": "b"}}));
+        assert_eq!(read(&dir, "10-a.json"), json!({"api": {"token": "b"}}));
     }
 
     #[test]
@@ -519,12 +524,12 @@ mod tests {
                 Change::Remove(p("d")),
             ]
         );
-        let mut v = json!({"tts": {"key": "k"}, "h": [{"Authorization": "Bearer x"}],
+        let mut v = json!({"x": {"key": "k"}, "h": [{"Authorization": "Bearer x"}],
             "env": {"API_TOKEN": "${TOKEN}"}, "n": {"token": 1}});
         mask(&mut v);
         assert_eq!(
             v,
-            json!({"tts": {"key": "***"}, "h": [{"Authorization": "***"}],
+            json!({"x": {"key": "***"}, "h": [{"Authorization": "***"}],
                 "env": {"API_TOKEN": "${TOKEN}"}, "n": {"token": 1}})
         );
     }

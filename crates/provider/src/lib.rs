@@ -18,7 +18,7 @@ pub mod http;
 pub mod id;
 pub(crate) mod openai;
 pub mod openai_chat;
-pub mod sse;
+pub(crate) mod sse;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

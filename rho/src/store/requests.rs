@@ -40,7 +40,7 @@ pub(crate) struct Sent {
     pub model: ModelSpec,
     pub info: Option<ModelInfo>,
     /// The `source` tag of its metrics: the session's project or directory,
-    /// `proxy` or `tts`.
+    /// or `proxy`.
     pub source: String,
     /// The size of the body, set by the caller's `before_send` with
     /// `metrics::measure`.

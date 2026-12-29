@@ -25,13 +25,12 @@ use crate::engine::feature::Feature;
 pub const DIR: &str = "config.d";
 
 /// The top-level keys rho reads.
-pub(crate) const KEYS: [&str; 10] = [
+pub(crate) const KEYS: [&str; 9] = [
     "accounts", "api", "features", "images", "metrics", "models", "presets", "remotes", "sandbox",
-    "tts",
 ];
 
 /// Keys only read at startup: a change needs a restart of rho.
-pub(crate) const RESTART: [&str; 6] = ["accounts", "api", "images", "metrics", "remotes", "tts"];
+pub(crate) const RESTART: [&str; 5] = ["accounts", "api", "images", "metrics", "remotes"];
 
 /// Files of the old layout, with where their content goes now.
 const OLD: [(&str, &str); 6] = [
@@ -135,7 +134,6 @@ pub fn validate(config: &Value, config_dir: &Path) -> Result<()> {
     crate::engine::feature::with_builtin(config, config_dir)?;
     section::<crate::engine::models::Config>(config, crate::engine::models::Config::KEY)?;
     section::<crate::server::api::Config>(config, crate::server::api::Config::KEY)?;
-    section::<Option<crate::server::tts::Config>>(config, crate::server::tts::KEY)?;
     section::<Option<crate::metrics::Config>>(config, crate::metrics::KEY)?;
     crate::features::image_gen::check(config)?;
     crate::features::api::preset::load(config)?;

@@ -1,30 +1,16 @@
 import { ClipboardModule } from '@angular/cdk/clipboard';
-import {
-  Component,
-  computed,
-  DestroyRef,
-  ElementRef,
-  inject,
-  input,
-  linkedSignal,
-  signal,
-  untracked,
-  viewChild,
-} from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, signal, untracked } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { Acp } from '../acp';
 import type { Diagram } from '../highlight';
 import { drafts, written } from '../review/drafts';
-import { Settings } from '../settings';
 import { FooterActionsTemplate } from './footer-actions';
 import { MessageText } from './message-text';
 import { diagramBlock, PlanComments, planBlocks, planMessage } from './plan-comments';
 import { TurnUsage } from './session-state';
-import { Speech } from './speech';
-import { SpeechPlayer } from './speech-player';
 
-/** An answer of the agent over the full width (ADR 0093), to copy, comment on or hear. */
+/** An answer of the agent over the full width (ADR 0093), to copy or comment on. */
 @Component({
   selector: 'app-agent-message',
   imports: [
@@ -34,12 +20,10 @@ import { SpeechPlayer } from './speech-player';
     MatIconModule,
     MessageText,
     PlanComments,
-    SpeechPlayer,
   ],
   host: { '(diagram)': 'commentable($any($event).detail)' },
   template: `
-    <!-- Hidden, not removed: reading aloud takes its text. -->
-    <app-message-text #body [hidden]="commenting()" [text]="text()" />
+    <app-message-text [hidden]="commenting()" [text]="text()" />
     @if (commenting()) {
       <div class="markdown">
         <app-plan-comments [plan]="text()" [(comments)]="comments" [(selected)]="selected" />
@@ -51,9 +35,6 @@ import { SpeechPlayer } from './speech-player';
           <mat-icon>send</mat-icon>Send {{ n || '' }} {{ n === 1 ? 'comment' : 'comments' }}
         </button>
       </ng-template>
-    }
-    @if (speech(); as s) {
-      <app-speech-player [speech]="s" (stopped)="s.close(); speech.set(undefined)" />
     }
     @if (!commenting() && (long() || turn())) {
       <div class="actions">
@@ -78,17 +59,6 @@ import { SpeechPlayer } from './speech-player';
               <mat-icon>rate_review</mat-icon>
             </button>
           }
-          <!-- Hidden while the player shows; after an error it tries again. -->
-          @if (!speech() || speech()?.error()) {
-            <button
-              type="button"
-              title="Read aloud"
-              aria-label="Read response aloud"
-              (click)="speak()"
-            >
-              <mat-icon>volume_up</mat-icon>
-            </button>
-          }
         }
         @if (turn(); as t) {
           <button class="usage" type="button" (click)="detailed.set(!detailed())">
@@ -104,7 +74,7 @@ import { SpeechPlayer } from './speech-player';
       align-self: stretch;
       color: var(--mat-sys-on-surface);
     }
-    /* Copy, comment and read aloud in a row under the answer. */
+    /* Copy and comment in a row under the answer. */
     .actions {
       display: flex;
       align-items: center;
@@ -155,7 +125,7 @@ export class AgentMessage {
   protected readonly done = signal(false);
   /** A tap on the turn's usage shows its parts. */
   protected readonly detailed = signal(false);
-  /** 400+ characters in more than one paragraph; shorter answers get no copy, comment or read aloud. */
+  /** 400+ characters in more than one paragraph; shorter answers get no copy or comment. */
   protected readonly long = computed(() => {
     const text = this.text().trim();
     return text.length >= 400 && /\n\s*\n/.test(text);
@@ -174,29 +144,9 @@ export class AgentMessage {
   protected readonly sending = signal(false);
   /** The block whose comment is open in comment mode. */
   protected readonly selected = signal<number | undefined>(undefined);
-  protected readonly speech = signal<Speech | undefined>(undefined);
   private readonly acp = inject(Acp);
-  private readonly settings = inject(Settings);
-  private readonly body = viewChild.required('body', { read: ElementRef<HTMLElement> });
   /** An arrow function: the footer calls it without `this`. */
   protected readonly endComments = () => this.commenting.set(false);
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => this.speech()?.close());
-  }
-
-  protected speak() {
-    const server = this.settings.server();
-    this.speech()?.close();
-    if (!server) return;
-    // The rendered text, with code blocks fenced: rho has them described.
-    const text = this.body().nativeElement.cloneNode(true) as HTMLElement;
-    text.querySelectorAll('.diagram, .copy').forEach((el) => el.remove());
-    text
-      .querySelectorAll('pre')
-      .forEach((pre) => pre.replaceWith(`\n\`\`\`\n${pre.textContent}\n\`\`\`\n`));
-    this.speech.set(new Speech(server, text.textContent?.trim() ?? ''));
-  }
 
   /** Sends the comments as a prompt, queued in rho while a turn runs. */
   protected async sendComments() {

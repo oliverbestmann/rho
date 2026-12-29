@@ -1,8 +1,7 @@
-//! What the daemon serves: ACP on stdio and WebSocket, the model APIs,
-//! uploads and text to speech.
+//! What the daemon serves: ACP on stdio and WebSocket, the model APIs and
+//! uploads.
 
 pub mod acp;
 pub mod acp_ws;
 pub(crate) mod api;
-pub(crate) mod tts;
 pub(crate) mod uploads;

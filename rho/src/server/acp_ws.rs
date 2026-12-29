@@ -18,8 +18,6 @@
 //! the mac stands in for the token, and the file is opened under the open
 //! session's sandbox.
 //!
-//! `POST /tts` reads its body aloud (`crate::server::tts`), with the token.
-//!
 //! `POST /upload/<name>` stores its body for a prompt (`crate::server::uploads`),
 //! with the token.
 
@@ -77,7 +75,6 @@ struct Server {
     token: Option<String>,
     /// The web client's files, see `web_dir`.
     web: Option<PathBuf>,
-    http: reqwest::Client,
 }
 
 /// The built web client: `RHO_WEB_DIR`, else the one the build was given
@@ -105,7 +102,6 @@ where
     let mut app = Router::new()
         .route("/", get(upgrade))
         .route("/share/{sid}/{mac}/{*path}", get(shared_file))
-        .route("/tts", post(tts))
         .route("/upload/{name}", post(upload));
     if agent.api.enabled {
         app = app.merge(api_router(agent.clone(), token.as_deref()));
@@ -137,7 +133,6 @@ where
         hub,
         token,
         web,
-        http: crate::provider::http::client(),
     }));
     axum::serve(listener, app).await.context("acp websocket")
 }
@@ -389,42 +384,6 @@ async fn shared_file(
         .into_response()
 }
 
-/// The body read aloud, streamed as it is generated.
-async fn tts(State(server): State<Arc<Server>>, headers: HeaderMap, text: String) -> Response {
-    if let Some(token) = &server.token
-        && !authorized(&headers, token)
-    {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    let Some(config) = &server.agent.tts else {
-        return (StatusCode::NOT_FOUND, "no \"tts\" in the config").into_response();
-    };
-    let spoken = crate::server::tts::describe_code(&server.agent, &text).await;
-    let audio = match spoken {
-        Ok(text) => crate::server::tts::speak(&server.http, config, &text).await,
-        Err(e) => Err(e),
-    };
-    match audio {
-        Ok(audio) => {
-            let audio = audio.inspect(|r| {
-                if let Err(e) = r {
-                    eprintln!("rho tts: {e:#}");
-                }
-            });
-            let body = axum::body::Body::from_stream(audio);
-            (
-                [(header::CONTENT_TYPE, crate::server::tts::CONTENT_TYPE)],
-                body,
-            )
-                .into_response()
-        }
-        Err(e) => {
-            eprintln!("rho tts: {e:#}");
-            (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response()
-        }
-    }
-}
-
 /// Stores the body as a file for a later prompt and answers with its path.
 async fn upload(
     State(server): State<Arc<Server>>,
@@ -465,7 +424,7 @@ async fn page(dir: &Path) -> Response {
 const PAGE_CSP: &str = "default-src 'self'; \
     style-src 'self' 'unsafe-inline'; \
     font-src 'self' data:; \
-    img-src 'self' data: blob:; media-src 'self' data: blob:; \
+    img-src 'self' data: blob:; \
     connect-src * ws: wss:; object-src 'none'; base-uri 'self'; \
     form-action 'self'; frame-ancestors 'none'";
 
