@@ -177,7 +177,7 @@ impl Extension for GoCheck {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use crate::provider::ToolName;
     use std::sync::Arc;
 
@@ -220,7 +220,7 @@ pub(crate) mod tests {
     }
 
     /// An executable `go` in `dir` running the shell script `body`.
-    pub(crate) fn mock_go(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+    fn mock_go(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join("go");
         std::fs::write(

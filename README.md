@@ -67,7 +67,7 @@ Cargo workspace (ADR 0084):
 
 - `crates/provider/` - the `rho-provider` crate: model providers, auth and `id_type!`. It knows nothing about sessions.
 - `rho/` - the `rho` crate: the application, library and `rho` binary (`src/main.rs` calls `rho::run`). The features beyond the core are extensions in `rho/src/features/` (`GitGate`,
-  `GoCheck`, `RipgrepFind`, `GoDoc`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
+  `GoCheck`, `RipgrepFind`, `FetchUrl`, `WebSearch`, `ImageGen`, `Mcp`, `Memory`, `History`, `SessionTitle`,
   `SessionMessage`, `BackgroundTasks`, `ContextNotice`, `AskUser`, `Plans`, `Review`, `Projects`, `Ponytail`,
   `Skills`, `ProjectContext`, `Secrets`); `features::extensions()` lists them in hook order. A feature keeps its own SQL and migration in its module (`features/project/store.rs`, `features/mcp/store.rs`).
 - `web/` - the Angular web client (ADR 0043, `web/README.md`).
@@ -614,8 +614,6 @@ Ports of the other pi extensions:
 - `RipgrepFind` adds `Glob` (file names, newest first) and `Grep` (contents;
   only file names unless `outputMode` is `content` or `count`), like Claude
   Code's. Both run `rg`, sandboxed like `Bash`, 50 lines by default.
-- `GoDoc` adds `GoDoc` (pi's `go_doc`) in Go modules: `go doc [-src] [-all]`,
-  sandboxed, so the module cache and `GOCACHE` must be accessible.
 - `FetchUrl` (pi's `fetch_url`) fetches a URL; HTML becomes markdown via
   `htmd`. It stops after 60 seconds or 20 MB. The network is not sandboxed.
 - `WebSearch` searches DuckDuckGo's HTML page and lists title, URL and

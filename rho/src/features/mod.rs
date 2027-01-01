@@ -10,7 +10,6 @@ pub(crate) mod context_notice;
 pub(crate) mod fetch_url;
 pub(crate) mod git_gate;
 pub(crate) mod go_check;
-pub(crate) mod go_doc;
 pub(crate) mod history;
 pub(crate) mod image_gen;
 pub(crate) mod index;
@@ -47,7 +46,6 @@ pub fn extensions() -> Vec<Arc<dyn DynExtension>> {
             Arc::new(git_gate::GitGate),
             Arc::new(go_check::GoCheck::default()),
             Arc::new(ripgrep_find::RipgrepFind),
-            Arc::new(go_doc::GoDoc),
             Arc::new(fetch_url::FetchUrl),
             Arc::new(web_search::WebSearch),
             Arc::new(image_gen::ImageGen::from_config()),
