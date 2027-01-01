@@ -40,3 +40,16 @@ at the shell instead of them; it reached for `curl` with `FetchUrl` present.
 
 Code: `Agent::setup` in `rho/src/agent.rs`, `prompt::build`,
 `Tool::rules` in `rho/src/tools.rs`.
+
+## Amendment (2027-01-01): Edit instead of scripts, GoDoc removed
+
+In December 2026 the models changed files with about 2,350 `Bash` calls
+(1,417 python replace scripts, 931 `sed -i`) and 1,436 `Edit` calls. Many
+of the python scripts replaced exact text in one file, which is what `Edit`
+does, but the user gets no diff from them. `Edit`'s first rule and `Bash`'s
+description now ask for `Edit`. The rule allows scripts for one mechanical
+change in many places. If the share of scripts stays high, the next step is
+a note in the result of such a `Bash` call.
+
+The `GoDoc` tool is removed: 3 calls in over two months. The model can run
+`go doc` in `Bash`.

@@ -65,7 +65,7 @@ impl Tool for Bash {
             description: "Run a shell command in the working directory. Returns stdout, stderr and the exit code. \
                 Commands run in a sandbox: they can read system directories and read/write the workspace directories, \
                 nothing else unless granted. If something fails with 'Permission denied' on a path outside these, \
-                ask for it with RequestAccess.".into(),
+                ask for it with RequestAccess. If you have the Edit tool, change files with it, not with a script here.".into(),
             input_schema: input_schema::<BashInput>(),
         }
     }
